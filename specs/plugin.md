@@ -29,17 +29,21 @@ which are not plugin resources.
 
 ## 2. Plugin manifest {#plugin-manifest}
 
-| Field         | Contract                                                                               |
-| ------------- | -------------------------------------------------------------------------------------- |
-| `name`        | Required, string. The plugin's namespace: non-empty, no whitespace, `:`, or `/`.       |
-| `description` | Optional, string; a non-string value is ignored.                                       |
-| `version`     | Optional, string; a non-string value is ignored.                                       |
-| `author`      | Optional, string or `{ "name"?: string, "email"?: string }`; other values are ignored. |
-| `mcpServers`  | Optional, JSON object mapping a server name to an HTTPS MCP server declaration.        |
+| Field         | Contract                                                                                                        |
+| ------------- | --------------------------------------------------------------------------------------------------------------- |
+| `name`        | Required, string. The plugin's namespace: non-empty, no whitespace, `:`, or `/`.                                |
+| `description` | Optional, string; a non-string value is ignored.                                                                |
+| `version`     | Optional, string; a non-string value is ignored.                                                                |
+| `author`      | Optional, string or `{ "name"?: string, "email"?: string }`; other values are ignored.                          |
+| `displayName` | Optional, string: the human label, 1 to 60 code points after trimming, no control character or line terminator. |
+| `icon`        | Optional, string: a text glyph, 1 to 16 code points, no white space or control character.                       |
+| `mcpServers`  | Optional, JSON object mapping a server name to an HTTPS MCP server declaration.                                 |
 
 - `plugin.json` is parsed as JSON ([RFC 8259]); a comment is a parse failure.
 - A plugin manifest that fails to parse, or lacks a valid `name`, MUST cause the plugin to
   be skipped with one diagnostic naming the directory.
+- A `displayName` or `icon` that is not valid MUST be ignored as if absent, with one warning
+  diagnostic naming the plugin manifest and the key (`invalid displayName ignored` or `invalid icon ignored`); the plugin still loads. The namespace stays the plugin's identity.
 - Unknown plugin manifest keys follow the unknown-key rule
   ([config-file.md, format](config-file.md#format)).
 - An unknown key inside an `author` object follows the unknown-key rule
@@ -298,6 +302,8 @@ An admitted plugin is an object:
 | `description` | string or `null`         | The plugin manifest's `description` when it is a string ([plugin manifest](#plugin-manifest)); `null` otherwise.                                                                                                 |
 | `version`     | string or `null`         | The plugin manifest's `version` when it is a string; `null` otherwise.                                                                                                                                           |
 | `author`      | string, object or `null` | The plugin manifest's `author` when it is a string. When it is an object, an object with exactly `name` and `email`, each that key's value when it is a string and `null` otherwise. `null` in every other case. |
+| `displayName` | string or `null`         | The plugin manifest's valid `displayName`, trimmed; `null` when absent or invalid.                                                                                                                               |
+| `icon`        | string or `null`         | The plugin manifest's valid `icon`; `null` when absent or invalid.                                                                                                                                               |
 | `context`     | boolean                  | `true` when the plugin has a plugin context ([plugin context](#plugin-context)).                                                                                                                                 |
 | `commands`    | array of resources       | The commands [slash commands](#slash-commands) registers, in lexicographic order of file name. `name` is the command's name, `file` is `commands/<name>.md`.                                                     |
 | `agents`      | array of resources       | The plugin's entries of the agent catalog ([catalog composition](#catalog-composition)), in catalog order. `name` is the definition's `name` without the namespace, `file` is `agents/<file name>`.              |

@@ -74,7 +74,15 @@ function skip(diagnostics: Diagnostic[], dir: string, reason: string): void {
   diagnostics.push({ level: "warning", message: `plugins: ${dir}: skipped (${reason})` });
 }
 
-const MANIFEST_KEYS = ["name", "description", "version", "author", "mcpServers"];
+const MANIFEST_KEYS = [
+  "name",
+  "description",
+  "version",
+  "author",
+  "displayName",
+  "icon",
+  "mcpServers",
+];
 const MCP_SERVER_KEYS = ["url", "headers", "auth", "oauth", "description"];
 const MCP_OAUTH_KEYS = ["clientId", "scope", "callbackUrl"];
 
@@ -280,8 +288,32 @@ export interface PluginManifest {
   description?: unknown;
   version?: unknown;
   author?: unknown;
+  /** The trimmed `displayName` when valid (specs/plugin.md#plugin-manifest); absent otherwise. */
+  displayName?: string;
+  /** The `icon` glyph when valid (specs/plugin.md#plugin-manifest); absent otherwise. */
+  icon?: string;
   /** Validated `mcpServers` entries in UTF-16 key order. */
   mcpServers: PluginMcpServer[];
+}
+
+const DISPLAY_NAME_MAX = 60;
+const ICON_MAX = 16;
+
+/** The trimmed `displayName` when it satisfies specs/plugin.md#plugin-manifest, else undefined. */
+function validDisplayName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  const length = [...text].length;
+  if (length < 1 || length > DISPLAY_NAME_MAX) return undefined;
+  return /[\p{Cc}\u2028\u2029]/u.test(text) ? undefined : text;
+}
+
+/** The `icon` when it satisfies specs/plugin.md#plugin-manifest, else undefined. */
+function validIcon(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const length = [...value].length;
+  if (length < 1 || length > ICON_MAX) return undefined;
+  return /[\s\p{Cc}]/u.test(value) ? undefined : value;
 }
 
 function readManifest(dir: string, diagnostics: Diagnostic[]): PluginManifest | undefined {
@@ -322,6 +354,20 @@ function readManifest(dir: string, diagnostics: Diagnostic[]): PluginManifest | 
       });
     }
   }
+  const displayName = validDisplayName(parsed.displayName);
+  if ("displayName" in parsed && displayName === undefined) {
+    diagnostics.push({
+      level: "warning",
+      message: `plugins: ${join(dir, "plugin.json")}: invalid displayName ignored`,
+    });
+  }
+  const icon = validIcon(parsed.icon);
+  if ("icon" in parsed && icon === undefined) {
+    diagnostics.push({
+      level: "warning",
+      message: `plugins: ${join(dir, "plugin.json")}: invalid icon ignored`,
+    });
+  }
   if (!isValidName(parsed.name)) {
     skip(diagnostics, dir, "plugin.json lacks a valid name");
     return undefined;
@@ -332,6 +378,8 @@ function readManifest(dir: string, diagnostics: Diagnostic[]): PluginManifest | 
     description: parsed.description,
     version: parsed.version,
     author: parsed.author,
+    ...(displayName === undefined ? {} : { displayName }),
+    ...(icon === undefined ? {} : { icon }),
     mcpServers,
   };
 }

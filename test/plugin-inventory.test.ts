@@ -109,6 +109,8 @@ test("inventory: an admitted plugin lists every manifest field, context flag, an
       description: "Everything at once",
       version: "1.2.3",
       author: { name: "Ada", email: "a@example.com" },
+      displayName: "  Full App ",
+      icon: "🚀",
     });
     mkdirSync(join(full, "commands"));
     mkdirSync(join(full, "agents"));
@@ -155,6 +157,8 @@ test("inventory: an admitted plugin lists every manifest field, context flag, an
       description: "Everything at once",
       version: "1.2.3",
       author: { name: "Ada", email: "a@example.com" },
+      displayName: "Full App",
+      icon: "🚀",
       context: true,
       commands: [
         { name: "greet", description: "Say hi", file: "commands/greet.md" },
@@ -175,6 +179,8 @@ test("inventory: an admitted plugin lists every manifest field, context flag, an
       description: null,
       version: null,
       author: null,
+      displayName: null,
+      icon: null,
       context: false,
       commands: [],
       agents: [],
@@ -200,6 +206,8 @@ test("inventory: manifest author shapes; non-string description and version are 
       description: null,
       version: null,
       author: "Ada",
+      displayName: null,
+      icon: null,
       context: false,
       commands: [],
       agents: [],
@@ -794,5 +802,37 @@ test("bundled layer states in plugin inventory: missing file and invalid relativ
     assert.deepEqual(invInvalid.diagnostics, [
       "config: PI_DENT_BUNDLED_CONF must be an absolute path; ignored",
     ]);
+  });
+});
+
+test("inventory: an invalid displayName or icon is null with one warning each; the plugin is admitted", () => {
+  withFixture((fixture) => {
+    const dir = pluginDir(fixture.projectLayer, "plugins/glyph");
+    writeConf(fixture.projectConf, { plugins: { glyph: { path: "plugins/glyph" } } });
+    const candidate = () => candidateOf(readPluginInventory(fixture.project), "glyph");
+    const run = (manifest: Record<string, unknown>) => {
+      writeFileSync(join(dir, "plugin.json"), JSON.stringify({ name: "glyph", ...manifest }));
+      const found = candidate();
+      return { plugin: must(found.plugin), diagnostics: found.diagnostics };
+    };
+    const ok = run({ displayName: " Inbox triage ", icon: "A" });
+    assert.equal(ok.plugin.displayName, "Inbox triage");
+    assert.equal(ok.plugin.icon, "A");
+    assert.deepEqual(ok.diagnostics, []);
+    for (const bad of ["", "   ", "x".repeat(61), "a\nb", "a\u2028b", 5]) {
+      const result = run({ displayName: bad });
+      assert.equal(result.plugin.displayName, null);
+      assert.equal(result.plugin.namespace, "glyph");
+      assert.equal(result.diagnostics.length, 1);
+      assert.match(result.diagnostics[0] ?? "", /invalid displayName ignored$/);
+    }
+    assert.equal(run({ displayName: "é".repeat(60) }).plugin.displayName, "é".repeat(60));
+    for (const bad of ["", "a b", "x".repeat(17), "a\u0007", " ", null, ["a"]]) {
+      const result = run({ icon: bad });
+      assert.equal(result.plugin.icon, null);
+      assert.equal(result.diagnostics.length, 1);
+      assert.match(result.diagnostics[0] ?? "", /invalid icon ignored$/);
+    }
+    assert.equal(run({ icon: "👩‍💻" }).plugin.icon, "👩‍💻");
   });
 });
