@@ -48,3 +48,14 @@ clear on `session_start` / `session_shutdown`.
   `matchesKey`, ...).
 - One concern per extension file; keep dev tooling under `.pi/extensions/` and
   out of `lib/` unless it is spec'd pi-dent behavior (spec change first).
+
+## Releasing
+
+- npm is published by pushing to `main`: `.github/workflows/publish.yml` runs `pnpm check`, then
+  publishes with provenance. Never run `npm publish` or `pnpm publish` by hand, and never
+  bump `package.json`'s version in a commit.
+- When the `package.json` version is already on npm, the workflow bumps the patch version
+  itself, publishes, and pushes a `release: pi-dent-agent@<version>` commit to `main`. `git pull`
+  before the next commit to pick it up.
+- Watch the run with `gh run watch`; the registry can take a few minutes to show the version
+  (`npm view pi-dent-agent version --prefer-online`).
