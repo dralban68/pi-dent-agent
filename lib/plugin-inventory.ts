@@ -51,6 +51,10 @@ export interface InventoryPlugin {
   description: string | null;
   version: string | null;
   author: string | InventoryPluginAuthor | null;
+  /** The manifest's valid `displayName`, trimmed; null otherwise (specs/plugin.md#shape). */
+  displayName: string | null;
+  /** The manifest's valid `icon`; null otherwise (specs/plugin.md#shape). */
+  icon: string | null;
   /** Whether the plugin has a plugin context (specs/plugin.md#plugin-context). */
   context: boolean;
   commands: InventoryResource[];
@@ -269,6 +273,8 @@ export function readPluginInventory(cwd: string): PluginInventory {
         description: stringOrNull(candidate.manifest.description),
         version: stringOrNull(candidate.manifest.version),
         author: authorOf(candidate.manifest.author),
+        displayName: candidate.manifest.displayName ?? null,
+        icon: candidate.manifest.icon ?? null,
         context: plugin.context !== undefined,
         commands: plugin.commands.map((command) => ({
           name: command.name,
