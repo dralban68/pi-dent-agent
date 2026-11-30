@@ -61,15 +61,13 @@ clear on `session_start` / `session_shutdown`.
   (`npm view pi-dent-agent version --prefer-online`).
 - npm may stage the publish instead of releasing it: the run then ends with the warning
   `<name>@<version> is staged on npm and waits for approval`. The owner approves it
-  (`npm stage list pi-dent-agent`, logged in as the owner account, `dralban68` — not the Google
-  login); only then does `npm view` show it.
-- Why staging happens: the workflow authenticates with the `NPM_TOKEN` secret, a granular token
-  with "bypass two-factor authentication". npm is phasing that kind out and holds its publishes
-  for owner approval (the run log shows `npm tokens that bypass 2FA are being restricted...`).
+  (`npm stage list pi-dent-agent`, logged in as the package owner); only then does `npm view`
+  show it. Staging only happens to token-authenticated publishes: npm restricts tokens that
+  bypass 2FA.
 - A staged version can also vanish: `npm stage list` then says there are none, and `npm view`
   never shows the version. Re-run the publish (`gh workflow run publish`); the fresh attempt
   usually releases directly.
-- Durable fix: configure npm trusted publishing (OIDC) on npmjs.com for `pi-dent-agent` —
-  GitHub repo `dralban68/pi-dent-agent`, workflow `publish.yml`. The workflow already has
-  `id-token: write` and signs a provenance statement, so publishes then release directly and
-  the `NPM_TOKEN` secret becomes unnecessary.
+- The publish step passes no npm token on purpose: with none configured, npm authenticates the
+  publish through trusted publishing (OIDC), configured on npmjs.com for this repo and workflow,
+  and releases directly. Passing `NODE_AUTH_TOKEN` again would put publishes back on the
+  restricted-token path.

@@ -4,8 +4,9 @@ name: publish
 # npm, the patch version is bumped first, and after a successful publish the bump is committed
 # back to main, so main always names the latest release. The GITHUB_TOKEN push does not
 # trigger workflows, so this does not loop.
-# Auth: npm trusted publishing (OIDC) once configured on npmjs.com, else the NPM_TOKEN secret
-# (a granular token with "bypass two-factor authentication").
+# Auth: npm trusted publishing (OIDC), configured on npmjs.com for this repo and workflow. The
+# publish step passes no token on purpose: with an auth token present, npm uses it instead of
+# OIDC, and npm holds publishes made with a bypass-2FA token for owner approval.
 on:
   push:
     branches: [main]
@@ -43,8 +44,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - name: Publish unless this version is on npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           name=$(node -p 'require("./package.json").name')
           version=$(node -p 'require("./package.json").version')
