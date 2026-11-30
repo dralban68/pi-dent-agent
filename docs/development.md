@@ -59,3 +59,6 @@ clear on `session_start` / `session_shutdown`.
   before the next commit to pick it up.
 - Watch the run with `gh run watch`; the registry can take a few minutes to show the version
   (`npm view pi-dent-agent version --prefer-online`).
+- npm may stage the publish instead of releasing it: the run then ends with the warning
+  `<name>@<version> is staged on npm and waits for approval`. The package owner approves it
+  (`npm stage list pi-dent-agent`, with their credentials); only then does `npm view` show it.
