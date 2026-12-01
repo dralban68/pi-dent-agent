@@ -11,7 +11,6 @@ import type { HostSession } from "../../lib/host.ts";
  * row rendering, settlement exclusion, cohort notification, task-record
  * deletion on consume, and the rebuild of pre-built rows (specs/task-record.md#rebuild).
  */
-
 const INTERRUPTED_HEADER = "Interrupted tasks (resume with Agent resume=<taskId>):";
 
 function hostRecording(notify: string[]): HostSession {
@@ -49,8 +48,9 @@ test("renderLine freezes elapsed at settledAt once not running", () => {
     interrupted.renderLine(9_000_000),
     "aaaa0001 · agent · bg · interrupted · 59s · job",
   );
+  // The widget line names `interrupted` alone: no other status (specs/task.md#task-tree-widget).
   const completed = restoredRow("completed", "bbbb0002", "c", "done");
-  assert.equal(completed.renderLine(9_000_000), "bbbb0002 · agent · bg · completed · 59s · done");
+  assert.equal(completed.renderLine(9_000_000), "bbbb0002 · agent · bg · 59s · done");
   const running = new AgentTaskRow({
     taskId: "cccc0003",
     cohort: "c",
@@ -58,7 +58,7 @@ test("renderLine freezes elapsed at settledAt once not running", () => {
     background: false,
     startedAt: 1000,
   });
-  assert.equal(running.renderLine(3500), "cccc0003 · agent · fg · running · 2s · run");
+  assert.equal(running.renderLine(3500), "cccc0003 · agent · fg · 2s · 0 turns · run");
 });
 
 test("settle admits only SettleStatus and never yields interrupted", () => {

@@ -17,6 +17,7 @@ import {
   type TaskWidgetFactory,
 } from "../../lib/task-widget.ts";
 import { at, must } from "../support/must.ts";
+import { zeroUsageSum } from "../../lib/usage.ts";
 
 /** Task tree widget conformance per specs/task.md#task-tree-widget. */
 
@@ -368,7 +369,7 @@ test("an agent row renders its model as the detail segment; a script row has non
   const root = reg();
   const a = add(root, "a");
   const s = root.register({ kind: "script", cohort: "c", label: "s", background: false });
-  assert.match(at(lines(root), 0), new RegExp(`^${a.taskId} · agent · bg · running · \\d+s · a$`));
+  assert.match(at(lines(root), 0), new RegExp(`^${a.taskId} · agent · bg · \\d+s · 0 turns · a$`));
   root.amend(a, { model: "anthropic/claude\x1b[31m:high" });
   const paint = {
     status: (t: string) => t,
@@ -377,7 +378,71 @@ test("an agent row renders its model as the detail segment; a script row has non
     detail: (t: string) => `<${t}>`,
   };
   assert.deepEqual(renderTaskTree(collectTaskTree(root), Date.now(), 200, paint), [
-    `${a.taskId} · agent · bg · running · E · <anthropic/claude:high> · a`,
-    `${s.taskId} · script · fg · running · E · s`,
+    `${a.taskId} · agent · bg · E · 0 turns · <anthropic/claude:high> · a`,
+    `${s.taskId} · script · fg · E · s`,
   ]);
+});
+
+// The live figures of a running agent row (specs/task.md#task-tree-widget).
+
+function runningAgent(): { root: TaskRegistry; row: AgentTaskRow } {
+  const root = reg();
+  const row = root.register({
+    kind: "agent",
+    cohort: "c",
+    label: "go",
+    background: true,
+  });
+  assert.ok(row instanceof AgentTaskRow);
+  return { root, row };
+}
+
+test("a running agent row shows its turns, and its context once measured", () => {
+  const { root, row } = runningAgent();
+  assert.match(at(lines(root), 0), /^\w+ · agent · bg · \d+s · 0 turns · go$/);
+  root.amend(row, { usage: { ...zeroUsageSum(), turns: 1 } });
+  assert.match(at(lines(root), 0), / · 1 turn · go$/, "one turn, no context before a measurement");
+  root.amend(row, {
+    usage: { ...zeroUsageSum(), turns: 14 },
+    context: { used: 61_000, capacity: 200_000 },
+  });
+  assert.match(at(lines(root), 0), /^\w+ · agent · bg · \d+s · 14 turns · 61k\/200k ctx · go$/);
+  root.amend(row, { context: { used: 61_000, capacity: 0 } });
+  assert.match(
+    at(lines(root), 0),
+    / · 14 turns · 61k ctx · go$/,
+    "without a known capacity, the used tokens alone",
+  );
+  root.amend(row, { context: { used: 0, capacity: 200_000 } });
+  assert.match(
+    at(lines(root), 0),
+    / · 14 turns · go$/,
+    "an unknown usage shows no context, turns stay",
+  );
+});
+
+test("the live figures precede the model detail, uncolored, on a running agent row alone", () => {
+  const { root, row } = runningAgent();
+  root.amend(row, {
+    model: "openai/gpt-5",
+    usage: { ...zeroUsageSum(), turns: 2 },
+    context: { used: 1500, capacity: 128_000 },
+  });
+  const paint = {
+    status: (t: string, s: string) => `<${s}:${t}>`,
+    orphan: (t: string) => `[${t}]`,
+    elapsed: () => "{E}",
+    detail: (t: string) => `<${t}>`,
+  };
+  const render = () => renderTaskTree(collectTaskTree(root), Date.now(), 200, paint) ?? [];
+  assert.deepEqual(render(), [
+    `${row.taskId} · agent · bg · {E} · 2 turns · 1.5k/128k ctx · <openai/gpt-5> · go`,
+  ]);
+
+  Object.assign(row, { status: "interrupted", settledAt: Date.now() });
+  assert.deepEqual(
+    render(),
+    [`${row.taskId} · agent · bg · <interrupted:interrupted> · {E} · <openai/gpt-5> · go`],
+    "an interrupted row keeps its explicit status and shows no live figures",
+  );
 });

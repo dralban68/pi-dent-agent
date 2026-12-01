@@ -154,12 +154,12 @@ test("the widget keeps showing an adopted task after its agent settles", () => {
   assert.equal(sets.at(-1), "set");
   const lines = renderTaskTree(collectTaskTree(root), Date.now(), 100) ?? [];
   assert.equal(lines.length, 1);
-  assert.match(at(lines, 0), new RegExp(`^${script.taskId} · script · bg · orphan · running`));
+  assert.match(at(lines, 0), new RegExp(`^${script.taskId} · script · bg · orphan · \\d+s · spin`));
 
   handle.stop();
 });
 
-test("the paint colors the status, orphan, and elapsed segments", () => {
+test("the paint colors the orphan and elapsed segments; running is not named", () => {
   const { root } = fixture();
   const agent = root.register({ kind: "agent", cohort: "c1", label: "agent", background: true });
   const child = new TaskRegistry(() => undefined);
@@ -182,10 +182,7 @@ test("the paint colors the status, orphan, and elapsed segments", () => {
       detail: (text) => text,
     }) ?? [];
 
-  assert.equal(
-    lines[0],
-    `${script.taskId} · script · bg · [orphan] · <running:running> · {10s} · spin`,
-  );
+  assert.equal(lines[0], `${script.taskId} · script · bg · [orphan] · {10s} · spin`);
 });
 
 test("end adopts unconsumed settled rows; their cohort notifies from the adopting registry", () => {

@@ -1,6 +1,7 @@
 import type { TaskRegistry } from "./registry.ts";
 import type { LedgerLink } from "./task-ledger-wiring.ts";
 import type { UsageSum } from "./usage.ts";
+import { formatTokens } from "./usage.ts";
 import { shortenSessionDir } from "./util.ts";
 
 /**
@@ -174,14 +175,29 @@ export abstract class TaskRow {
     const elapsed = paint.elapsed(this.elapsedText(now));
     const orphan = this.orphan ? ` · ${paint.orphan("orphan")}` : "";
     const detail = this.displayDetail();
-    const fields = `${this.taskId} · ${this.kind} · ${this.delivery}${orphan} · ${paint.status(
-      this.status,
-      this.status,
-    )}`;
+    const status = paint.status(this.status, this.status);
+    const fields = `${this.taskId} · ${this.kind} · ${this.delivery}${orphan} · ${status}`;
     const tail = `${detail === "" ? "" : `${paint.detail(detail)} · `}${shownLabel(this.label)}`;
-    if (time === undefined) return `${fields} · ${elapsed} · ${tail}`;
+    // The widget line names only `interrupted`; the list page names every status (specs/task.md#task-tree-widget).
+    if (time === undefined) {
+      const named = this.status === "interrupted" ? `${status} · ` : "";
+      return `${this.taskId} · ${this.kind} · ${this.delivery}${orphan} · ${named}${elapsed} · ${this.liveFigures()}${tail}`;
+    }
     return `${(paint.time ?? identityText)(time)} · ${elapsed} · ${fields} · ${tail}`;
   }
+
+  /** Live figures between `<elapsed> · ` and `<detail>`: none outside a running widget `agent` row. */
+  protected liveFigures(): string {
+    return "";
+  }
+}
+
+/** The `<context>` figures of a running agent row (specs/task.md#task-tree-widget). */
+export interface ContextOccupancy {
+  /** The latest ended child assistant message's token total; 0 while unknown. */
+  used: number;
+  /** The child model's context window; 0 while unknown. */
+  capacity: number;
 }
 
 export class AgentTaskRow extends TaskRow {
@@ -200,6 +216,8 @@ export class AgentTaskRow extends TaskRow {
   usage?: UsageSum | undefined;
   /** Tool calls of the messages added to `usage` (specs/task-registry.md#task-row): `0` at `register`, absent on a rebuilt row. */
   toolCalls?: number | undefined;
+  /** Context occupancy of the widget line (specs/task.md#task-tree-widget): `used` is the latest ended child assistant message's token total, 0 while unknown; `capacity` is the child model's context window, 0 while unknown. */
+  context?: ContextOccupancy | undefined;
   /** Attached task registry (specs/task-registry.md#nesting). */
   children?: TaskRegistry | undefined;
 
@@ -210,10 +228,15 @@ export class AgentTaskRow extends TaskRow {
     sessionPath?: string;
     usage?: UsageSum;
     toolCalls?: number;
+    context?: ContextOccupancy;
   }): boolean {
     let changed = super.apply(fields);
     if (fields.usage !== undefined) {
       this.usage = fields.usage;
+      changed = true;
+    }
+    if (fields.context !== undefined) {
+      this.context = { ...fields.context };
       changed = true;
     }
     if (fields.toolCalls !== undefined && fields.toolCalls !== this.toolCalls) {
@@ -232,6 +255,19 @@ export class AgentTaskRow extends TaskRow {
 
   protected detail(): string {
     return this.model ?? "";
+  }
+
+  /** `<turns> · ` then `<context> · ` when known (specs/task.md#task-tree-widget); absent while not running. */
+  override liveFigures(): string {
+    if (this.status !== "running") return "";
+    const turns = this.usage?.turns ?? 0;
+    const context = this.context;
+    const used = context?.used ?? 0;
+    if (used <= 0) return `${turns} ${turns === 1 ? "turn" : "turns"} · `;
+    const capacity = context?.capacity ?? 0;
+    const shown =
+      capacity > 0 ? `${formatTokens(used)}/${formatTokens(capacity)}` : formatTokens(used);
+    return `${turns} ${turns === 1 ? "turn" : "turns"} · ${shown} ctx · `;
   }
 }
 
