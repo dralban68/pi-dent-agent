@@ -86,6 +86,7 @@ import { rewriteSettledRecord, writeRunningRecord } from "./task-record.ts";
 import type { LedgerResume } from "./task-ledger.ts";
 import { toolCallCount } from "./task-ledger-usage.ts";
 import { addMessage, UsageTally } from "./usage.ts";
+import type { ContextOccupancy } from "./task-row.ts";
 import { childScope, ledgerDispatched, LedgerTap, type LedgerScope } from "./task-ledger-wiring.ts";
 import {
   makeAgentTool,
@@ -598,6 +599,22 @@ const QUERY_READ_ONLY_TOOLS: readonly string[] = ["read", "grep", "find", "ls"];
  */
 export function queryToolCap(targetTools: readonly string[]): string[] {
   return QUERY_READ_ONLY_TOOLS.filter((name) => targetTools.includes(name));
+}
+
+/**
+ * The context occupancy a just-ended child assistant message leaves (specs/task.md#task-tree-widget): unknown, `used` 0,
+ * for an aborted or failed message or one without a positive token total; the child model's capacity beside it.
+ */
+function contextOccupancy(
+  message: AssistantMessage,
+  capacity: number | undefined,
+): ContextOccupancy {
+  const failed = message.stopReason === "aborted" || message.stopReason === "error";
+  const used = failed ? 0 : (message.usage?.totalTokens ?? 0);
+  return {
+    used: used > 0 ? used : 0,
+    capacity: capacity !== undefined && capacity > 0 ? capacity : 0,
+  };
 }
 
 function textOfContent(content: AssistantMessage["content"]): string {
@@ -2879,6 +2896,7 @@ export class DispatchEngine {
                 registry.amend(registryRow, {
                   usage: addMessage(registryRow.usage, message.usage),
                   toolCalls: (registryRow.toolCalls ?? 0) + toolCallCount(message.content),
+                  context: contextOccupancy(message, childHost.contextWindow()),
                 });
                 this.usageTally.addMessage(message.usage);
               }
@@ -2921,6 +2939,20 @@ export class DispatchEngine {
           case "turn_start":
             supersede();
             armIdle();
+            break;
+          case "compaction_end":
+            // A successful compaction leaves the occupancy unknown until the next message ends
+            // (specs/task.md#task-tree-widget); a failed one keeps the last measurement.
+            if (
+              registryRow.status === "running" &&
+              event.result !== undefined &&
+              !event.aborted &&
+              (event.errorMessage ?? "") === ""
+            ) {
+              registry.amend(registryRow, {
+                context: { used: 0, capacity: registryRow.context?.capacity ?? 0 },
+              });
+            }
             break;
           case "tool_execution_start":
             childCohorts.onToolExecutionStart(event.toolCallId, event.toolName);
