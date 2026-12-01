@@ -847,7 +847,11 @@ test("inventory: readme is the plugin README text, or null; its diagnostics belo
     const run = () => candidateOf(readPluginInventory(fixture.project), "documented");
     writeFileSync(join(dir, "README.md"), "\uFEFF  # Doc  \r\n\r\nBody.  \n");
     let found = run();
-    assert.equal(must(found.plugin).readme, "# Doc  \n\nBody.", "BOM removed, CRLF normalized, ends trimmed");
+    assert.equal(
+      must(found.plugin).readme,
+      "# Doc  \n\nBody.",
+      "BOM removed, CRLF normalized, ends trimmed",
+    );
     assert.deepEqual(found.diagnostics, []);
     writeFileSync(join(dir, "README.md"), "   \n\n");
     found = run();
