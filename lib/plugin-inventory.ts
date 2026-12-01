@@ -57,6 +57,8 @@ export interface InventoryPlugin {
   icon: string | null;
   /** Whether the plugin has a plugin context (specs/plugin.md#plugin-context). */
   context: boolean;
+  /** The plugin README (specs/plugin.md#plugin-readme); `null` when there is none. */
+  readme: string | null;
   commands: InventoryResource[];
   agents: InventoryResource[];
   skills: InventoryResource[];
@@ -276,6 +278,7 @@ export function readPluginInventory(cwd: string): PluginInventory {
         displayName: candidate.manifest.displayName ?? null,
         icon: candidate.manifest.icon ?? null,
         context: plugin.context !== undefined,
+        readme: plugin.readme ?? null,
         commands: plugin.commands.map((command) => ({
           name: command.name,
           description: command.description ?? null,
