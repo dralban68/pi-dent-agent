@@ -413,3 +413,33 @@ test("path: a dangling link that escapes through a directory link is rejected be
     fixture.cleanup();
   }
 });
+
+test("README.md is a resource: read fresh, verbatim, never substituted (specs/plugin-tool.md#path-rules)", async () => {
+  const fixture = makeFixture(["alpha"]);
+  try {
+    const root = fixture.entry("alpha").root;
+    writeFileSync(join(root, "README.md"), "# Alpha $1 $ARGUMENTS\n\nUse me.\n");
+    const result = await call(fixture, { plugin: "alpha", path: "README.md" });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(textOf(result), "# Alpha $1 $ARGUMENTS\n\nUse me.\n");
+    // args are ignored for README.md, whatever they are.
+    const withArgs = await call(fixture, { plugin: "alpha", path: "README.md", args: "x y" });
+    assert.equal(textOf(withArgs), "# Alpha $1 $ARGUMENTS\n\nUse me.\n");
+    // Fresh on every call.
+    writeFileSync(join(root, "README.md"), "second\n");
+    assert.equal(textOf(await call(fixture, { plugin: "alpha", path: "README.md" })), "second\n");
+    // Only the exact root path is the resource.
+    for (const path of ["readme.md", "README", "commands/README.md", "docs/README.md"]) {
+      const bad = await call(fixture, { plugin: "alpha", path });
+      assert.equal(bad.isError, true, path);
+    }
+    rmSync(join(root, "README.md"));
+    assert.equal((await call(fixture, { plugin: "alpha", path: "README.md" })).isError, true);
+    assert.match(
+      textOf(await call(fixture, { plugin: "alpha", path: "README.md" })),
+      /^plugin "alpha": missing resource .*README\.md$/,
+    );
+  } finally {
+    fixture.cleanup();
+  }
+});
