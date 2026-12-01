@@ -13,6 +13,7 @@ The plugin root is the plugin directory, the resolved `path` of its `plugins` en
 | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `plugin.json`                          | Required. JSON object; the plugin manifest of [plugin manifest](#plugin-manifest).                  |
 | `context.md`                           | Optional. Plugin context per [plugin context](#plugin-context); not a resource.                     |
+| `README.md`                            | Optional. Plugin README per [plugin README](#plugin-readme); a resource.                            |
 | `commands/*.md`                        | Optional. Markdown resources, one file per resource, flat (no subdirectory traversal).              |
 | `agents/*.md`                          | Optional. Markdown resources, one file per resource, flat (no subdirectory traversal).              |
 | `skills/<name>/SKILL.md`               | Optional. Skill layout per [skill.md, skill files](skill.md#skill-files).                           |
@@ -23,7 +24,7 @@ The resource folders are `commands/`, `agents/`, and `skills/`. `scripts/` holds
 which are not plugin resources.
 
 - Every other entry MUST be ignored; discovery MUST NOT move, rename, or delete anything in a
-  plugin directory.
+  plugin directory. A `README.md` in a folder other than the root is such an entry.
 - `context.md` is not a plugin resource: it enters no catalog, and no tool, `Plugin` included,
   serves it. Only [plugin context](#plugin-context) reads it.
 
@@ -229,11 +230,27 @@ A plugin's context is the text of its root `context.md` file, read once into the
 - A diagnostic of this section is reported per [config-file.md, diagnostics](config-file.md#diagnostics), as a
   plugin discovery diagnostic.
 
-## 11. Plugin inventory {#plugin-inventory}
+## 11. Plugin README {#plugin-readme}
+
+A plugin README is the text of its root `README.md` file. It is documentation read on demand: it
+enters no boot snapshot, no system prompt and no catalog.
+
+- Only an admitted plugin ([plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery)) has a README.
+- The file is read as a contained path of the plugin root ([contained paths](#contained-paths)),
+  as [plugin context](#plugin-context) reads `context.md`: the same decoding, the same
+  normalization, and the same outcomes and diagnostics, each naming `README.md` in place of
+  `context.md`. There is no size limit.
+- An empty or whitespace-only `README.md` produces no diagnostic and no README.
+- The README is a resource ([plugin-tool.md, path rules](plugin-tool.md#path-rules)): the `Plugin`
+  tool reads it at `README.md`, fresh on every call, verbatim; no argument substitution applies
+  to it.
+- A README is exposed only through the plugin inventory ([shape](#shape)) and the `Plugin` tool.
+
+## 12. Plugin inventory {#plugin-inventory}
 
 A plugin candidate is one entry of the merged `plugins` object ([discovery](#discovery)), named by its entry
 key; discovery admits it as a plugin or skips it. The plugin inventory is the result of running
-the rules of [plugin layout](#plugin-layout), [plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery), [slash commands](#slash-commands), [argument substitution](#argument-substitution), [contained paths](#contained-paths), [plugin catalog](#plugin-catalog), [catalog composition](#catalog-composition), [plugin context](#plugin-context) for one working directory at the moment of a call: the layers, every
+the rules of [plugin layout](#plugin-layout), [plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery), [slash commands](#slash-commands), [argument substitution](#argument-substitution), [contained paths](#contained-paths), [plugin catalog](#plugin-catalog), [catalog composition](#catalog-composition), [plugin context](#plugin-context), [plugin README](#plugin-readme) for one working directory at the moment of a call: the layers, every
 plugin candidate with what it contributes or why it was skipped, and the diagnostics. It exists
 for a program other than the extension, such as a user interface that lists the plugins; nothing
 in the extension's own boot reads it.
@@ -255,7 +272,7 @@ in the extension's own boot reads it.
   or run a plugin's file.
 - The inventory is a second view of the same rules, not a second set of rules. For one state of
   the file system and the environment, the admitted plugins, their order, namespaces, plugin
-  roots, registered commands with their descriptions, plugin contexts, and agent and skill
+  roots, registered commands with their descriptions, plugin contexts, READMEs, and agent and skill
   catalog entries MUST be those a boot with the same `<cwd>` holds. Every diagnostic of that
   boot that [shape](#shape) assigns to the inventory or to a candidate MUST be in the inventory
   exactly once, with the same message, and the inventory MUST hold no other diagnostic except
@@ -263,7 +280,7 @@ in the extension's own boot reads it.
   order MUST NOT change because the inventory exists.
 - Strings are returned whole: the inventory cuts nothing.
 
-### 11.1 Shape {#shape}
+### 12.1 Shape {#shape}
 
 The plugin inventory is an object:
 
@@ -305,6 +322,7 @@ An admitted plugin is an object:
 | `displayName` | string or `null`         | The plugin manifest's valid `displayName`, trimmed; `null` when absent or invalid.                                                                                                                               |
 | `icon`        | string or `null`         | The plugin manifest's valid `icon`; `null` when absent or invalid.                                                                                                                                               |
 | `context`     | boolean                  | `true` when the plugin has a plugin context ([plugin context](#plugin-context)).                                                                                                                                 |
+| `readme`      | string or `null`         | The plugin README ([plugin README](#plugin-readme)); `null` when there is none.                                                                                                                                  |
 | `commands`    | array of resources       | The commands [slash commands](#slash-commands) registers, in lexicographic order of file name. `name` is the command's name, `file` is `commands/<name>.md`.                                                     |
 | `agents`      | array of resources       | The plugin's entries of the agent catalog ([catalog composition](#catalog-composition)), in catalog order. `name` is the definition's `name` without the namespace, `file` is `agents/<file name>`.              |
 | `skills`      | array of resources       | The plugin's entries of the skill catalog ([catalog composition](#catalog-composition)), in catalog order. `name` is the skill's `name` without the namespace, `file` is `skills/<name>/SKILL.md`.               |
@@ -329,10 +347,11 @@ An MCP server is an object:
 | `auth`        | `"oauth"` or `null` | `"oauth"` when `auth` is `"oauth"`, else `null`.                                                                   |
 | `description` | string or `null`    | The server's `description` when it is a string, else `null`.                                                       |
 
-- A diagnostic belongs to a candidate when [plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery), [slash commands](#slash-commands), [catalog composition](#catalog-composition) or 10 produce it about that
+- A diagnostic belongs to a candidate when [plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery), [slash commands](#slash-commands), [catalog composition](#catalog-composition) [plugin README](#plugin-readme) produce it about that
   candidate's `plugins` entry, its directory, its plugin manifest, its `commands/`, `agents/` or
-  `skills/` folder or a file in one, or its `context.md`. A candidate's `diagnostics` holds, in
-  this order: those of discovery ([plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery), [slash commands](#slash-commands) and [plugin context](#plugin-context)), in the order discovery produces them;
+  `skills/` folder or a file in one, its `context.md` or its `README.md`. A candidate's `diagnostics` holds, in
+  this order: those of discovery ([plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery), [slash commands](#slash-commands), [plugin context](#plugin-context) and
+  [plugin README](#plugin-readme)), in the order discovery produces them;
   those of catalog composition ([catalog composition](#catalog-composition)), in the order composition produces them; those of
   [plugin script listing](#script-listing).
 - The inventory's `diagnostics` holds the diagnostic of an invalid `PI_DENT_BUNDLED_CONF`
@@ -349,7 +368,7 @@ An MCP server is an object:
   `PI_DENT_BUNDLED_CONF` names the global or project file), `layer` is the highest-priority layer
   with that `file` (`project` over `global` over `bundled`).
 
-### 11.2 Plugin script listing {#script-listing}
+### 12.2 Plugin script listing {#script-listing}
 
 No catalog holds plugin scripts, and the `Script` tool lists none: it resolves the one path a
 call names ([script-tool.md, validation](script-tool.md#validation)). The plugin inventory lists them, and
@@ -380,7 +399,7 @@ only it does.
 > Note (non-normative): the two exclusions keep the walk bounded and free of cycles. A script
 > under them still runs through `Script`; it is only not listed, and the diagnostic says so.
 
-## 12. Plugin MCP servers {#mcp-servers}
+## 13. Plugin MCP servers {#mcp-servers}
 
 An admitted plugin's valid `mcpServers` entries ([plugin manifest](#plugin-manifest)) are registered with `pi-mcp-adapter` as
 runtime MCP servers when the main session starts, and in every child session
@@ -404,12 +423,12 @@ runtime MCP servers when the main session starts, and in every child session
 - Ending the main session (`session_shutdown`) MUST dispose every active plugin MCP registration
   so a subsequent session registers cleanly.
 
-## 13. Normative references {#references}
+## 14. Normative references {#references}
 
 - [RFC 8259] The JavaScript Object Notation (JSON) Data Interchange Format (STD 90),
   T. Bray, Ed., 2017: the `plugin.json` syntax of [plugin layout](#plugin-layout) and [plugin manifest](#plugin-manifest).
 
-## 14. Specification gaps {#gaps}
+## 15. Specification gaps {#gaps}
 
 - A plugin command whose frontmatter fails to parse is registered without a description and
   without a diagnostic ([slash commands](#slash-commands)), so the plugin inventory cannot tell it from a command that

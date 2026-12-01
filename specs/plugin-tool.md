@@ -22,8 +22,9 @@ empty or whitespace-only `path`; then invalid path per [path rules](#path-rules)
 
 ## 2. Path rules {#path-rules}
 
-The root is the plugin root; the first path segment MUST be `commands`, `agents`, or `skills`.
-A path matches a resource when it names one of the resource files of [plugin.md, plugin layout](plugin.md#plugin-layout): `commands/*.md`, `agents/*.md`, `skills/<name>/SKILL.md` or
+The root is the plugin root. A path matches a resource when it is exactly `README.md`
+([plugin.md, plugin README](plugin.md#plugin-readme)) or names one of the resource files of
+[plugin.md, plugin layout](plugin.md#plugin-layout): `commands/*.md`, `agents/*.md`, `skills/<name>/SKILL.md` or
 `skills/<name>/references/**/*.md`. Execution-time validation MUST reject, as a tool error, a
 `path` that:
 
@@ -40,7 +41,8 @@ A path matches a resource when it names one of the resource files of [plugin.md,
 - Any matching file in a cataloged plugin is readable; namespace membership is the only
   authorization.
 - The whole file, including frontmatter, is returned as `content[0].text`; when `args` is
-  omitted, it is verbatim, otherwise substitution follows [plugin.md, argument substitution](plugin.md#argument-substitution).
+  omitted, it is verbatim, otherwise substitution follows [plugin.md, argument substitution](plugin.md#argument-substitution),
+  except that no substitution applies to `README.md`, whatever `args` is.
   A read has no side effects.
 - The tool returns text only; further tool calls are gated by session tools and never executed
   by this tool.
