@@ -166,9 +166,10 @@ export abstract class TaskRow {
 
   /**
    * The one task line (specs/task.md#task-tree-widget, specs/task-browser.md#list-page). The caller supplies
-   * `<prefix>`. Without `time` it is the widget line, with `<elapsed>` after `<status>`;
-   * with the list page's `<time>` it is the list row, whose format puts `<time> · <elapsed>`
-   * first. The paint carries the remaining differences: each surface's `<status>` colors,
+   * `<prefix>`. Without `time` it is the widget line: `<status>` only for an interrupted task, then
+   * `<elapsed>`, then the running agent row's live figures; with the list page's `<time>` it is the
+   * list row, which puts `<time> · <elapsed>` first, names every `<status>` and shows no live
+   * figures. The paint carries the remaining differences: each surface's `<status>` colors,
    * and `<detail>`, which the list page leaves uncolored.
    */
   renderLine(now: number, paint: TaskPaint = identityPaint, time?: string): string {
