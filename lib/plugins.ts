@@ -59,6 +59,8 @@ export interface PluginEntry {
   commands: PluginCommand[];
   /** The normalized root `context.md` text (specs/plugin.md#plugin-context); undefined when there is none. */
   context?: string | undefined;
+  /** The normalized root `README.md` text (specs/plugin.md#plugin-readme); undefined when there is none. */
+  readme?: string | undefined;
   /** Valid `mcpServers` declarations from `plugin.json` in UTF-16 key order (specs/plugin.md#plugin-manifest). */
   mcpServers?: PluginMcpServer[] | undefined;
 }
@@ -482,21 +484,27 @@ function leadsInside(root: string, file: string): boolean {
 }
 
 const CONTEXT_FILE = "context.md";
+const README_FILE = "README.md";
 
 /**
- * The plugin context of one admitted plugin (specs/plugin.md#plugin-context): the root `context.md`
- * text, or undefined when the file is absent or skipped with one diagnostic.
+ * One root text file of an admitted plugin, `context.md` (specs/plugin.md#plugin-context) or
+ * `README.md` (specs/plugin.md#plugin-readme): its normalized text, or undefined when the file is
+ * absent or skipped with one diagnostic.
  */
-function readPluginContext(root: string, diagnostics: Diagnostic[]): string | undefined {
-  const file = join(root, CONTEXT_FILE);
+function readPluginText(
+  root: string,
+  name: "context.md" | "README.md",
+  diagnostics: Diagnostic[],
+): string | undefined {
+  const file = join(root, name);
   const skipContext = (reason: string): undefined => {
     diagnostics.push({
       level: "warning",
-      message: `plugins: ${file}: context skipped (${reason})`,
+      message: `plugins: ${file}: ${name === CONTEXT_FILE ? "context" : "readme"} skipped (${reason})`,
     });
     return;
   };
-  const resolved = resolveContainedPath(root, CONTEXT_FILE);
+  const resolved = resolveContainedPath(root, name);
   if ("error" in resolved) return skipContext(resolved.error);
   let bytes: Uint8Array;
   try {
@@ -513,7 +521,8 @@ function readPluginContext(root: string, diagnostics: Diagnostic[]): string | un
     return skipContext("not valid UTF-8");
   }
   const normalized = text.replace(/\r\n?/g, "\n").trim();
-  if (normalized === "") return skipContext("empty");
+  // An empty plugin context is reported; an empty README is simply no README (specs/plugin.md#plugin-readme).
+  if (normalized === "") return name === CONTEXT_FILE ? skipContext("empty") : undefined;
   return normalized;
 }
 
@@ -639,7 +648,8 @@ export function discoverPluginCandidates(config: BootConfig): PluginDiscovery {
       name: manifest.name,
       root: dir,
       commands: enumerateCommands(dir, candidate.diagnostics),
-      context: readPluginContext(dir, candidate.diagnostics),
+      context: readPluginText(dir, CONTEXT_FILE, candidate.diagnostics),
+      readme: readPluginText(dir, README_FILE, candidate.diagnostics),
       mcpServers: manifest.mcpServers,
     };
     candidate.plugin = entry;
@@ -865,7 +875,7 @@ function resolveContainedFile(
 
 /**
  * Execution-time path validation (specs/plugin-tool.md#path-rules, specs/plugin.md#plugin-layout and specs/plugin.md#contained-paths): the path must be a contained path of the plugin root
- * and match the `commands/*.md`, `agents/*.md`, `skills/<name>/SKILL.md`, or
+ * and be `README.md`, or match the `commands/*.md`, `agents/*.md`, `skills/<name>/SKILL.md`, or
  * `skills/<name>/references/**` shapes.
  */
 export function resolvePluginResourcePath(
@@ -875,6 +885,8 @@ export function resolvePluginResourcePath(
   const split = relativeSegments(path);
   if ("error" in split) return split;
   const { segments } = split;
+  // The plugin README is the one resource outside the resource folders (specs/plugin-tool.md#path-rules).
+  if (path === README_FILE) return resolveContainedFile(root, segments, path);
   if (!RESOURCE_ROOTS.has(segments[0] ?? "")) {
     return {
       error: `path must start with commands, agents, or skills; received ${JSON.stringify(path)}`,

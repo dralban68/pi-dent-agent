@@ -910,7 +910,7 @@ export function makePluginTool(boot: BootSnapshot) {
     name: "Plugin",
     label: "Plugin",
     description:
-      "Read one file of a plugin (under commands/, agents/, or skills/), optionally substituting arguments. Returns the text and runs nothing: carry out its instructions with this session's own tools.",
+      "Read one file of a plugin (README.md, or a file under commands/, agents/, or skills/), optionally substituting arguments (never into README.md). Returns the text and runs nothing: carry out its instructions with this session's own tools.",
     parameters: pluginParameterSchema,
     async execute(_toolCallId: string, params: PluginToolParams): Promise<ToolResult> {
       const name = params.plugin;
@@ -943,7 +943,9 @@ export function makePluginTool(boot: BootSnapshot) {
             : `plugin "${name}": failed to read ${target.path}: ${code ?? errorMessage(error)}`,
         );
       }
-      if (typeof params.args === "string") text = substituteArgs(text, params.args);
+      // README.md is documentation, never substituted (specs/plugin-tool.md#execution-contract).
+      if (typeof params.args === "string" && path !== "README.md")
+        text = substituteArgs(text, params.args);
       return { content: [{ type: "text", text }], details: {} };
     },
   });
