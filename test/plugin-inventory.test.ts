@@ -160,6 +160,7 @@ test("inventory: an admitted plugin lists every manifest field, context flag, an
       displayName: "Full App",
       icon: "🚀",
       context: true,
+      readme: null,
       commands: [
         { name: "greet", description: "Say hi", file: "commands/greet.md" },
         { name: "plain", description: null, file: "commands/plain.md" },
@@ -182,6 +183,7 @@ test("inventory: an admitted plugin lists every manifest field, context flag, an
       displayName: null,
       icon: null,
       context: false,
+      readme: null,
       commands: [],
       agents: [],
       skills: [],
@@ -209,6 +211,7 @@ test("inventory: manifest author shapes; non-string description and version are 
       displayName: null,
       icon: null,
       context: false,
+      readme: null,
       commands: [],
       agents: [],
       skills: [],
@@ -834,5 +837,29 @@ test("inventory: an invalid displayName or icon is null with one warning each; t
       assert.match(result.diagnostics[0] ?? "", /invalid icon ignored$/);
     }
     assert.equal(run({ icon: "👩‍💻" }).plugin.icon, "👩‍💻");
+  });
+});
+
+test("inventory: readme is the plugin README text, or null; its diagnostics belong to the candidate (specs/plugin.md#plugin-readme)", () => {
+  withFixture((fixture) => {
+    const dir = pluginDir(fixture.projectLayer, "plugins/documented", { name: "documented" });
+    writeConf(fixture.projectConf, { plugins: { documented: { path: "plugins/documented" } } });
+    const run = () => candidateOf(readPluginInventory(fixture.project), "documented");
+    writeFileSync(join(dir, "README.md"), "\uFEFF  # Doc  \r\n\r\nBody.  \n");
+    let found = run();
+    assert.equal(must(found.plugin).readme, "# Doc  \n\nBody.", "BOM removed, CRLF normalized, ends trimmed");
+    assert.deepEqual(found.diagnostics, []);
+    writeFileSync(join(dir, "README.md"), "   \n\n");
+    found = run();
+    assert.equal(must(found.plugin).readme, null, "empty is no README");
+    assert.deepEqual(found.diagnostics, [], "and no diagnostic");
+    rmSync(join(dir, "README.md"));
+    assert.equal(must(run().plugin).readme, null);
+    writeFileSync(join(dir, "README.md"), Buffer.from([0xff, 0xfe, 0xfd]));
+    found = run();
+    assert.equal(must(found.plugin).readme, null);
+    assert.deepEqual(found.diagnostics, [
+      `plugins: ${join(dir, "README.md")}: readme skipped (not valid UTF-8)`,
+    ]);
   });
 });
