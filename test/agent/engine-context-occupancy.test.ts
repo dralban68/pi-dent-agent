@@ -248,15 +248,21 @@ test("a successful compaction hides the context until the next message measures 
   );
   assert.equal(textOf(result), "done", textOf(result));
   const { used } = must(agentRow(engine).context);
-  const measured = `agent · fg · T · 1 turn · ${formatTokens(used)}/128k ctx · faux/m · go`;
-  assert.deepEqual(seen, [
+  assert.ok(used > 0);
+  assert.equal(seen.length, 6);
+  assert.deepEqual(seen.slice(0, 2), [
     "agent · fg · T · 0 turns · go",
     "agent · fg · T · 0 turns · faux/m · go",
-    measured,
-    "agent · fg · T · 1 turn · faux/m · go",
-    measured.replace("1 turn", "2 turns"),
-    "agent · fg · T · faux/m · go",
   ]);
+  // Before the compaction: measured. After it: hidden, with the turn count unchanged. Then
+  // measured again by the post-compaction message, whose prompt differs, so its count is its own.
+  assert.match(at(seen, 2), /^agent · fg · T · 1 turn · [\d.]+[km]?\/128k ctx · faux\/m · go$/);
+  assert.equal(at(seen, 3), "agent · fg · T · 1 turn · faux/m · go");
+  assert.equal(
+    at(seen, 4),
+    `agent · fg · T · 2 turns · ${formatTokens(used)}/128k ctx · faux/m · go`,
+  );
+  assert.equal(at(seen, 5), "agent · fg · T · faux/m · go");
 });
 
 test("a message whose provider reports no token total is measured by its token counts", () => {
