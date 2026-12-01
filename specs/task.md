@@ -87,10 +87,9 @@ when the session has an interactive terminal UI.
 - Content: every member of the task tree whose `status` is `running`, or whose `status` is
   `interrupted` and whose `consumed` is `false` ([task-registry.md, task row](task-registry.md#task-row)),
   one line per task, depth-first, siblings in registration order.
-- Line format: `<prefix><taskId> · <kind> · <delivery> · <status> · <elapsed> · <label>`, with
+- Line format: `<prefix><taskId> · <kind> · <delivery> · <elapsed> · <label>`, with
   `orphan · ` inserted after `<delivery>` for an adopted task row
-  ([task-registry.md, registry end and adoption](task-registry.md#registry-end)) and `<detail> · ` inserted before `<label>`
-  when `<detail>` is non-empty, where:
+  ([task-registry.md, registry end and adoption](task-registry.md#registry-end)), `interrupted · ` before `<elapsed>` only for an interrupted task, and `<detail> · ` before `<label>` when non-empty, where:
   - `<prefix>` is empty for a root; for any other task it is one column per ancestor below the
     root — `│  ` when that ancestor has a later sibling, else three spaces — followed by `├─ `
     when the task has a later sibling, else `└─ `; a later sibling counts only when it is
@@ -100,11 +99,15 @@ when the session has an interactive terminal UI.
     for an interrupted task, in whole seconds rounded down (never negative), rendered as `<s>s`
     below 60 seconds,
     `<m>m<ss>s` below one hour, else `<h>h<mm>m` (`<ss>` and `<mm>` zero-padded to two digits).
+  - Only for a running `agent`, insert `<turns> · ` then, when known, `<context> · ` immediately after `<elapsed> · `.
+    `<turns>` is the dispatch's own ended assistant message count across attempts (`0 turns` initially, `1 turn` for one, else `<n> turns`).
+    `<context>` is `<used>/<capacity> ctx`, or `<used> ctx` without a known positive child model capacity.
+    `<used>` is the latest ended child assistant message's total tokens (input, output, cache read and cache write), never a sum across messages or a peak. It is unknown before the first measurement, after successful compaction until measured again, and when the latest message is aborted, failed or has no positive token count.
+    Render both token counts per [agent-tool.md, usage](agent-tool.md#usage).
   - `<label>` is the task row's display label ([task-registry.md, task row](task-registry.md#task-row)).
   - `<detail>` is owned by the task kind: for `agent` the row's `model` when present, else
     empty; for `script` and `bash` empty. ANSI escape sequences and control characters are removed.
-- Each line MUST be plain text colored only through the host theme — `<status>`: `accent` for
-  `running`, `warning` for `interrupted`; `orphan`: `warning`; `<elapsed>`: `muted`;
+- Each line MUST be plain text colored only through the host theme — `interrupted`: `warning`; `orphan`: `warning`; `<elapsed>`: `muted`;
   `<detail>`: `dim` — truncated to the render width, never wrapped.
 - At most 10 lines are rendered: when the content exceeds 10 lines, the first 9 are rendered
   followed by `… <n> more`, `<n>` being the number of lines not rendered.
