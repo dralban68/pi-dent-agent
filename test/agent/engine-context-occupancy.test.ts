@@ -6,7 +6,12 @@ import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { getApiProvider, registerFauxProvider } from "@earendil-works/pi-ai/compat";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { DispatchEngine, type BootSnapshot, type ToolResult } from "../../lib/engine.ts";
+import {
+  contextOccupancy,
+  DispatchEngine,
+  type BootSnapshot,
+  type ToolResult,
+} from "../../lib/engine.ts";
 import { AgentTaskRow } from "../../lib/registry.ts";
 import { renderTaskTree } from "../../lib/task-widget.ts";
 import { formatTokens } from "../../lib/usage.ts";
@@ -252,4 +257,23 @@ test("a successful compaction hides the context until the next message measures 
     measured.replace("1 turn", "2 turns"),
     "agent · fg · T · faux/m · go",
   ]);
+});
+
+test("a message whose provider reports no token total is measured by its token counts", () => {
+  const usage = {
+    input: 1000,
+    output: 20,
+    cacheRead: 5000,
+    cacheWrite: 300,
+    totalTokens: 0,
+    cost: {},
+  };
+  const message = { stopReason: "stop", usage } as never;
+  assert.deepEqual(contextOccupancy(message, 128_000), { used: 6320, capacity: 128_000 });
+  assert.deepEqual(contextOccupancy({ stopReason: "stop", usage: undefined } as never, 128_000), {
+    used: 0,
+    capacity: 128_000,
+  });
+  // An aborted message measures nothing, as a failed one does not.
+  assert.equal(contextOccupancy({ stopReason: "aborted", usage } as never, 128_000).used, 0);
 });

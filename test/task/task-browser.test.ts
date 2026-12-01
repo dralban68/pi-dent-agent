@@ -1742,3 +1742,24 @@ function textOf(result: { content: Array<{ type: string; text?: string }> }): st
   const first = at(result.content, 0);
   return first.type === "text" ? (first.text ?? "") : "";
 }
+
+test("list page: a running agent row keeps `running` and shows no live figures", () => {
+  const root = reg();
+  const a = addAgent(root, "busy");
+  stamp(a, 0);
+  a.model = "faux/m";
+  a.usage = {
+    input: 1,
+    output: 1,
+    cacheRead: 0,
+    cacheWrite: 0,
+    cost: 0,
+    turns: 3,
+  };
+  a.context = { used: 61_000, capacity: 200_000 };
+  const entries = listEntries(root);
+  assert.equal(
+    renderListLine(at(entries, 0), 5_000),
+    `${clock(0)} · 5s · ${a.taskId} · agent · bg · running · faux/m · busy`,
+  );
+});

@@ -605,12 +605,21 @@ export function queryToolCap(targetTools: readonly string[]): string[] {
  * The context occupancy a just-ended child assistant message leaves (specs/task.md#task-tree-widget): unknown, `used` 0,
  * for an aborted or failed message or one without a positive token total; the child model's capacity beside it.
  */
-function contextOccupancy(
+export function contextOccupancy(
   message: AssistantMessage,
   capacity: number | undefined,
 ): ContextOccupancy {
   const failed = message.stopReason === "aborted" || message.stopReason === "error";
-  const used = failed ? 0 : (message.usage?.totalTokens ?? 0);
+  const usage = message.usage;
+  // A provider may report 0 for the total; the token counts are then the sum pi's own compaction uses.
+  const used = failed
+    ? 0
+    : usage?.totalTokens ||
+      0 ||
+      (usage?.input ?? 0) +
+        (usage?.output ?? 0) +
+        (usage?.cacheRead ?? 0) +
+        (usage?.cacheWrite ?? 0);
   return {
     used: used > 0 ? used : 0,
     capacity: capacity !== undefined && capacity > 0 ? capacity : 0,
@@ -1099,7 +1108,8 @@ export function hostFromSessionBox(
     },
     inventory: () => session()?.modelRuntime.getModels() ?? [],
     configuredModels: () => session()?.modelRuntime.getAvailableSnapshot() ?? [],
-    contextWindow: () => session()?.model?.contextWindow,
+    // The session's own reading covers a virtual selection's routed model (specs/task.md#task-tree-widget).
+    contextWindow: () => session()?.getContextUsage()?.contextWindow,
     compaction: () => {
       // The compaction the child session actually runs with, which a nested dispatch
       // inherits (specs/agent-tool.md#compaction); reading it back cannot fail.
