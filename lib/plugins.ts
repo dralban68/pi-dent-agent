@@ -190,6 +190,10 @@ function parseMcpServers(
           headerError = `header "${headerName}" value starting with "!" is forbidden`;
           break;
         }
+        if (headerVal.includes("$")) {
+          headerError = `header "${headerName}" value containing "$" is forbidden`;
+          break;
+        }
         parsedHeaders[headerName] = headerVal;
       }
       if (headerError !== undefined) {
