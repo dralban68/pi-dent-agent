@@ -11,7 +11,8 @@ Each file is `<name>.md`; a tool spec (`<name>-tool.md`) links its resource spec
 - Tasks: `task`, `task-record`, `task-registry`, `task-ledger`, `task-browser`, `task-tool`
 - Sessions: `session-store`, `session-index`, `session-transcript`, `session-tool`
 - Skills and plugins: `skill`, `skill-tool`, `plugin`, `plugin-tool`, `plugin-ui`, `plugin-state`, `package`
-- Tools: `bash-tool`, `script-tool`, `search-tool`, `fleet-tool`, `schedule-tool`, `ask-user-question-tool`
+- Tools: `bash-tool`, `codemode`, `script-tool`, `search-tool`, `fleet-tool`, `schedule-tool`,
+  `ask-user-question-tool`
 - Other: `tool-card`, `footer`, `slash-commands`, `browser-navigation`, `model-string`, `model-guidance`, `billing`
 - Configuration: `config-file`
 

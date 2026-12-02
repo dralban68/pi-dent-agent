@@ -341,7 +341,7 @@ function probeThenAnswer(toolName: string): void {
 test("snapshot: sources keep inventory order within the file and built-in groups, dropping pi built-in tools and pi-dent's own code but keeping dependencies", () => {
   const outsideA = join(tmpdir(), "pi-dent-not-a-real-extension-a.mjs");
   const outsideB = join(tmpdir(), "pi-dent-not-a-real-extension-b.mjs");
-  const dependency = join(packageRoot, "node_modules", "pi-mcp-adapter", "index.ts");
+  const dependency = join(packageRoot, "node_modules", "pi-anthropic-oauth", "src", "index.ts");
   const aliasRoot = newRoot();
   const alias = join(aliasRoot, "alias.ts");
   symlinkSync(join(packageRoot, "lib", "engine.ts"), alias);

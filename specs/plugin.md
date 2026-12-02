@@ -401,27 +401,30 @@ only it does.
 
 ## 13. Plugin MCP servers {#mcp-servers}
 
-An admitted plugin's valid `mcpServers` entries ([plugin manifest](#plugin-manifest)) are registered with `pi-mcp-adapter` as
-runtime MCP servers when the main session starts, and in every child session
-([agent-tool.md, tools](agent-tool.md#tools)) and plugin UI tool proxy session
-([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) that inherits extensions.
+An admitted plugin's valid `mcpServers` entries ([plugin manifest](#plugin-manifest)) are registered
+as session MCP servers with the host's MCP support (`registerMcpServer`) when the main session
+starts, and in every child session ([agent-tool.md, tools](agent-tool.md#tools)) and plugin UI tool
+proxy session ([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) that inherits extensions.
 
-- The qualified server name is `<namespace>:<name>`, where `<namespace>` is the plugin's
-  namespace ([identity and namespace](#identity-namespace)) and `<name>` is the server's key in `mcpServers`.
+- The registered server name is `<namespace>-<name>`, where `<namespace>` is the plugin's
+  namespace ([identity and namespace](#identity-namespace)) and `<name>` is the server's key in
+  `mcpServers`. The host allows only letters, digits, `_`, and `-` in a server name; a namespace
+  with any other character cannot register and is reported like any failed registration.
 - Registration runs in plugin admission order ([discovery](#discovery)), and within each plugin in ascending
   UTF-16 code-unit order of `<name>`.
-- At `session_start`, once `pi-mcp-adapter` is loaded, the extension MUST register each server
-  through the adapter's runtime registration event (`pi-mcp-adapter:runtime-register:v1`,
-  version `1`) with `{ url, headers?, auth?, oauth?, description? }` (omitting absent optional
-  fields; when `oauth` is present, its `callbackUrl` is passed as `oauth.redirectUri`).
-- If `pi-mcp-adapter` already holds a configured or previously registered server of the same
-  qualified name (a workspace `{ disabled: true }` entry included), the extension MUST skip
-  registration without replacing that server and emit one warning diagnostic naming the qualified
-  server name.
-- If `pi-mcp-adapter` is not loaded (the registration event receives no result), the extension
-  MUST skip registration and emit one warning diagnostic.
-- Ending the main session (`session_shutdown`) MUST dispose every active plugin MCP registration
-  so a subsequent session registers cleanly.
+- At `session_start`, the extension MUST register each server by calling the host's
+  `registerMcpServer` with the registered name and a config of `{ url, headers?, oauth?,
+  description? }` built from the manifest entry, omitting absent optional fields. `auth:
+  "oauth"` adds no field: signing in over OAuth is the host's default for an HTTPS server. When
+  `oauth` is present, its `clientId`, `scope`, and `callbackUrl` pass through unchanged.
+- A registration call that throws MUST be reported as one warning diagnostic naming the
+  registered server name, and the remaining servers still register. A call that returns MUST NOT
+  be reported: the host reports its own registration failures (a missing MCP handler included)
+  as extension errors, and a server of the same name in `mcp.json` takes precedence over a
+  plugin registration without an error.
+- Ending the session (`session_shutdown`) MUST unregister every plugin MCP registration the
+  extension made in that session, so its connections close and a subsequent session registers
+  cleanly.
 
 ## 14. Normative references {#references}
 

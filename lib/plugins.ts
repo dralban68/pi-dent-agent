@@ -32,7 +32,7 @@ export interface PluginMcpOAuth {
   clientId: string;
   /** Optional requested OAuth scopes. */
   scope?: string;
-  /** Optional OAuth callback URL (mapped to `redirectUri` for pi-mcp-adapter). */
+  /** Optional OAuth callback URL (passed to the host's MCP support as `callbackUrl`). */
   callbackUrl?: string;
 }
 

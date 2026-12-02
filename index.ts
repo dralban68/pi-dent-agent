@@ -230,6 +230,28 @@ function deactivateBuiltinBash(pi: ExtensionAPI, ctx: ExtensionContext): void {
   ctx.ui.notify(NO_SHELL_NOTICE, "warning");
 }
 
+/**
+ * specs/codemode.md#default-activation: every session_start activates the host's `codemode`
+ * tool when the host registered it inactive and no `defaultTools` or `codemode.mode` setting
+ * already decides the tool surface.
+ */
+export function activateDefaultCodemode(pi: {
+  getAllTools(): readonly { name: string }[];
+  getActiveTools(): readonly string[];
+  setActiveTools(names: string[]): void;
+  getSettings(): {
+    defaultTools?: unknown;
+    codemode?: { mode?: unknown };
+  };
+}): void {
+  const settings = pi.getSettings();
+  if (settings.defaultTools !== undefined || settings.codemode?.mode !== undefined) return;
+  if (!pi.getAllTools().some((tool) => tool.name === "codemode")) return;
+  const active = pi.getActiveTools();
+  if (active.includes("codemode")) return;
+  pi.setActiveTools([...active, "codemode"]);
+}
+
 export default function (pi: ExtensionAPI) {
   const window = openBootWindow();
   const boot = window.snapshot;
@@ -563,7 +585,7 @@ export default function (pi: ExtensionAPI) {
     return true;
   };
 
-  const pluginMcp = createPluginMcpRegistrar(pi.events, boot.plugins, reportDiagnostic);
+  const pluginMcp = createPluginMcpRegistrar(pi, boot.plugins, reportDiagnostic);
 
   pi.on("message_start", async (event, ctx) => {
     const scheduleSessionId = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
@@ -641,10 +663,12 @@ export default function (pi: ExtensionAPI) {
     // specs/billing.md#diagnostics: the diagnostics held with no open session go out first.
     sessionUi = ctx.ui;
     for (const diagnostic of heldDiagnostics.splice(0)) showDiagnostic(diagnostic);
-    // specs/plugin.md#mcp-servers: register admitted plugins' HTTPS MCP servers with pi-mcp-adapter.
+    // specs/plugin.md#mcp-servers: register admitted plugins' HTTPS MCP servers with the host's MCP support.
     pluginMcp.register();
     // specs/bash-tool.md#builtin-suppression: removed before the handler returns, whatever fails later.
     deactivateBuiltinBash(pi, ctx);
+    // specs/codemode.md#default-activation: on when the host left it to the default.
+    activateDefaultCodemode(pi);
     // specs/ask-user-question-tool.md#activation and specs/schedule-tool.md#activation:
     // hidden in print and JSON mode (agent sessions) before the first model request.
     hideAskUserQuestionWithoutUi(pi, ctx);
