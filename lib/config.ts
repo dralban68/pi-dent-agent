@@ -31,6 +31,7 @@ export const SUPPORTED_ROOT_KEYS = [
   "terms",
   "web",
   "webSearch",
+  "office",
 ] as const;
 export type SupportedRootKey = (typeof SUPPORTED_ROOT_KEYS)[number];
 
