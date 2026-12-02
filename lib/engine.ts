@@ -349,10 +349,16 @@ const PI_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
 
 /**
  * The pi built-in tool names pi-dent deactivates or never binds in a child
- * (specs/agent-tool.md#tools): the tool-cap name `bash`, and `Schedule` and
- * `AskUserQuestion`, which an extension registering them does not make bindable.
+ * (specs/agent-tool.md#tools): the tool-cap name `bash`, and `Schedule`, `AskUserQuestion`,
+ * and `PluginUI`, which an extension registering them does not make bindable. `PluginUI`
+ * serves the host application's plugin UI, which a child session has no surface for.
  */
-const UNBINDABLE_TOOL_NAMES: ReadonlySet<string> = new Set(["bash", "Schedule", "AskUserQuestion"]);
+const UNBINDABLE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "bash",
+  "Schedule",
+  "AskUserQuestion",
+  "PluginUI",
+]);
 
 /**
  * The MCP resource tool names pi treats as MCP tools (`isMcpToolName` in

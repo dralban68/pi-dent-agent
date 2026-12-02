@@ -839,6 +839,34 @@ test("a tool of the effective tool cap that the child did not register is warned
   assert.equal(missing.length, 1, `expected one warning for Ghost, got: ${warnings.join(" | ")}`);
 });
 
+test("a host UI tool of the tool cap (PluginUI) is dropped from the child without a warning", async () => {
+  const root = newRoot();
+  const marker = join(root, "ran.log");
+  // The host registers `PluginUI` in its user sessions (specs/agent-tool.md#tools); the child's
+  // copy of the same source registers only `Probe`, and the cap name is dropped, not warned about.
+  const extension = writeExtension(root, "probe.mjs", toolExtension(marker, ["Probe"]));
+  const warnings: string[] = [];
+  probeThenAnswer("Probe");
+  const result = await dispatchWith(root, {
+    allTools: [
+      { name: "PluginUI", sourceInfo: { path: extension } },
+      { name: "Probe", sourceInfo: { path: extension } },
+    ],
+    activeTools: ["Agent", "Probe", "PluginUI"],
+    warn: (message) => warnings.push(message),
+  });
+  assert.equal(result.isError, undefined, textOf(result));
+  assert.equal(textOf(result), "done");
+  assert.deepEqual(toolResults(result), [["Probe", false]]);
+  assert.equal(readFileSync(marker, "utf8"), "Probe\n");
+  const dropped = warnings.filter((message) => message.includes("PluginUI"));
+  assert.deepEqual(
+    dropped,
+    [],
+    `expected no warning naming PluginUI, got: ${warnings.join(" | ")}`,
+  );
+});
+
 /**
  * A file extension registering `Lazy`, which it deactivates at `phase`, as an on-demand
  * tool loader does; at the run start it also drops `Lazy` from the run's selected tools.

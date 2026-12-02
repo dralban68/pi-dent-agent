@@ -76,11 +76,11 @@ test("cap: a child tool absent from the cap is not bound (no tool outside the ca
   assert.deepEqual(effectiveToolCap(["read"], CHILD_TOOL_NAMES, []), ["read"]);
 });
 
-test("cap: inherited extension tools bind only inside the cap, and never Schedule, AskUserQuestion or bash", () => {
-  const inherited = ["Schedule", "AskUserQuestion", "bash", "Probe", "Other"];
+test("cap: inherited extension tools bind only inside the cap, and never Schedule, AskUserQuestion, bash or PluginUI", () => {
+  const inherited = ["Schedule", "AskUserQuestion", "bash", "PluginUI", "Probe", "Other"];
   assert.deepEqual(
     effectiveToolCap(
-      ["Agent", "Schedule", "AskUserQuestion", "bash", "Probe", "Other"],
+      ["Agent", "Schedule", "AskUserQuestion", "bash", "PluginUI", "Probe", "Other"],
       CHILD_TOOL_NAMES,
       inherited,
     ),

@@ -155,11 +155,18 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
 - The effective tool cap is the tool cap restricted to available pi built-ins, pi-dent's in-process
   tools, and tools contributed by the child extensions loaded below, excluding `Schedule`
   ([schedule-tool.md](schedule-tool.md)), `AskUserQuestion`
-  ([ask-user-question-tool.md](ask-user-question-tool.md)), and `bash`. The child MUST bind every
-  tool of the effective tool cap, including extension-provided tools and MCP gateways and proxies.
-  A tool outside the tool cap or named `Schedule`, `AskUserQuestion`, or `bash` MUST NOT be bound.
-  The tool-cap name `bash` is dropped, not read as `Bash`: a child's shell tool is `Bash`
-  ([bash-tool.md, suppression of the built-in tool](bash-tool.md#builtin-suppression)), bound only when the tool cap names `Bash`.
+  ([ask-user-question-tool.md](ask-user-question-tool.md)), `bash`, and `PluginUI`. The child MUST
+  bind every tool of the effective tool cap, including extension-provided tools and MCP gateways
+  and proxies. A tool outside the tool cap or named `Schedule`, `AskUserQuestion`, `bash`, or
+  `PluginUI` MUST NOT be bound. The tool-cap name `bash` is dropped, not read as `Bash`: a child's
+  shell tool is `Bash`
+  ([bash-tool.md, suppression of the built-in tool](bash-tool.md#builtin-suppression)), bound only
+  when the tool cap names `Bash`.
+
+  > Note (non-normative): `PluginUI` is the host application's plugin-UI inspection tool, served
+  > only where the host's own UI surface exists. A child session cannot serve it, so a host that
+  > registers it in its user sessions still drops the name here.
+
 - The child's active tools are the tools its model requests declare; an extension can change them.
   Once the child's extensions are bound, and again once every extension has handled the start of
   the child's first run, the child MUST set its active tools to the registered tools of the
