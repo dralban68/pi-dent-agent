@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Type } from "typebox";
-import { defineTool, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import {
+  createMcpExtension,
+  defineTool,
+  type ExtensionToolContext,
+} from "@earendil-works/pi-coding-agent";
 import { asUiCallableTool, PLUGIN_UI_WIDGET_KEY, PluginUiController } from "../../lib/plugin-ui.ts";
 import { PluginUiToolProxy } from "../../lib/plugin-ui-proxy.ts";
 import type { PluginEntry } from "../../lib/plugins.ts";
@@ -400,61 +403,67 @@ test("extension load failure in proxy rejects only its tool and does not break d
   }
 });
 
-test("proxies a real stdio MCP server through pi-mcp-adapter loaded via DefaultResourceLoader", async () => {
+/** Minimal real JSON-RPC 2.0 MCP server over stdio, answering `ping` with `pong:<msg>`. */
+function writeEchoMcpServer(dir: string): string {
+  const serverPath = join(dir, "echo-mcp-server.mjs");
+  writeFileSync(
+    serverPath,
+    `
+    import { createInterface } from "node:readline";
+    const rl = createInterface({ input: process.stdin });
+    rl.on("line", (line) => {
+      if (!line.trim()) return;
+      const req = JSON.parse(line);
+      if (req.method === "initialize") {
+        process.stdout.write(JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: {
+            protocolVersion: "2024-11-05",
+            capabilities: { tools: {} },
+            serverInfo: { name: "echo-mcp", version: "1.0.0" },
+          },
+        }) + "\\n");
+      } else if (req.method === "tools/list") {
+        process.stdout.write(JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: {
+            tools: [{
+              name: "ping",
+              description: "Echo a message",
+              inputSchema: {
+                type: "object",
+                properties: { msg: { type: "string" } },
+                required: ["msg"],
+              },
+            }],
+          },
+        }) + "\\n");
+      } else if (req.method === "tools/call") {
+        const msg = req.params?.arguments?.msg ?? "";
+        process.stdout.write(JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: { content: [{ type: "text", text: "pong:" + msg }] },
+        }) + "\\n");
+      }
+    });
+    `,
+    "utf8",
+  );
+  return serverPath;
+}
+
+test("proxies a real stdio MCP server through pi's built-in MCP extension loaded via DefaultResourceLoader", async () => {
   const fx = makeFixture();
   let proxy: PluginUiToolProxy | undefined;
   try {
-    // Minimal real JSON-RPC 2.0 MCP server over stdio.
-    const serverPath = join(fx.dir, "echo-mcp-server.mjs");
-    writeFileSync(
-      serverPath,
-      `
-      import { createInterface } from "node:readline";
-      const rl = createInterface({ input: process.stdin });
-      rl.on("line", (line) => {
-        if (!line.trim()) return;
-        const req = JSON.parse(line);
-        if (req.method === "initialize") {
-          process.stdout.write(JSON.stringify({
-            jsonrpc: "2.0",
-            id: req.id,
-            result: {
-              protocolVersion: "2024-11-05",
-              capabilities: { tools: {} },
-              serverInfo: { name: "echo-mcp", version: "1.0.0" },
-            },
-          }) + "\\n");
-        } else if (req.method === "tools/list") {
-          process.stdout.write(JSON.stringify({
-            jsonrpc: "2.0",
-            id: req.id,
-            result: {
-              tools: [{
-                name: "ping",
-                description: "Echo a message",
-                inputSchema: {
-                  type: "object",
-                  properties: { msg: { type: "string" } },
-                  required: ["msg"],
-                },
-              }],
-            },
-          }) + "\\n");
-        } else if (req.method === "tools/call") {
-          const msg = req.params?.arguments?.msg ?? "";
-          process.stdout.write(JSON.stringify({
-            jsonrpc: "2.0",
-            id: req.id,
-            result: { content: [{ type: "text", text: "pong:" + msg }] },
-          }) + "\\n");
-        }
-      });
-      `,
-      "utf8",
-    );
+    const serverPath = writeEchoMcpServer(fx.dir);
 
-    // User-global MCP config under an isolated PI_CODING_AGENT_DIR so pi-mcp-adapter
-    // connects to the real stdio MCP server without needing interactive project approval.
+    // User-global MCP config under an isolated PI_CODING_AGENT_DIR so pi's built-in MCP
+    // extension connects to the real stdio MCP server without needing interactive project
+    // approval.
     const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
     const tempAgentDir = join(fx.dir, "agent-dir");
     mkdirSync(tempAgentDir, { recursive: true });
@@ -465,7 +474,7 @@ test("proxies a real stdio MCP server through pi-mcp-adapter loaded via DefaultR
           echo: {
             command: process.execPath,
             args: [serverPath],
-            lifecycle: "eager",
+            exposure: "direct",
           },
         },
       }),
@@ -474,32 +483,26 @@ test("proxies a real stdio MCP server through pi-mcp-adapter loaded via DefaultR
     process.env.PI_CODING_AGENT_DIR = tempAgentDir;
 
     try {
-      const mcpAdapterPath = join(process.cwd(), "node_modules", "pi-mcp-adapter", "index.ts");
-
       const ctrl = new PluginUiController(fx.pluginIndex, {
         ownedTools: () => [],
         allTools: () => [
           {
-            name: "mcp",
-            description: "MCP gateway",
-            parameters: Type.Object({
-              tool: Type.Optional(Type.String()),
-              server: Type.Optional(Type.String()),
-              args: Type.Optional(Type.Object({})),
-            }),
+            name: "mcp__echo__ping",
+            description: "Echo a message",
+            parameters: Type.Object({ msg: Type.Optional(Type.String()) }),
             exposure: "direct",
           },
         ],
-        activeToolNames: () => ["mcp"],
+        activeToolNames: () => ["mcp__echo__ping"],
         createProxy: () => {
           proxy = new PluginUiToolProxy({
             cwd: fx.dir,
             isProjectTrusted: true,
             extensions: {
-              sources: [mcpAdapterPath],
-              tools: [{ name: "mcp", source: mcpAdapterPath }],
+              sources: ["builtin:mcp"],
+              tools: [{ name: "mcp__echo__ping", source: "builtin:mcp" }],
             },
-            builtinExtensions: [],
+            builtinExtensions: [{ name: "mcp", factory: createMcpExtension(), builtin: true }],
           });
           return proxy;
         },
@@ -508,7 +511,7 @@ test("proxies a real stdio MCP server through pi-mcp-adapter loaded via DefaultR
       fx.writeScript(
         "scripts/call-mcp.ts",
         `
-        const res = await tools.mcp({ server: "echo", tool: "ping", args: { msg: "from-ui" } });
+        const res = await tools["mcp__echo__ping"]({ msg: "from-ui" });
         export default res.text;
         `,
       );
@@ -534,14 +537,24 @@ test("proxies a real stdio MCP server through pi-mcp-adapter loaded via DefaultR
   }
 });
 
-test("proxy registers plugin-declared mcpServers with pi-mcp-adapter so plugin UI calls see them", async () => {
+test("proxy registers plugin-declared mcpServers with the host's MCP support so plugin UI sessions load them", async () => {
   const fx = makeFixture();
   let proxy: PluginUiToolProxy | undefined;
   try {
-    const mcpAdapterPath = fileURLToPath(import.meta.resolve("pi-mcp-adapter"));
     const agentDir = join(fx.dir, "agent-dir");
     mkdirSync(agentDir, { recursive: true });
-    writeFileSync(join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: {} }), "utf8");
+    // One reachable stdio server boots the proxy session; the plugin servers themselves stay
+    // unreachable, which their registrations survive (specs/plugin.md#mcp-servers).
+    const serverPath = writeEchoMcpServer(fx.dir);
+    writeFileSync(
+      join(agentDir, "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          cfg: { command: process.execPath, args: [serverPath], exposure: "direct" },
+        },
+      }),
+      "utf8",
+    );
 
     const plugins: PluginEntry[] = [
       {
@@ -561,6 +574,12 @@ test("proxy registers plugin-declared mcpServers with pi-mcp-adapter so plugin U
           },
         ],
       },
+      {
+        name: "bad",
+        root: fx.pluginRoot,
+        commands: [],
+        mcpServers: [{ name: "bad-url", url: "https://bad url.example/mcp" }],
+      },
     ];
 
     const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -571,26 +590,22 @@ test("proxy registers plugin-declared mcpServers with pi-mcp-adapter so plugin U
         ownedTools: () => [],
         allTools: () => [
           {
-            name: "mcp",
-            description: "MCP gateway",
-            parameters: Type.Object({
-              tool: Type.Optional(Type.String()),
-              server: Type.Optional(Type.String()),
-              args: Type.Optional(Type.Object({})),
-            }),
+            name: "mcp__cfg__ping",
+            description: "Echo a message",
+            parameters: Type.Object({ msg: Type.Optional(Type.String()) }),
             exposure: "direct",
           },
         ],
-        activeToolNames: () => ["mcp"],
+        activeToolNames: () => ["mcp__cfg__ping"],
         createProxy: () => {
           proxy = new PluginUiToolProxy({
             cwd: fx.dir,
             isProjectTrusted: true,
             extensions: {
-              sources: [mcpAdapterPath],
-              tools: [{ name: "mcp", source: mcpAdapterPath }],
+              sources: ["builtin:mcp"],
+              tools: [{ name: "mcp__cfg__ping", source: "builtin:mcp" }],
             },
-            builtinExtensions: [],
+            builtinExtensions: [{ name: "mcp", factory: createMcpExtension(), builtin: true }],
             extraExtensionFactories: [
               pluginMcpExtensionFactory(plugins, (d) => diagnostics.push(d.message)),
             ],
@@ -602,7 +617,7 @@ test("proxy registers plugin-declared mcpServers with pi-mcp-adapter so plugin U
       fx.writeScript(
         "scripts/list-mcp.ts",
         `
-        const res = await tools.mcp({});
+        const res = await tools["mcp__cfg__ping"]({ msg: "boot" });
         export default res.text;
         `,
       );
@@ -615,8 +630,13 @@ test("proxy registers plugin-declared mcpServers with pi-mcp-adapter so plugin U
 
       const reply = await feed.waitForReply("r-list-mcp");
       assert.equal(reply.ok, true, `expected ok reply, got: ${JSON.stringify(reply)}`);
-      assert.deepEqual(diagnostics, []);
-      assert.match(String(reply.value), /crm:odoo-oauth/);
+      // The valid registration reports nothing; the invalid one throws once, naming the
+      // registered server (specs/plugin.md#mcp-servers).
+      assert.deepEqual(
+        diagnostics.filter((d) => !d.includes("bad-bad-url")),
+        [],
+      );
+      assert.match(diagnostics.find((d) => d.includes("bad-bad-url")) ?? "", /failed to register/);
 
       await ctrl.disposeProxy();
     } finally {

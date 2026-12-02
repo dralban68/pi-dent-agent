@@ -117,7 +117,7 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
   session, started on the first proxied tool call. The proxy uses an in-memory session manager and
   registers no task row, so it writes no session file and never appears in the session list,
   session index, task feed, task detail feed, or task browser.
-- The proxy inherits the parent session's non-pi-dent extension sources (including MCP adapters)
+- The proxy inherits the parent session's non-pi-dent extension sources (including MCP extensions)
   and project trust, and drives each proxied tool call through a scripted `streamSimple` provider
   with no LLM requests, clearing its in-memory message history between calls.
 - Proxied calls serialize on a FIFO queue. When a call's abort signal fires while queued, it MUST
@@ -128,7 +128,7 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
   the pending startup state so a subsequent proxied call may retry, and direct tools MUST remain
   unaffected.
 - The proxy runs without an interactive UI, so an MCP server requiring interactive sign-in cannot
-  prompt and fails with the adapter's authentication error rather than hanging.
+  prompt and fails with the MCP extension's authentication error rather than hanging.
 - On `session_start` (when a previous proxy exists) and on `session_shutdown`, the proxy MUST
   reject queued calls, abort any in-flight call, wait up to `1000` ms for inherited extensions to
   complete `session_shutdown`, and dispose its proxy session so inherited extensions (including

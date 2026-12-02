@@ -5,11 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { readConfig } from "../../lib/config.ts";
 import { readPluginInventory } from "../../lib/plugin-inventory.ts";
-import {
-  createPluginMcpRegistrar,
-  MCP_RUNTIME_REGISTER_EVENT,
-  type McpRuntimeRegistrationRequest,
-} from "../../lib/plugin-mcp.ts";
+import { createPluginMcpRegistrar, type PluginMcpHost } from "../../lib/plugin-mcp.ts";
 import { discoverPlugins, type PluginEntry } from "../../lib/plugins.ts";
 import type { Diagnostic } from "../../lib/util.ts";
 
@@ -183,7 +179,7 @@ test("specs/plugin.md#plugin-manifest: invalid names, URLs, headers, auth, and u
   });
 });
 
-test("specs/plugin.md#mcp-servers: registers servers in admission and key order, warns on collision, and disposes on shutdown", async () => {
+test("specs/plugin.md#mcp-servers: registers servers in admission and key order, warns when a registration throws, and unregisters on shutdown", async () => {
   const plugins: PluginEntry[] = [
     {
       name: "alpha",
@@ -216,74 +212,49 @@ test("specs/plugin.md#mcp-servers: registers servers in admission and key order,
     },
   ];
 
-  const received: Array<{ name: string; definition: unknown }> = [];
-  const disposed: string[] = [];
+  const registered: Array<{ name: string; config: unknown }> = [];
+  const unregistered: string[] = [];
   const diagnostics: Diagnostic[] = [];
-  const preExisting = new Set(["alpha:search"]);
-
-  const registrar = createPluginMcpRegistrar(
-    {
-      emit(channel, data) {
-        assert.equal(channel, MCP_RUNTIME_REGISTER_EVENT);
-        const req = data as McpRuntimeRegistrationRequest;
-        assert.equal(req.version, 1);
-        received.push({ name: req.name, definition: req.definition });
-        if (preExisting.has(req.name)) {
-          req.result = {
-            ok: false,
-            error: new Error(`MCP server "${req.name}" is already registered`),
-          };
-          return;
-        }
-        req.result = {
-          ok: true,
-          registration: {
-            dispose: async () => {
-              disposed.push(req.name);
-            },
-          },
-        };
-      },
+  const host: PluginMcpHost = {
+    registerMcpServer(name, config) {
+      registered.push({ name, config });
+      if (name === "alpha-search") throw new Error("invalid config");
     },
-    plugins,
-    (d) => diagnostics.push(d),
-  );
+    unregisterMcpServer(name) {
+      unregistered.push(name);
+    },
+  };
+
+  const registrar = createPluginMcpRegistrar(host, plugins, (d) => diagnostics.push(d));
 
   registrar.register();
   // Second register before dispose is a no-op.
   registrar.register();
 
-  assert.deepEqual(received, [
+  assert.deepEqual(registered, [
     {
-      name: "alpha:docs",
-      definition: {
+      name: "alpha-docs",
+      config: {
         url: "https://docs.alpha.example/mcp",
         headers: { "X-Key": "abc" },
-        auth: "oauth",
         description: "Alpha docs",
       },
     },
-    {
-      name: "alpha:search",
-      definition: { url: "https://search.alpha.example/mcp" },
-    },
-    {
-      name: "beta:api",
-      definition: { url: "https://api.beta.example/mcp" },
-    },
+    { name: "alpha-search", config: { url: "https://search.alpha.example/mcp" } },
+    { name: "beta-api", config: { url: "https://api.beta.example/mcp" } },
   ]);
   assert.equal(diagnostics.length, 1);
-  assert.match(diagnostics[0]?.message ?? "", /alpha:search.*already registered/);
+  assert.match(diagnostics[0]?.message ?? "", /alpha-search.*failed to register/);
 
   await registrar.dispose();
-  assert.deepEqual(disposed, ["alpha:docs", "beta:api"]);
+  assert.deepEqual(unregistered, ["alpha-docs", "beta-api"]);
 
   // After dispose, a new session can register cleanly again.
   registrar.register();
-  assert.equal(received.length, 6);
+  assert.equal(registered.length, 6);
 });
 
-test("specs/plugin.md#mcp-servers: emits one warning when pi-mcp-adapter is not loaded", () => {
+test("specs/plugin.md#mcp-servers: reports nothing when the host accepts every registration", () => {
   const plugins: PluginEntry[] = [
     {
       name: "alpha",
@@ -296,22 +267,21 @@ test("specs/plugin.md#mcp-servers: emits one warning when pi-mcp-adapter is not 
     },
   ];
   const diagnostics: Diagnostic[] = [];
-  const registrar = createPluginMcpRegistrar(
-    {
-      emit() {
-        // No listener attached: request.result stays undefined.
-      },
+  const names: string[] = [];
+  const host: PluginMcpHost = {
+    registerMcpServer(name) {
+      names.push(name);
     },
-    plugins,
-    (d) => diagnostics.push(d),
-  );
+    unregisterMcpServer() {},
+  };
 
+  const registrar = createPluginMcpRegistrar(host, plugins, (d) => diagnostics.push(d));
   registrar.register();
-  assert.equal(diagnostics.length, 1);
-  assert.match(diagnostics[0]?.message ?? "", /pi-mcp-adapter is not loaded/);
+  assert.deepEqual(names, ["alpha-a", "alpha-b"]);
+  assert.deepEqual(diagnostics, []);
 });
 
-test("specs/plugin.md#plugin-manifest & 12: oauth object validates clientId/scope/callbackUrl and maps callbackUrl to redirectUri", () => {
+test("specs/plugin.md#plugin-manifest & 12: oauth object validates clientId/scope/callbackUrl and passes them through to the host", () => {
   withIsolatedHome((root, cwd) => {
     const dir = writePlugin(root, "crm", {
       name: "crm",
@@ -377,15 +347,14 @@ test("specs/plugin.md#plugin-manifest & 12: oauth object validates clientId/scop
     assert.ok(msgs.some((m) => m.includes("mcpServers.badScope")));
     assert.ok(msgs.some((m) => m.includes("mcpServers.badCallback")));
 
-    const sent: Array<{ name: string; definition: unknown }> = [];
+    const sent: Array<{ name: string; config: unknown }> = [];
     const regDiagnostics: Diagnostic[] = [];
     const registrar = createPluginMcpRegistrar(
       {
-        emit(_channel, data) {
-          const req = data as McpRuntimeRegistrationRequest;
-          sent.push({ name: req.name, definition: req.definition });
-          req.result = { ok: true, registration: { dispose: async () => {} } };
+        registerMcpServer(name, config) {
+          sent.push({ name, config });
         },
+        unregisterMcpServer() {},
       },
       catalog.plugins,
       (d) => regDiagnostics.push(d),
@@ -394,14 +363,13 @@ test("specs/plugin.md#plugin-manifest & 12: oauth object validates clientId/scop
     assert.deepEqual(regDiagnostics, []);
     assert.deepEqual(sent, [
       {
-        name: "crm:odoo-oauth",
-        definition: {
+        name: "crm-odoo-oauth",
+        config: {
           url: "https://crm.unitai.dev/api/mcp",
-          auth: "oauth",
           oauth: {
             clientId: "pi-odoo-mcp",
             scope: "openid mcp.read mcp.write",
-            redirectUri: "http://127.0.0.1:3118/callback",
+            callbackUrl: "http://127.0.0.1:3118/callback",
           },
         },
       },
