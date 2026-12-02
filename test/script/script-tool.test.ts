@@ -747,17 +747,24 @@ test("fs paths: await import returns cwd-wrapped fs modules", async () => {
   }
 });
 
-test("dynamic import: bundled package import works", async () => {
+test("dynamic import: bundled package imports work", async () => {
   const f = makeFixture();
   try {
+    writeFileSync(join(f.root, "probe.txt"), "x");
     const r = await call(f, {
       code: `
         const yaml = await import("js-yaml");
-        export default yaml.load("a: 1");
+        const { glob, globSync } = await import("glob");
+        const hits = await glob("*.txt", { cwd: process.cwd() });
+        export default { loaded: yaml.load("a: 1"), hits, sync: globSync("*.txt", { cwd: process.cwd() }) };
       `,
     });
     assert.equal(r.isError, undefined);
-    assert.deepEqual(r.details.returnValue, { a: 1 });
+    assert.deepEqual(r.details.returnValue, {
+      loaded: { a: 1 },
+      hits: ["probe.txt"],
+      sync: ["probe.txt"],
+    });
   } finally {
     f.cleanup();
   }
