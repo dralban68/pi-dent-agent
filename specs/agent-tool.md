@@ -163,9 +163,9 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
   ([bash-tool.md, suppression of the built-in tool](bash-tool.md#builtin-suppression)), bound only
   when the tool cap names `Bash`.
 
-  > Note (non-normative): `PluginUI` is the host application's plugin-UI inspection tool, served
-  > only where the host's own UI surface exists. A child session cannot serve it, so a host that
-  > registers it in its user sessions still drops the name here.
+  > Note (non-normative): `PluginUI` belongs to the host application and serves only where the
+  > host's own UI surface exists. A child session cannot serve it, so a host that registers it
+  > in its user sessions still drops the name here.
 
 - The child's active tools are the tools its model requests declare; an extension can change them.
   Once the child's extensions are bound, and again once every extension has handled the start of
