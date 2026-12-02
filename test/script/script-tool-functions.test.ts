@@ -443,7 +443,7 @@ test("tool functions: settlement aborts a nested call still running and drops it
   const f = makeFixture([objectTool("slow")], () => new Promise<Outcome>(() => {}));
   try {
     const timedOut = await f.run({
-      timeout: 500,
+      timeout: 1500,
       code: `await tools.slow({}); console.log("late");`,
     });
     assert.equal((timedOut.details as { exitReason: unknown }).exitReason, "timeout");
