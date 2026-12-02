@@ -239,13 +239,13 @@ export function activateDefaultCodemode(pi: {
   getAllTools(): readonly { name: string }[];
   getActiveTools(): readonly string[];
   setActiveTools(names: string[]): void;
-  getSettings(): {
+  getSettings?(): {
     defaultTools?: unknown;
     codemode?: { mode?: unknown };
   };
 }): void {
-  const settings = pi.getSettings();
-  if (settings.defaultTools !== undefined || settings.codemode?.mode !== undefined) return;
+  const settings = pi.getSettings?.();
+  if (settings?.defaultTools !== undefined || settings?.codemode?.mode !== undefined) return;
   if (!pi.getAllTools().some((tool) => tool.name === "codemode")) return;
   const active = pi.getActiveTools();
   if (active.includes("codemode")) return;

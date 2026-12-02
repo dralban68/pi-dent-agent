@@ -66,6 +66,7 @@ function makeStubPi(): StubPi {
     getActiveTools: () => [],
     setActiveTools: () => {},
     getAllTools: () => [],
+    getSettings: () => ({}),
     sendMessage: (message: SentMessage["message"], options: unknown) => {
       if (stub.refuse) throw new Error("This extension ctx is stale");
       stub.sent.push({ message, options });
