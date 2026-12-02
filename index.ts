@@ -667,12 +667,13 @@ export default function (pi: ExtensionAPI) {
     pluginMcp.register();
     // specs/bash-tool.md#builtin-suppression: removed before the handler returns, whatever fails later.
     deactivateBuiltinBash(pi, ctx);
-    // specs/codemode.md#default-activation: on when the host left it to the default.
-    activateDefaultCodemode(pi);
     // specs/ask-user-question-tool.md#activation and specs/schedule-tool.md#activation:
     // hidden in print and JSON mode (agent sessions) before the first model request.
     hideAskUserQuestionWithoutUi(pi, ctx);
     hideScheduleWithoutUi(pi, ctx);
+    // specs/codemode.md#default-activation: on when the host left it to the default. Runs last
+    // among the session-start tool fixes, so a host without the read surface cannot skip them.
+    activateDefaultCodemode(pi);
     // specs/session-tool.md#environment-variable: expose the main session's kind in process.env.
     currentSessionKind = sessionKindForMain(ctx.hasUI);
     process.env[SESSION_KIND_ENV] = currentSessionKind;

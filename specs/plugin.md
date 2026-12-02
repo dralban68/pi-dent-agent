@@ -61,8 +61,10 @@ which are not plugin resources.
     non-empty host (`http:`, `file:`, local commands, and sockets are forbidden); otherwise the
     entry MUST be skipped with one warning diagnostic.
   - `headers` (optional object), when present, MUST be a plain JSON object mapping non-empty
-    header names to string values, and any value starting with `!` MUST be rejected (no local
-    command execution); otherwise the entry MUST be skipped with one warning diagnostic.
+    header names to string values; any value starting with `!` (no local command execution) or
+    containing `$` (the host expands `$NAME` and `${NAME}` in header values from the
+    environment, so a manifest must not read it) MUST be rejected; otherwise the entry MUST be
+    skipped with one warning diagnostic.
   - `auth` (optional string), when present, MUST be `"oauth"`; any other value MUST cause the
     entry to be skipped with one warning diagnostic.
   - `oauth` (optional object), when present, is valid only when `auth` is `"oauth"` and MUST be a
@@ -408,8 +410,9 @@ proxy session ([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) that inherit
 
 - The registered server name is `<namespace>-<name>`, where `<namespace>` is the plugin's
   namespace ([identity and namespace](#identity-namespace)) and `<name>` is the server's key in
-  `mcpServers`. The host allows only letters, digits, `_`, and `-` in a server name; a namespace
-  with any other character cannot register and is reported like any failed registration.
+  `mcpServers`. The host allows only letters, digits, `_`, and `-` in a server name, so a
+  namespace or server name with any other character cannot register and is reported like any
+  failed registration.
 - Registration runs in plugin admission order ([discovery](#discovery)), and within each plugin in ascending
   UTF-16 code-unit order of `<name>`.
 - At `session_start`, the extension MUST register each server by calling the host's
@@ -417,6 +420,10 @@ proxy session ([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) that inherit
   description? }` built from the manifest entry, omitting absent optional fields. `auth:
   "oauth"` adds no field: signing in over OAuth is the host's default for an HTTPS server. When
   `oauth` is present, its `clientId`, `scope`, and `callbackUrl` pass through unchanged.
+- When two entries resolve to the same registered name in one session, the extension MUST
+  register only the first in registration order and report each later one as one warning
+  diagnostic naming the registered name; the host would otherwise replace the earlier server
+  without a report.
 - A registration call that throws MUST be reported as one warning diagnostic naming the
   registered server name, and the remaining servers still register. A call that returns MUST NOT
   be reported: the host reports its own registration failures (a missing MCP handler included)

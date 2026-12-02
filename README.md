@@ -88,6 +88,11 @@ pi -e npm:pi-dent-agent        # or try it for one run
 The bundled extensions ship with the package, so do not also list them in pi's `packages`: a second
 copy loads twice and its tools collide.
 
+pi-dent turns on pi's `codemode` tool by default
+([specs/codemode.md](specs/codemode.md)); opt out with a `defaultTools` or `codemode.mode`
+setting. Plugin-declared MCP servers register with pi's built-in MCP support
+([specs/plugin.md](specs/plugin.md#mcp-servers)).
+
 To develop pi-dent itself:
 
 1. Run `pnpm install` in this repository.

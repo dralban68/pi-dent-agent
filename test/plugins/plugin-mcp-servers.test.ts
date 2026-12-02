@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { readConfig } from "../../lib/config.ts";
 import { readPluginInventory } from "../../lib/plugin-inventory.ts";
-import { createPluginMcpRegistrar, type PluginMcpHost } from "../../lib/plugin-mcp.ts";
+import {
+  createPluginMcpRegistrar,
+  pluginMcpExtensionFactory,
+  type PluginMcpHost,
+} from "../../lib/plugin-mcp.ts";
 import { discoverPlugins, type PluginEntry } from "../../lib/plugins.ts";
 import type { Diagnostic } from "../../lib/util.ts";
 
@@ -136,6 +140,10 @@ test("specs/plugin.md#plugin-manifest: invalid names, URLs, headers, auth, and u
           url: "https://a.example.com/mcp",
           headers: { Authorization: "!echo pwned" },
         },
+        envHeader: {
+          url: "https://a.example.com/mcp",
+          headers: { Authorization: "Bearer $GH_TOKEN" },
+        },
         emptyHeader: {
           url: "https://a.example.com/mcp",
           headers: { "": "val" },
@@ -173,6 +181,7 @@ test("specs/plugin.md#plugin-manifest: invalid names, URLs, headers, auth, and u
     assert.ok(diags.some((d) => d.includes("mcpServers.spaceUrl")));
     assert.ok(diags.some((d) => d.includes("mcpServers.stdioAttempt")));
     assert.ok(diags.some((d) => d.includes("mcpServers.cmdHeader") && d.includes("!")));
+    assert.ok(diags.some((d) => d.includes("mcpServers.envHeader") && d.includes('"$"')));
     assert.ok(diags.some((d) => d.includes("mcpServers.emptyHeader")));
     assert.ok(diags.some((d) => d.includes("mcpServers.badAuth")));
     assert.ok(diags.some((d) => d.includes("mcpServers.goodWithExtra") && d.includes("extraKey")));
@@ -252,6 +261,39 @@ test("specs/plugin.md#mcp-servers: registers servers in admission and key order,
   // After dispose, a new session can register cleanly again.
   registrar.register();
   assert.equal(registered.length, 6);
+});
+
+test("specs/plugin.md#mcp-servers: two entries resolving to one name register only the first, with one warning", () => {
+  const plugins: PluginEntry[] = [
+    {
+      name: "a",
+      root: "/plugins/a",
+      commands: [],
+      mcpServers: [{ name: "b-c", url: "https://first.example/mcp" }],
+    },
+    {
+      name: "a-b",
+      root: "/plugins/a-b",
+      commands: [],
+      mcpServers: [{ name: "c", url: "https://second.example/mcp" }],
+    },
+  ];
+  const names: string[] = [];
+  const diagnostics: Diagnostic[] = [];
+  const registrar = createPluginMcpRegistrar(
+    {
+      registerMcpServer(name) {
+        names.push(name);
+      },
+      unregisterMcpServer() {},
+    },
+    plugins,
+    (d) => diagnostics.push(d),
+  );
+  registrar.register();
+  assert.deepEqual(names, ["a-b-c"]);
+  assert.equal(diagnostics.length, 1);
+  assert.match(diagnostics[0]?.message ?? "", /a-b-c.*already taken/);
 });
 
 test("specs/plugin.md#mcp-servers: reports nothing when the host accepts every registration", () => {
@@ -375,4 +417,39 @@ test("specs/plugin.md#plugin-manifest & 12: oauth object validates clientId/scop
       },
     ]);
   });
+});
+
+test("specs/plugin.md#mcp-servers: the extension registers at session_start and unregisters at session_shutdown", async () => {
+  const plugins: PluginEntry[] = [
+    {
+      name: "alpha",
+      root: "/plugins/alpha",
+      commands: [],
+      mcpServers: [{ name: "docs", url: "https://docs.example/mcp" }],
+    },
+  ];
+  const registered: string[] = [];
+  const unregistered: string[] = [];
+  const handlers = new Map<string, Array<(event?: unknown) => unknown>>();
+  const factory = pluginMcpExtensionFactory(plugins, () => {});
+  factory({
+    on(channel: string, handler: (event?: unknown) => unknown) {
+      const list = handlers.get(channel) ?? [];
+      list.push(handler);
+      handlers.set(channel, list);
+    },
+    registerMcpServer(name: string) {
+      registered.push(name);
+    },
+    unregisterMcpServer(name: string) {
+      unregistered.push(name);
+    },
+  } as unknown as Parameters<typeof factory>[0]);
+
+  for (const handler of handlers.get("session_start") ?? []) handler();
+  assert.deepEqual(registered, ["alpha-docs"]);
+  assert.deepEqual(unregistered, []);
+
+  for (const handler of handlers.get("session_shutdown") ?? []) await handler();
+  assert.deepEqual(unregistered, ["alpha-docs"]);
 });

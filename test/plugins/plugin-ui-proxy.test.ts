@@ -575,10 +575,10 @@ test("proxy registers plugin-declared mcpServers with the host's MCP support so 
         ],
       },
       {
-        name: "bad",
+        name: "acme.crm",
         root: fx.pluginRoot,
         commands: [],
-        mcpServers: [{ name: "bad-url", url: "https://bad url.example/mcp" }],
+        mcpServers: [{ name: "bad-url", url: "https://unreachable.example/mcp" }],
       },
     ];
 
@@ -586,6 +586,7 @@ test("proxy registers plugin-declared mcpServers with the host's MCP support so 
     process.env.PI_CODING_AGENT_DIR = agentDir;
     try {
       const diagnostics: string[] = [];
+      let extensionRegisteredNames: string[] | undefined;
       const ctrl = new PluginUiController(fx.pluginIndex, {
         ownedTools: () => [],
         allTools: () => [
@@ -608,6 +609,12 @@ test("proxy registers plugin-declared mcpServers with the host's MCP support so 
             builtinExtensions: [{ name: "mcp", factory: createMcpExtension(), builtin: true }],
             extraExtensionFactories: [
               pluginMcpExtensionFactory(plugins, (d) => diagnostics.push(d.message)),
+              // Records what the host's registry holds once pi-dent's session_start ran.
+              (pi) => {
+                pi.on("session_start", () => {
+                  extensionRegisteredNames = pi.getMcpServers().map((server) => server.name);
+                });
+              },
             ],
           });
           return proxy;
@@ -630,13 +637,12 @@ test("proxy registers plugin-declared mcpServers with the host's MCP support so 
 
       const reply = await feed.waitForReply("r-list-mcp");
       assert.equal(reply.ok, true, `expected ok reply, got: ${JSON.stringify(reply)}`);
-      // The valid registration reports nothing; the invalid one throws once, naming the
-      // registered server (specs/plugin.md#mcp-servers).
-      assert.deepEqual(
-        diagnostics.filter((d) => !d.includes("bad-bad-url")),
-        [],
-      );
-      assert.match(diagnostics.find((d) => d.includes("bad-bad-url")) ?? "", /failed to register/);
+      // The valid registration reached the host's registry and reports nothing; the dotted
+      // namespace cannot register (the host allows only letters, digits, "_" and "-") and
+      // warns exactly once, naming the registered name (specs/plugin.md#mcp-servers).
+      assert.deepEqual(extensionRegisteredNames, ["crm-odoo-oauth"]);
+      assert.equal(diagnostics.length, 1);
+      assert.match(diagnostics[0] ?? "", /acme\.crm-bad-url.*failed to register/);
 
       await ctrl.disposeProxy();
     } finally {

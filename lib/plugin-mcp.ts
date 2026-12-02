@@ -39,6 +39,13 @@ export function createPluginMcpRegistrar(
           // specs/plugin.md#mcp-servers: the host allows only letters, digits, "_" and "-"
           // in a server name, so the qualified identity joins with "-".
           const registeredName = `${plugin.name}-${server.name}`;
+          if (names.includes(registeredName)) {
+            reportDiagnostic({
+              level: "warning",
+              message: `plugins: MCP server "${registeredName}" skipped: the name is already taken by another plugin server`,
+            });
+            continue;
+          }
           const config: McpServerConfig = {
             url: server.url,
             ...(server.headers === undefined ? {} : { headers: { ...server.headers } }),
