@@ -332,8 +332,8 @@ function statOrUndefined(path: string): Stats | undefined {
 
 /**
  * pi's built-in tool names. The SDK does not export its built-in name set
- * (`allToolNames` in `dist/core/tools/index.js` of @earendil-works/pi-coding-agent
- * 1.5.0 is not re-exported from the package root), so the set is mirrored here
+ * ("allToolNames" in "dist/core/tools/index.js" of @earendil-works/pi-coding-agent
+ * 1.7.0 is not re-exported from the package root), so the set is mirrored here
  * from that source.
  */
 const PI_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
