@@ -7,6 +7,7 @@ import { readConfig } from "../../lib/config.ts";
 import { readPluginInventory } from "../../lib/plugin-inventory.ts";
 import {
   createPluginMcpRegistrar,
+  planPluginMcpSession,
   pluginMcpExtensionFactory,
   type PluginMcpHost,
 } from "../../lib/plugin-mcp.ts";
@@ -186,6 +187,44 @@ test("specs/plugin.md#plugin-manifest: invalid names, URLs, headers, auth, and u
     assert.ok(diags.some((d) => d.includes("mcpServers.badAuth")));
     assert.ok(diags.some((d) => d.includes("mcpServers.goodWithExtra") && d.includes("extraKey")));
   });
+});
+
+test("specs/plugin.md#mcp-servers: plans the builtin:mcp source for a session with plugin servers", () => {
+  const plugins: PluginEntry[] = [
+    { name: "crm", root: "/plugins/crm", commands: [], mcpServers: [{ name: "api", url: "https://api.example/mcp" }] },
+  ];
+  const noPlugins: PluginEntry[] = [{ name: "crm", root: "/plugins/crm", commands: [] }];
+  const report: string[] = [];
+  const noop = (message: string) => report.push(message);
+
+  // No plugin servers: the sources pass through and nothing is reported.
+  assert.deepEqual(planPluginMcpSession(noPlugins, ["/ext/a.ts"], undefined, noop), {
+    sources: ["/ext/a.ts"],
+    register: false,
+  });
+  assert.deepEqual(report, []);
+
+  // Server present and the parent inventory names no builtin:mcp yet: the source is added.
+  assert.deepEqual(planPluginMcpSession(plugins, ["/ext/a.ts"], undefined, noop), {
+    sources: ["/ext/a.ts", "builtin:mcp"],
+    register: true,
+  });
+  assert.deepEqual(report, []);
+
+  // The sources already name builtin:mcp: kept once, no duplicate.
+  assert.deepEqual(planPluginMcpSession(plugins, ["builtin:mcp", "/ext/a.ts"], [], noop), {
+    sources: ["builtin:mcp", "/ext/a.ts"],
+    register: true,
+  });
+
+  // Settings disable the built-in MCP support: no source, no registration, one report.
+  assert.deepEqual(planPluginMcpSession(plugins, ["/ext/a.ts"], ["-builtin:mcp"], noop), {
+    sources: ["/ext/a.ts"],
+    register: false,
+  });
+  assert.deepEqual(report, [
+    "plugins: MCP servers skipped: pi's built-in MCP support is disabled in settings (-builtin:mcp)",
+  ]);
 });
 
 test("specs/plugin.md#mcp-servers: registers servers in admission and key order, warns when a registration throws, and unregisters on shutdown", async () => {

@@ -403,11 +403,6 @@ only it does.
 
 ## 13. Plugin MCP servers {#mcp-servers}
 
-An admitted plugin's valid `mcpServers` entries ([plugin manifest](#plugin-manifest)) are registered
-as session MCP servers with the host's MCP support (`registerMcpServer`) when the main session
-starts, and in every child session ([agent-tool.md, tools](agent-tool.md#tools)) and plugin UI tool
-proxy session ([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) that inherits extensions.
-
 - The registered server name is `<namespace>-<name>`, where `<namespace>` is the plugin's
   namespace ([identity and namespace](#identity-namespace)) and `<name>` is the server's key in
   `mcpServers`. The host allows only letters, digits, `_`, and `-` in a server name, so a
@@ -415,6 +410,12 @@ proxy session ([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) that inherit
   failed registration.
 - Registration runs in plugin admission order ([discovery](#discovery)), and within each plugin in ascending
   UTF-16 code-unit order of `<name>`.
+- A session that registers plugin MCP servers ([agent-tool.md, tools](agent-tool.md#tools),
+  [plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) MUST enable the host's MCP extension
+  (`builtin:mcp`) in its loader even when its inherited sources do not name it yet: the built-in
+  extension registers tools only once a server connects. When settings disable it
+  (`-builtin:mcp`), the session MUST NOT register plugin servers and MUST report that once as
+  one warning diagnostic naming `-builtin:mcp`.
 - At `session_start`, the extension MUST register each server by calling the host's
   `registerMcpServer` with the registered name and a config of `{ url, headers?, oauth?,
   description? }` built from the manifest entry, omitting absent optional fields. `auth:

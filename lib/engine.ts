@@ -47,7 +47,7 @@ import {
 } from "./catalogs.ts";
 import { resolveCwdParam } from "./cwd-param.ts";
 import { type PluginEntry, appendPluginContext, discoverPlugins } from "./plugins.ts";
-import { pluginMcpExtensionFactory } from "./plugin-mcp.ts";
+import { planPluginMcpSession, pluginMcpExtensionFactory } from "./plugin-mcp.ts";
 import { type BootConfig, parseScript, parseTaskBrowser, readConfig } from "./config.ts";
 import {
   type CompactionSettings,
@@ -2492,6 +2492,15 @@ export class DispatchEngine {
       }
 
       const settingsManager = SettingsManager.create(plan.cwd, getAgentDir());
+      // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers): the child loads the
+      // host's MCP extension even when no server connected in the parent yet, and registers
+      // nothing when settings disable it.
+      const pluginMcpPlan = planPluginMcpSession(
+        this.boot.plugins,
+        snapshot.extensions.sources,
+        settingsManager.getExtensionPaths(),
+        (message) => this.deps.reportWarning?.(message),
+      );
       const childGuidanceText = await dispatchChildGuidance(
         this.billing,
         this.boot.config,
@@ -2523,14 +2532,14 @@ export class DispatchEngine {
         // The inherited sources, in the parent inventory's order (specs/agent-tool.md#tools): file
         // paths first, then `builtin:<name>` paths, each enabled explicitly. The
         // child discovers no extensions from its own settings or working directory.
-        additionalExtensionPaths: [...snapshot.extensions.sources],
+        additionalExtensionPaths: [...pluginMcpPlan.sources],
         extensionFactories: [
           // The built-in extensions supply the code of the `builtin:<name>` sources.
           ...(this.deps.builtinExtensions ?? defaultBuiltinExtensions()),
           // The read hint searches the child's own agent directory (specs/agent-tool.md#background-contract).
           (pi) => registerReadErrorHint(pi, () => childDir),
           // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers).
-          ...(this.boot.plugins.some((p) => (p.mcpServers?.length ?? 0) > 0)
+          ...(pluginMcpPlan.register
             ? [
                 pluginMcpExtensionFactory(this.boot.plugins, (d) =>
                   this.deps.reportWarning?.(d.message),

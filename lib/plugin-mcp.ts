@@ -22,6 +22,41 @@ export interface PluginMcpHandle {
   dispose(): Promise<void>;
 }
 
+export interface PluginMcpSessionPlan {
+  /** Loader extension paths: the inherited sources plus `builtin:mcp` when required. */
+  sources: readonly string[];
+  /** Whether the session must register plugin MCP servers. */
+  register: boolean;
+}
+
+/** The settings entry that disables pi's built-in MCP support. */
+const MCP_DISABLED_ENTRY = "-builtin:mcp";
+
+/**
+ * What a session that would register plugin MCP servers must load
+ * (specs/plugin.md#mcp-servers): the built-in MCP extension registers tools only once a server
+ * connects, so the inherited sources may not name it yet. When settings disable it, the servers
+ * MUST NOT register and the reason is reported once.
+ */
+export function planPluginMcpSession(
+  plugins: readonly PluginEntry[],
+  inheritedSources: readonly string[],
+  extensionPaths: readonly string[] | undefined,
+  report: (message: string) => void,
+): PluginMcpSessionPlan {
+  if (!plugins.some((plugin) => (plugin.mcpServers?.length ?? 0) > 0))
+    return { sources: inheritedSources, register: false };
+  if (extensionPaths?.includes(MCP_DISABLED_ENTRY)) {
+    report(
+      `plugins: MCP servers skipped: pi's built-in MCP support is disabled in settings (${MCP_DISABLED_ENTRY})`,
+    );
+    return { sources: inheritedSources, register: false };
+  }
+  if (inheritedSources.includes("builtin:mcp"))
+    return { sources: inheritedSources, register: true };
+  return { sources: [...inheritedSources, "builtin:mcp"], register: true };
+}
+
 export function createPluginMcpRegistrar(
   host: PluginMcpHost,
   plugins: readonly PluginEntry[],
