@@ -130,6 +130,11 @@ conflict:
 - **Reference:** [docs/pi-dent-conf.md](docs/pi-dent-conf.md) has an annotated sample of every root
   key; [specs/config-file.md](specs/config-file.md) owns the format.
 
+A host that embeds pi can make its own packages importable from `Script` by setting
+`PI_DENT_SCRIPT_PACKAGES` to a JSON object of import specifier to absolute path: a package name to
+its installed directory, a `name/subpath` to a file, for example
+`{"xlsx": "/app/node_modules/xlsx"}` ([specs/script-tool.md](specs/script-tool.md#execution-model)).
+
 ## Documentation
 
 - [specs/](specs/AGENTS.md): the behaviour of every tool and setting (source of truth).

@@ -1,0 +1,150 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
+import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import type { HostSession } from "../../lib/host.ts";
+import { TaskRegistry } from "../../lib/registry.ts";
+import { makeScriptTool, scriptDescription } from "../../lib/script-tool.ts";
+import { hostPackages } from "../../lib/bundled.ts";
+
+/** Host packages of PI_DENT_SCRIPT_PACKAGES (specs/script-tool.md#execution-model). */
+
+const ENV = "PI_DENT_SCRIPT_PACKAGES";
+
+/** A temp root with host packages: `hostpkg` (main), `esm-only` (exports only), a stray file. */
+function makePackages(): { root: string; cleanup: () => void } {
+  const root = mkdtempSync(join(tmpdir(), "pi-dent-host-packages-"));
+  const main = join(root, "hostpkg");
+  mkdirSync(main);
+  writeFileSync(join(main, "package.json"), JSON.stringify({ name: "hostpkg", main: "lib.cjs" }));
+  writeFileSync(join(main, "lib.cjs"), "exports.answer = 42;");
+  writeFileSync(join(main, "extra.cjs"), "exports.extra = 'sub';");
+  const esm = join(root, "esm-only");
+  mkdirSync(esm);
+  writeFileSync(
+    join(esm, "package.json"),
+    JSON.stringify({ name: "esm-only", type: "module", exports: { ".": "./entry.js" } }),
+  );
+  writeFileSync(join(esm, "entry.js"), "export const kind = 'esm';");
+  return { root, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test("hostPackages: unset or empty means none, with no problem", () => {
+  assert.deepEqual(hostPackages({}), { aliases: {}, problems: [] });
+  assert.deepEqual(hostPackages({ [ENV]: "" }), { aliases: {}, problems: [] });
+});
+
+test("hostPackages: a value that is not a JSON object is one problem", () => {
+  for (const raw of ["{", "[]", "42", "null"]) {
+    const r = hostPackages({ [ENV]: raw });
+    assert.deepEqual(r.aliases, {});
+    assert.equal(r.problems.length, 1, raw);
+    assert.match(r.problems[0] ?? "", /^PI_DENT_SCRIPT_PACKAGES: /);
+  }
+});
+
+test("hostPackages: resolves names and subpaths, refuses bad entries, keeps the rest", () => {
+  const p = makePackages();
+  try {
+    const r = hostPackages({
+      [ENV]: JSON.stringify({
+        hostpkg: join(p.root, "hostpkg"),
+        "esm-only": join(p.root, "esm-only"),
+        "hostpkg/extra": join(p.root, "hostpkg", "extra.cjs"),
+        wrongname: join(p.root, "hostpkg"),
+        missing: join(p.root, "nope"),
+        relative: "hostpkg",
+        "hostpkg/gone": join(p.root, "hostpkg", "gone.cjs"),
+        glob: join(p.root, "hostpkg"),
+        "csv-parse/sync": join(p.root, "hostpkg", "extra.cjs"),
+        "../evil": join(p.root, "hostpkg"),
+      }),
+    });
+    assert.deepEqual(r.aliases, {
+      hostpkg: join(p.root, "hostpkg"),
+      "esm-only": join(p.root, "esm-only", "entry.js"),
+      "hostpkg/extra": join(p.root, "hostpkg", "extra.cjs"),
+    });
+    const refused = [
+      "wrongname",
+      "missing",
+      "relative",
+      "hostpkg/gone",
+      "glob",
+      "csv-parse/sync",
+      "../evil",
+    ];
+    assert.equal(r.problems.length, refused.length, r.problems.join("\n"));
+    for (const [i, key] of refused.entries())
+      assert.ok(r.problems[i]?.includes(key), `${key}: ${r.problems[i]}`);
+  } finally {
+    p.cleanup();
+  }
+});
+
+test("scriptDescription names the host packages next to the bundled ones", () => {
+  assert.match(scriptDescription([]), /smol-toml; any other package/);
+  assert.match(
+    scriptDescription(["xlsx", "xlsx/sub"]),
+    /smol-toml; the host packages xlsx, xlsx\/sub; any other/,
+  );
+});
+
+function makeTool(root: string): ReturnType<typeof makeScriptTool> {
+  const host = {
+    cwd: () => root,
+    sessionId: () => "sess-test",
+    sessionFile: () => undefined,
+    sessionDir: () => root,
+    activeTools: () => ["Script"],
+    notify: () => {},
+  } as unknown as HostSession;
+  const registry = new TaskRegistry(() => host);
+  return makeScriptTool({
+    boot: { pluginIndex: new Map() } as unknown as BootSnapshot,
+    registry: () => registry,
+    hostProvider: () => host,
+    cohortFor: (id) => `cohort-${id}`,
+    agentDir: () => join(root, "agent"),
+  });
+}
+
+test("Script imports host packages and reports refused entries on stderr", async () => {
+  const p = makePackages();
+  const saved = process.env[ENV];
+  process.env[ENV] = JSON.stringify({
+    hostpkg: join(p.root, "hostpkg"),
+    "esm-only": join(p.root, "esm-only"),
+    "hostpkg/extra": join(p.root, "hostpkg", "extra.cjs"),
+    missing: join(p.root, "nope"),
+  });
+  try {
+    const tool = makeTool(p.root);
+    assert.match(tool.description, /the host packages hostpkg, esm-only, hostpkg\/extra;/);
+    const r: ToolResult = await tool.execute(
+      "call-1",
+      {
+        cwd: p.root,
+        code: `
+          import { answer } from "hostpkg";
+          import { kind } from "esm-only";
+          import { extra } from "hostpkg/extra";
+          export default { answer, kind, extra };
+        `,
+      } as never,
+      undefined,
+      undefined,
+      undefined as unknown as ExtensionToolContext,
+    );
+    assert.equal(r.details.exitReason, "ok", JSON.stringify(r.content));
+    assert.deepEqual(r.details.returnValue, { answer: 42, kind: "esm", extra: "sub" });
+    assert.match(String(r.details.stderr), /^PI_DENT_SCRIPT_PACKAGES: missing: /);
+  } finally {
+    if (saved === undefined) delete process.env[ENV];
+    else process.env[ENV] = saved;
+    p.cleanup();
+  }
+});

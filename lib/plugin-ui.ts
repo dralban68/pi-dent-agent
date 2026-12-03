@@ -7,7 +7,7 @@ import type {
   ExtensionToolContext,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { bundledAliases } from "./bundled.ts";
+import { scriptImports } from "./bundled.ts";
 import type { PluginEntry } from "./plugins.ts";
 import { resolvePluginScriptPath } from "./plugins.ts";
 import {
@@ -541,7 +541,7 @@ export class PluginUiController {
         filename: resolved.path,
         cwd: ctx.cwd,
         input: { ui: data },
-        aliases: bundledAliases(),
+        aliases: scriptImports().aliases,
         uiCall: true,
         pluginNamespace: plugin.name,
         stateWorkspaceRoot,

@@ -6,7 +6,7 @@ import { defineTool, type ExtensionToolContext } from "@earendil-works/pi-coding
 import type { BootSnapshot, ToolResult } from "./engine.ts";
 import type { HostSession } from "./host.ts";
 import type { ScriptTaskRow, TaskRegistry } from "./registry.ts";
-import { bundledAliases } from "./bundled.ts";
+import { hostPackages, scriptImports } from "./bundled.ts";
 import { resolveCwdParam } from "./cwd-param.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { resolvePluginScriptPath } from "./plugins.ts";
@@ -335,12 +335,21 @@ function formatResult(
   return { text, details, isError: isErrorExit(result.exitReason), suffix, thrown };
 }
 
+/** The tool description, naming the host packages (specs/script-tool.md#execution-model). */
+export function scriptDescription(hostSpecifiers: string[]): string {
+  const host = hostSpecifiers.length > 0 ? `; the host packages ${hostSpecifiers.join(", ")}` : "";
+  return (
+    "Run one JavaScript or TypeScript program in a fresh worker thread with the caller's privileges and full Node capabilities: ESM, TypeScript syntax, top-level await, no build step, no state kept between calls. Source: inline `code`, or a plugin script (`plugin` + `path`). Imports: node:* builtins and the bundled cheerio, csv-parse, csv-stringify, fast-xml-parser, file-type, glob, gray-matter, ini, js-yaml, jsonc-parser, jszip, semver, smol-toml" +
+    host +
+    "; any other package resolves from `cwd`, or for a plugin script from its own location. fetch and the other web globals are available; console output is captured. Child processes: use async `spawn`, `exec`, or `execFile` with `await`; `spawnSync`, `execSync`, and `execFileSync` throw. Every settled run terminates every process it spawned, so start a process that must outlive the run with `Bash` `background: true`. `tools.<Name>(args)` calls another tool of the session, MCP tools included, and resolves to `{ text, content, details, structured }` or rejects with the tool's error; `dent.toolTypes()` returns their TypeScript declarations. Tool calls are logged to a session file that `Search` reads by the run's task ID. `background: true` returns a task ID at once with a completion notification; in a user session, prefer it for long-running scripts so you do not block user input."
+  );
+}
+
 export function makeScriptTool(deps: ScriptToolDeps) {
   return defineTool({
     name: "Script",
     label: "Script",
-    description:
-      "Run one JavaScript or TypeScript program in a fresh worker thread with the caller's privileges and full Node capabilities: ESM, TypeScript syntax, top-level await, no build step, no state kept between calls. Source: inline `code`, or a plugin script (`plugin` + `path`). Imports: node:* builtins and the bundled cheerio, csv-parse, csv-stringify, fast-xml-parser, file-type, glob, gray-matter, ini, js-yaml, jsonc-parser, jszip, semver, smol-toml; any other package resolves from `cwd`, or for a plugin script from its own location. fetch and the other web globals are available; console output is captured. Child processes: use async `spawn`, `exec`, or `execFile` with `await`; `spawnSync`, `execSync`, and `execFileSync` throw. Every settled run terminates every process it spawned, so start a process that must outlive the run with `Bash` `background: true`. `tools.<Name>(args)` calls another tool of the session, MCP tools included, and resolves to `{ text, content, details, structured }` or rejects with the tool's error; `dent.toolTypes()` returns their TypeScript declarations. Tool calls are logged to a session file that `Search` reads by the run's task ID. `background: true` returns a task ID at once with a completion notification; in a user session, prefer it for long-running scripts so you do not block user input.",
+    description: scriptDescription(Object.keys(hostPackages().aliases)),
     promptSnippet: "Run an in-process JavaScript or TypeScript program",
     parameters: scriptParameterSchema,
     // specs/script-tool.md#bound-tools: a call can reach every callable tool.
@@ -450,12 +459,13 @@ export function makeScriptTool(deps: ScriptToolDeps) {
 
       try {
         ensureOutputDir(agentDir);
+        const imports = scriptImports();
         const request: Parameters<typeof runScript>[0] = {
           code: source.code,
           filename: source.filename,
           cwd,
           input: params.input,
-          aliases: bundledAliases(),
+          aliases: imports.aliases,
           ...(shape.kind === "plugin"
             ? { pluginNamespace: shape.plugin, stateWorkspaceRoot: host.cwd() }
             : {}),
@@ -544,6 +554,8 @@ export function makeScriptTool(deps: ScriptToolDeps) {
             }
           : runScript(request);
         runHandle = handle;
+        // specs/script-tool.md#execution-model: each host-package problem is a stderr line.
+        for (const problem of imports.problems) handle.stderrLine(problem);
 
         // Task-based cancellation (specs/script-tool.md#timeout-delivery) applies to foreground rows too:
         // hard-terminating the worker settles the run with exitReason "killed".

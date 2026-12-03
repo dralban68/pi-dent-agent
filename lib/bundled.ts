@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { readFileSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
+import { readFileSync, statSync } from "node:fs";
 
 /**
  * The fixed implementation-defined set of bundled packages importable by name
@@ -47,6 +47,104 @@ function packageRootOf(name: string, entry: string): string | undefined {
     if (parent === dir) return undefined;
     dir = parent;
   }
+}
+
+/** The package name a specifier imports from: `@scope/name` or `name`. */
+function packageNameOf(specifier: string): string {
+  const parts = specifier.split("/");
+  return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : (parts[0] ?? "");
+}
+
+const PACKAGE_NAME = /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*$/i;
+
+/** The host packages of `PI_DENT_SCRIPT_PACKAGES` (specs/script-tool.md#execution-model). */
+export interface HostPackages {
+  /** Specifier -> alias target, for jiti's `alias`. */
+  aliases: Record<string, string>;
+  /** One line per refused entry or malformed value. */
+  problems: string[];
+}
+
+const ENV = "PI_DENT_SCRIPT_PACKAGES";
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The alias target of host package `name` installed in `dir`, or the problem. */
+function hostPackageTarget(name: string, dir: string): string | { problem: string } {
+  let pkg: { name?: unknown; main?: unknown; exports?: unknown };
+  try {
+    pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  } catch (error) {
+    return { problem: `${name}: cannot read ${join(dir, "package.json")}: ${String(error)}` };
+  }
+  if (pkg.name !== name)
+    return { problem: `${name}: ${join(dir, "package.json")} names ${JSON.stringify(pkg.name)}` };
+  // As for the bundled packages: a directory resolves through `main` or index.js; a package
+  // with `exports` and no `main` resolves by self-reference to its entry file.
+  if (pkg.main !== undefined || pkg.exports === undefined) return dir;
+  try {
+    return createRequire(join(dir, "package.json")).resolve(name);
+  } catch (error) {
+    return { problem: `${name}: cannot resolve its entry in ${dir}: ${String(error)}` };
+  }
+}
+
+/**
+ * Reads `PI_DENT_SCRIPT_PACKAGES` from `env` (specs/script-tool.md#execution-model). Entries for
+ * a bundled specifier, a bad key or a bad path are refused and reported; the others are kept.
+ */
+export function hostPackages(env: NodeJS.ProcessEnv = process.env): HostPackages {
+  const result: HostPackages = { aliases: {}, problems: [] };
+  const raw = env[ENV];
+  if (raw === undefined || raw === "") return result;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch (error) {
+    result.problems.push(`${ENV}: not JSON: ${String(error)}`);
+    return result;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    result.problems.push(`${ENV}: not a JSON object`);
+    return result;
+  }
+  for (const [key, path] of Object.entries(value)) {
+    const refuse = (why: string): void => void result.problems.push(`${ENV}: ${why}`);
+    const name = packageNameOf(key);
+    if (!PACKAGE_NAME.test(name)) {
+      refuse(`${JSON.stringify(key)}: not a package name or subpath`);
+      continue;
+    }
+    if (BUNDLED.includes(name)) {
+      refuse(`${key}: a bundled package; the bundled one stays`);
+      continue;
+    }
+    if (typeof path !== "string" || !isAbsolute(path)) {
+      refuse(`${key}: ${JSON.stringify(path)} is not an absolute path`);
+      continue;
+    }
+    if (key !== name) {
+      if (isFile(path)) result.aliases[key] = path;
+      else refuse(`${key}: ${path} is not a file`);
+      continue;
+    }
+    const target = hostPackageTarget(name, path);
+    if (typeof target === "string") result.aliases[key] = target;
+    else refuse(target.problem);
+  }
+  return result;
+}
+
+/** The bundled packages and the host packages: the aliases of a call and the problems to report. */
+export function scriptImports(env: NodeJS.ProcessEnv = process.env): HostPackages {
+  const host = hostPackages(env);
+  return { aliases: { ...bundledAliases(), ...host.aliases }, problems: host.problems };
 }
 
 /** Package name -> absolute installed package directory, for jiti's `alias`. */
