@@ -146,6 +146,9 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
 ## 4. Module contract {#module-contract}
 
 - A script declares its return value with a top-level default export (`export default <expr>`).
+- A script that fails to parse as a module, a top-level `return` included, MUST NOT run: the run
+  settles with `exitReason: "threw"`, the error's `name` `SyntaxError` and its `message` naming
+  the file, line, and column.
 - Without a default export, the return value is the module body's completion value; it is
   `undefined` when the body contains top-level `await` or does not end with an expression
   statement. Top-level `await` is an `await` expression or a `for await` statement outside every
