@@ -7,6 +7,7 @@ import type {
   ExtensionContext,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { SettingsManager, getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import { highlightCode as hostHighlightCode } from "@earendil-works/pi-coding-agent";
 import {
@@ -29,7 +30,11 @@ import { runFleetCommand } from "./lib/fleet-command.ts";
 import { recapRuntime } from "./lib/recap.ts";
 import { renderRecapEntry } from "./lib/recap-render.ts";
 import { appendPluginContext, renderPluginCommand } from "./lib/plugins.ts";
-import { createPluginMcpRegistrar, pluginMcpExtensionFactory } from "./lib/plugin-mcp.ts";
+import {
+  createPluginMcpRegistrar,
+  planPluginMcpSession,
+  pluginMcpExtensionFactory,
+} from "./lib/plugin-mcp.ts";
 import {
   asUiCallableTool,
   makeUiToolContext,
@@ -405,13 +410,22 @@ export default function (pi: ExtensionAPI) {
         if (!host) return;
         const active = typeof pi.getActiveTools === "function" ? pi.getActiveTools() : [];
         const excludeTools = active.includes("bash") ? [] : ["bash"];
-        const hasPluginMcp = boot.plugins.some((p) => (p.mcpServers?.length ?? 0) > 0);
+        const inherited = inheritedExtensions(host);
+        // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers): the proxy loads the
+        // host's MCP extension even when no server connected in the parent yet, and registers
+        // nothing when settings disable it.
+        const pluginMcpPlan = planPluginMcpSession(
+          boot.plugins,
+          inherited.sources,
+          SettingsManager.create(host.cwd(), getAgentDir()).getExtensionPaths(),
+          (message) => reportDiagnostic({ level: "warning", message }),
+        );
         return new PluginUiToolProxy({
           cwd: host.cwd(),
           isProjectTrusted: currentProjectTrusted,
-          extensions: inheritedExtensions(host),
+          extensions: { ...inherited, sources: pluginMcpPlan.sources },
           excludeTools,
-          ...(hasPluginMcp
+          ...(pluginMcpPlan.register
             ? {
                 extraExtensionFactories: [
                   pluginMcpExtensionFactory(boot.plugins, reportDiagnostic),

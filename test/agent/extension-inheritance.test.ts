@@ -21,6 +21,7 @@ import {
   ModelRuntime,
   defineTool,
 } from "@earendil-works/pi-coding-agent";
+import type { PluginEntry } from "../../lib/plugins.ts";
 import { getApiProvider, registerFauxProvider } from "@earendil-works/pi-ai/compat";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
@@ -273,11 +274,12 @@ async function dispatchWith(
   root: string,
   options: HostOptions,
   deps: Partial<EngineDeps> = {},
+  bootOverrides: Partial<BootSnapshot> = {},
 ): Promise<ToolResult> {
   const mainDir = join(root, "main");
   mkdirSync(mainDir, { recursive: true });
   const engine = new DispatchEngine(
-    boot(),
+    { ...boot(), ...bootOverrides },
     () => undefined,
     undefined,
     undefined,
@@ -429,6 +431,34 @@ test("the extension sources are the dispatch snapshot, not a live inventory read
   assert.equal(result.isError, undefined, textOf(result));
   assert.deepEqual(toolResults(result), [["Probe", false]]);
   assert.equal(readFileSync(marker, "utf8"), "Probe\n");
+});
+
+test("a dispatch registers plugin MCP servers even when no MCP server connected in the parent", async () => {
+  const root = newRoot();
+  const warnings: string[] = [];
+  faux.setResponses([() => fauxAssistantMessage("done")]);
+  const plugins: PluginEntry[] = [
+    {
+      name: "crm",
+      root: join(root, "crm"),
+      commands: [],
+      mcpServers: [{ name: "odoo-oauth", url: "https://crm.example/mcp", auth: "oauth" }],
+    },
+  ];
+  // The parent inventory names no `builtin:mcp` source: no MCP server has connected yet
+  // (specs/plugin.md#mcp-servers).
+  const result = await dispatchWith(
+    root,
+    { allTools: [{ name: "Agent", sourceInfo: { path: "builtin:read" } }], activeTools: ["Agent"] },
+    {},
+    { plugins },
+  );
+  assert.equal(result.isError, undefined, textOf(result));
+  assert.equal(textOf(result), "done");
+  assert.deepEqual(
+    warnings.filter((message) => message.includes("no loaded extension connects MCP servers")),
+    [],
+  );
 });
 
 test("a dispatch never loads a path in pi-dent's own package", async () => {

@@ -188,7 +188,8 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
   its working directory differs, preserving file-source order and built-in-source order within
   their respective groups. It MUST NOT discover additional extensions from its own settings or
   working directory. Built-in extensions MUST be enabled explicitly in the child loader, including
-  `builtin:mcp` when it sources a parent tool. Extensions provide their own MCP server registrations
+  `builtin:mcp` when it sources a parent tool or when the child registers plugin MCP servers
+  ([plugin.md, plugin MCP servers](plugin.md#mcp-servers)). Extensions provide their own MCP server registrations
   and configuration when loaded in the child. Before its first prompt, the child MUST run the
   loaded extensions' session-start lifecycle with the child's session context, so tools registered
   during that lifecycle are available under the same tool cap. On completion, cancellation, or
