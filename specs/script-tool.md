@@ -72,11 +72,26 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
 - ESM semantics, TypeScript syntax, and top-level `await` MUST work with no build step.
 - Imports resolve `node:*` builtins and, by name, exactly these bundled packages: `cheerio`,
   `csv-parse`, `csv-stringify`, `fast-xml-parser`, `file-type`, `glob`, `gray-matter`, `ini`,
-  `js-yaml`, `jsonc-parser`, `jszip`, `semver`, `smol-toml`. Web globals (`fetch`, `URL`,
+  `js-yaml`, `jsonc-parser`, `jszip`, `semver`, `smol-toml`; and by name the host packages. Web globals (`fetch`, `URL`,
   `AbortController`, `TextEncoder`/`TextDecoder`, `crypto`, `Buffer`, `process`, `console`,
   timers), `tools` ([calling a tool](#calling-tool)), and the frozen global `dent` namespace are pre-bound. Nothing is
   auto-installed: any other bare specifier resolves by Node resolution from the script's file name
   (the plugin script, or `<cwd>/__pi_dent_script__.ts` for inline `code`).
+- The host packages come from the environment variable `PI_DENT_SCRIPT_PACKAGES`, read from the
+  host process environment at each call: unset or empty, there are none. Its value MUST be a JSON
+  object mapping an import specifier to an absolute path. A key that is a package name (`xlsx`,
+  `@scope/name`) maps to the installed package directory, which MUST hold a `package.json` whose
+  `name` is the key; the name imports that package as Node resolves it from the directory. A key
+  that is a package name followed by `/<subpath>` maps to an existing file, which that specifier
+  imports. A key that names a bundled package or one of its subpaths is refused: the bundled
+  package stays.
+- Each refused entry, and a value that is not a JSON object, is a problem: a call imports the
+  host packages of the entries not refused, and each problem is one line
+  `PI_DENT_SCRIPT_PACKAGES: <problem>` written to the call's `stderr` before the script's output.
+  A plugin UI call ([plugin-ui.md](plugin-ui.md)) imports the same host packages; its problems
+  are reported by `Script` calls.
+- The tool description lists the bundled packages, and, by specifier, the host packages of the
+  entries not refused when the tool is registered.
 - The frozen global `dent` object holds:
   - `dent.toolTypes()`, returning the tool declarations of the call ([tool declarations](#tool-declarations)), as a string;
   - `dent.ui`, which is `undefined` outside a plugin UI call ([plugin-ui.md, the `dent.ui` binding](plugin-ui.md#dent-ui));
