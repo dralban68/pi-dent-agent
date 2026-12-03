@@ -191,7 +191,12 @@ test("specs/plugin.md#plugin-manifest: invalid names, URLs, headers, auth, and u
 
 test("specs/plugin.md#mcp-servers: plans the builtin:mcp source for a session with plugin servers", () => {
   const plugins: PluginEntry[] = [
-    { name: "crm", root: "/plugins/crm", commands: [], mcpServers: [{ name: "api", url: "https://api.example/mcp" }] },
+    {
+      name: "crm",
+      root: "/plugins/crm",
+      commands: [],
+      mcpServers: [{ name: "api", url: "https://api.example/mcp" }],
+    },
   ];
   const noPlugins: PluginEntry[] = [{ name: "crm", root: "/plugins/crm", commands: [] }];
   const report: string[] = [];
