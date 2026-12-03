@@ -1,4 +1,4 @@
-import { createRequire } from "node:module";
+import { createRequire, isBuiltin } from "node:module";
 import { dirname, isAbsolute, join } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 
@@ -75,24 +75,59 @@ function isFile(path: string): boolean {
   }
 }
 
+/** The first line of an error's text: a problem is one line. */
+function firstLine(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.split("\n")[0] ?? "";
+}
+
+const CONDITIONS = ["node", "import", "default", "require"];
+
+/** The target of an `exports` value for the `.` subpath under {@link CONDITIONS}, as Node picks it. */
+function rootExport(exports: unknown): string | undefined {
+  if (typeof exports === "string") return exports;
+  if (Array.isArray(exports)) {
+    for (const item of exports) {
+      const target = rootExport(item);
+      if (target !== undefined) return target;
+    }
+    return undefined;
+  }
+  if (typeof exports !== "object" || exports === null) return undefined;
+  const entries = Object.entries(exports);
+  if (entries.some(([key]) => key.startsWith(".")))
+    return rootExport(entries.find(([key]) => key === ".")?.[1]);
+  for (const [condition, value] of entries) {
+    if (!CONDITIONS.includes(condition)) continue;
+    const target = rootExport(value);
+    if (target !== undefined) return target;
+  }
+  return undefined;
+}
+
 /** The alias target of host package `name` installed in `dir`, or the problem. */
 function hostPackageTarget(name: string, dir: string): string | { problem: string } {
-  let pkg: { name?: unknown; main?: unknown; exports?: unknown };
+  const manifest = join(dir, "package.json");
+  let pkg: { name?: unknown; exports?: unknown };
   try {
-    pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    pkg = JSON.parse(readFileSync(manifest, "utf8"));
   } catch (error) {
-    return { problem: `${name}: cannot read ${join(dir, "package.json")}: ${String(error)}` };
+    return { problem: `${name}: cannot read ${manifest}: ${firstLine(error)}` };
   }
   if (pkg.name !== name)
-    return { problem: `${name}: ${join(dir, "package.json")} names ${JSON.stringify(pkg.name)}` };
-  // As for the bundled packages: a directory resolves through `main` or index.js; a package
-  // with `exports` and no `main` resolves by self-reference to its entry file.
-  if (pkg.main !== undefined || pkg.exports === undefined) return dir;
-  try {
-    return createRequire(join(dir, "package.json")).resolve(name);
-  } catch (error) {
-    return { problem: `${name}: cannot resolve its entry in ${dir}: ${String(error)}` };
-  }
+    return { problem: `${name}: ${manifest} names ${JSON.stringify(pkg.name)}` };
+  // Without `exports` the directory resolves through `main` or index.js; with it, Node takes the
+  // `.` export, which jiti would not read from an alias to the directory.
+  if (pkg.exports === undefined) return dir;
+  const entry = rootExport(pkg.exports);
+  if (entry === undefined) return { problem: `${name}: ${manifest} exports no "." entry` };
+  const target = join(dir, entry);
+  return isFile(target) ? target : { problem: `${name}: its "." export ${target} is not a file` };
+}
+
+/** Whether `rest`, after `<name>/`, is a subpath: non-empty segments, none `.` or `..`. */
+function isSubpath(rest: string): boolean {
+  return rest.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
 /**
@@ -107,7 +142,7 @@ export function hostPackages(env: NodeJS.ProcessEnv = process.env): HostPackages
   try {
     value = JSON.parse(raw);
   } catch (error) {
-    result.problems.push(`${ENV}: not JSON: ${String(error)}`);
+    result.problems.push(`${ENV}: not JSON: ${firstLine(error)}`);
     return result;
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -117,8 +152,12 @@ export function hostPackages(env: NodeJS.ProcessEnv = process.env): HostPackages
   for (const [key, path] of Object.entries(value)) {
     const refuse = (why: string): void => void result.problems.push(`${ENV}: ${why}`);
     const name = packageNameOf(key);
-    if (!PACKAGE_NAME.test(name)) {
+    if (!PACKAGE_NAME.test(name) || (key !== name && !isSubpath(key.slice(name.length + 1)))) {
       refuse(`${JSON.stringify(key)}: not a package name or subpath`);
+      continue;
+    }
+    if (isBuiltin(name)) {
+      refuse(`${key}: a Node builtin; the builtin stays`);
       continue;
     }
     if (BUNDLED.includes(name)) {

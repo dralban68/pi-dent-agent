@@ -36,7 +36,7 @@ interface ScriptWorkerData {
   filename: string;
   cwd: string;
   input: unknown;
-  /** Package name -> absolute directory, for jiti's `alias` (bundled packages). */
+  /** Specifier -> absolute path, for jiti's `alias` (bundled and host packages, specs/script-tool.md#execution-model). */
   aliases: Record<string, string>;
   /** Bound tool names, in declaration order (specs/script-tool.md#calling-tool). */
   toolNames: string[];

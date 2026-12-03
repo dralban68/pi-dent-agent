@@ -72,8 +72,8 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
 - ESM semantics, TypeScript syntax, and top-level `await` MUST work with no build step.
 - Imports resolve `node:*` builtins and, by name, exactly these bundled packages: `cheerio`,
   `csv-parse`, `csv-stringify`, `fast-xml-parser`, `file-type`, `glob`, `gray-matter`, `ini`,
-  `js-yaml`, `jsonc-parser`, `jszip`, `semver`, `smol-toml`; and by name the host packages. Web globals (`fetch`, `URL`,
-  `AbortController`, `TextEncoder`/`TextDecoder`, `crypto`, `Buffer`, `process`, `console`,
+  `js-yaml`, `jsonc-parser`, `jszip`, `semver`, `smol-toml`; and by name the host packages. Web
+  globals (`fetch`, `URL`, `AbortController`, `TextEncoder`/`TextDecoder`, `crypto`, `Buffer`, `process`, `console`,
   timers), `tools` ([calling a tool](#calling-tool)), and the frozen global `dent` namespace are pre-bound. Nothing is
   auto-installed: any other bare specifier resolves by Node resolution from the script's file name
   (the plugin script, or `<cwd>/__pi_dent_script__.ts` for inline `code`).
@@ -81,10 +81,14 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   host process environment at each call: unset or empty, there are none. Its value MUST be a JSON
   object mapping an import specifier to an absolute path. A key that is a package name (`xlsx`,
   `@scope/name`) maps to the installed package directory, which MUST hold a `package.json` whose
-  `name` is the key; the name imports that package as Node resolves it from the directory. A key
-  that is a package name followed by `/<subpath>` maps to an existing file, which that specifier
-  imports. A key that names a bundled package or one of its subpaths is refused: the bundled
-  package stays.
+  `name` is the key; the name imports the file of the package's `.` export under the conditions
+  `node`, `import`, `default`, `require` when it has `exports`, else the directory through `main`
+  or `index.js`. Any other `<name>/<rest>` without its own key imports the path `<rest>` under the
+  directory when the package has no `exports`, and does not resolve when it has. A key that is a package name followed by `/<subpath>`, whose
+  segments are neither empty, `.` nor `..`, maps to an existing file, which that specifier
+  imports. An entry is refused when its key is neither form, names a Node builtin or a bundled
+  package (the builtin or bundled package stays), or its value is not an absolute path meeting
+  the above.
 - Each refused entry, and a value that is not a JSON object, is a problem: a call imports the
   host packages of the entries not refused, and each problem is one line
   `PI_DENT_SCRIPT_PACKAGES: <problem>` written to the call's `stderr` before the script's output.

@@ -29,6 +29,27 @@ function makePackages(): { root: string; cleanup: () => void } {
     JSON.stringify({ name: "esm-only", type: "module", exports: { ".": "./entry.js" } }),
   );
   writeFileSync(join(esm, "entry.js"), "export const kind = 'esm';");
+  // `exports` wins over `main`; an import-only conditional export resolves.
+  const both = join(root, "both");
+  mkdirSync(both);
+  writeFileSync(
+    join(both, "package.json"),
+    JSON.stringify({
+      name: "both",
+      main: "legacy.cjs",
+      exports: { ".": { import: "./modern.js" } },
+    }),
+  );
+  writeFileSync(join(both, "legacy.cjs"), "exports.which = 'legacy';");
+  writeFileSync(join(both, "modern.js"), "export const which = 'modern';");
+  const scoped = join(root, "@sc", "pk");
+  mkdirSync(scoped, { recursive: true });
+  writeFileSync(join(scoped, "package.json"), JSON.stringify({ name: "@sc/pk" }));
+  writeFileSync(join(scoped, "index.js"), "exports.scoped = 1;");
+  writeFileSync(join(scoped, "other.js"), "exports.other = 2;");
+  const fakeFs = join(root, "fs");
+  mkdirSync(fakeFs);
+  writeFileSync(join(fakeFs, "package.json"), JSON.stringify({ name: "fs" }));
   return { root, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
@@ -61,12 +82,22 @@ test("hostPackages: resolves names and subpaths, refuses bad entries, keeps the 
         glob: join(p.root, "hostpkg"),
         "csv-parse/sync": join(p.root, "hostpkg", "extra.cjs"),
         "../evil": join(p.root, "hostpkg"),
+        fs: join(p.root, "fs"),
+        "hostpkg/": join(p.root, "hostpkg", "extra.cjs"),
+        "hostpkg/../x": join(p.root, "hostpkg", "extra.cjs"),
+        numeric: 42,
+        both: join(p.root, "both"),
+        "@sc/pk": join(p.root, "@sc", "pk"),
+        "@sc/pk/other": join(p.root, "@sc", "pk", "other.js"),
       }),
     });
     assert.deepEqual(r.aliases, {
       hostpkg: join(p.root, "hostpkg"),
       "esm-only": join(p.root, "esm-only", "entry.js"),
       "hostpkg/extra": join(p.root, "hostpkg", "extra.cjs"),
+      both: join(p.root, "both", "modern.js"),
+      "@sc/pk": join(p.root, "@sc", "pk"),
+      "@sc/pk/other": join(p.root, "@sc", "pk", "other.js"),
     });
     const refused = [
       "wrongname",
@@ -76,6 +107,10 @@ test("hostPackages: resolves names and subpaths, refuses bad entries, keeps the 
       "glob",
       "csv-parse/sync",
       "../evil",
+      "fs",
+      "hostpkg/",
+      "hostpkg/../x",
+      "numeric",
     ];
     assert.equal(r.problems.length, refused.length, r.problems.join("\n"));
     for (const [i, key] of refused.entries())
@@ -120,10 +155,15 @@ test("Script imports host packages and reports refused entries on stderr", async
     "esm-only": join(p.root, "esm-only"),
     "hostpkg/extra": join(p.root, "hostpkg", "extra.cjs"),
     missing: join(p.root, "nope"),
+    both: join(p.root, "both"),
+    "@sc/pk": join(p.root, "@sc", "pk"),
   });
   try {
     const tool = makeTool(p.root);
-    assert.match(tool.description, /the host packages hostpkg, esm-only, hostpkg\/extra;/);
+    assert.match(
+      tool.description,
+      /the host packages hostpkg, esm-only, hostpkg\/extra, both, @sc\/pk;/,
+    );
     const r: ToolResult = await tool.execute(
       "call-1",
       {
@@ -132,7 +172,11 @@ test("Script imports host packages and reports refused entries on stderr", async
           import { answer } from "hostpkg";
           import { kind } from "esm-only";
           import { extra } from "hostpkg/extra";
-          export default { answer, kind, extra };
+          import { which } from "both";
+          import { scoped } from "@sc/pk";
+          // An unkeyed subpath of a package without exports: the path under its directory.
+          const { other } = await import("@sc/pk/other.js");
+          export default { answer, kind, extra, which, scoped, other };
         `,
       } as never,
       undefined,
@@ -140,7 +184,14 @@ test("Script imports host packages and reports refused entries on stderr", async
       undefined as unknown as ExtensionToolContext,
     );
     assert.equal(r.details.exitReason, "ok", JSON.stringify(r.content));
-    assert.deepEqual(r.details.returnValue, { answer: 42, kind: "esm", extra: "sub" });
+    assert.deepEqual(r.details.returnValue, {
+      answer: 42,
+      kind: "esm",
+      extra: "sub",
+      which: "modern",
+      scoped: 1,
+      other: 2,
+    });
     assert.match(String(r.details.stderr), /^PI_DENT_SCRIPT_PACKAGES: missing: /);
   } finally {
     if (saved === undefined) delete process.env[ENV];
