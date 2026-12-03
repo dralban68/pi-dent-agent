@@ -400,6 +400,25 @@ test("execution: thrown error settles with exitReason threw", async () => {
   }
 });
 
+test("execution: a script that fails to parse settles threw with a SyntaxError and never runs", async () => {
+  const f = makeFixture();
+  try {
+    for (const code of ["console.log('before');\nconst = 5;", "console.log('x');\nreturn 'y';"]) {
+      const r = await call(f, { code });
+      assert.equal(r.isError, true, code);
+      assert.equal(r.details.exitReason, "threw", code);
+      assert.equal(r.details.stdout, "", `${code}: never ran`);
+      assert.match(
+        String(r.details.stderr),
+        /^SyntaxError: .+\(.*__pi_dent_script__\.ts:2:\d+\)/,
+        code,
+      );
+    }
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("execution: an error outside the main body keeps name, message, and stack", async () => {
   const f = makeFixture();
   try {

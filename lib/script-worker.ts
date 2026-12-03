@@ -510,6 +510,21 @@ function withGlobCwd(args: unknown[]): unknown[] {
   return next;
 }
 
+/**
+ * The SyntaxError of a script jiti failed to parse (specs/script-tool.md#module-contract): its
+ * transform yields a module that only sets `exports.__JITI_ERROR__`.
+ */
+function jitiCompileError(exports: unknown): SyntaxError | undefined {
+  if (exports === null || typeof exports !== "object") return undefined;
+  const info: unknown = Reflect.get(exports, "__JITI_ERROR__");
+  if (info === null || typeof info !== "object") return undefined;
+  const field = (key: string): string => String(Reflect.get(info, key) ?? "").trim();
+  const where = `${field("filename")}:${field("line")}:${field("column")}`;
+  const error = new SyntaxError(`${field("message")} (${where})`);
+  error.stack = `SyntaxError: ${error.message}\n    at ${where}`;
+  return error;
+}
+
 const FUNCTION_INTRINSIC_KEYS = new Set(["length", "name", "prototype"]);
 
 /**
@@ -1156,6 +1171,9 @@ void (async () => {
       }
     }
     const exportsValue: unknown = moduleObj.exports;
+    // jiti reports a parse failure as a module exporting __JITI_ERROR__, not as a throw.
+    const compileError = jitiCompileError(exportsValue);
+    if (compileError !== undefined) throw compileError;
     if (exportsValue !== null && typeof exportsValue === "object" && "default" in exportsValue) {
       mod = { default: exportsValue.default };
     } else if (

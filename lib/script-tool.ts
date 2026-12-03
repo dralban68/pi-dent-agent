@@ -38,7 +38,7 @@ export const scriptParameterSchema = Type.Object(
     code: Type.Optional(
       Type.String({
         description:
-          "Required unless plugin + path are given; exclusive with plugin and path. Inline JavaScript or TypeScript source; the run's return value is the top-level default export (export default <expr>), or without one the final top-level expression's value — with top-level await use export default. Blank values are treated as absent.",
+          "Required unless plugin + path are given; exclusive with plugin and path. Inline JavaScript or TypeScript source, an ES module, not a function body: a top-level `return` is a syntax error. The run's return value is the top-level default export (export default <expr>), or without one the final top-level expression's value — with top-level await use export default. Blank values are treated as absent.",
       }),
     ),
     plugin: Type.Optional(
