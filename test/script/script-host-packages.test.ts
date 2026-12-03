@@ -54,8 +54,8 @@ function makePackages(): { root: string; cleanup: () => void } {
 }
 
 test("hostPackages: unset or empty means none, with no problem", () => {
-  assert.deepEqual(hostPackages({}), { aliases: {}, problems: [] });
-  assert.deepEqual(hostPackages({ [ENV]: "" }), { aliases: {}, problems: [] });
+  assert.deepEqual(hostPackages({}), { aliases: {}, notes: {}, problems: [] });
+  assert.deepEqual(hostPackages({ [ENV]: "" }), { aliases: {}, notes: {}, problems: [] });
 });
 
 test("hostPackages: a value that is not a JSON object is one problem", () => {
@@ -126,6 +126,34 @@ test("scriptDescription names the host packages next to the bundled ones", () =>
     scriptDescription(["xlsx", "xlsx/sub"]),
     /smol-toml; the host packages xlsx, xlsx\/sub; any other/,
   );
+  assert.match(
+    scriptDescription(["xlsx", "xlsx/sub"], { xlsx: "use buffers" }),
+    /smol-toml; the host packages xlsx \(use buffers\), xlsx\/sub; any other/,
+  );
+});
+
+test("hostPackages: an object entry carries path and an optional note; other shapes are refused", () => {
+  const p = makePackages();
+  try {
+    const dir = join(p.root, "hostpkg");
+    const r = hostPackages({
+      [ENV]: JSON.stringify({
+        hostpkg: { path: dir, note: "  answers 42  " },
+        "hostpkg/extra": { path: join(dir, "extra.cjs"), note: " " },
+        "esm-only": { path: join(p.root, "esm-only"), extra: 1 },
+        "@sc/pk": { path: join(p.root, "@sc", "pk"), note: 5 },
+        both: { note: "no path" },
+      }),
+    });
+    assert.deepEqual(r.aliases, { hostpkg: dir, "hostpkg/extra": join(dir, "extra.cjs") });
+    assert.deepEqual(r.notes, { hostpkg: "answers 42" });
+    assert.equal(r.problems.length, 3, r.problems.join("\n"));
+    assert.match(r.problems[0] ?? "", /esm-only: unknown field "extra"/);
+    assert.match(r.problems[1] ?? "", /@sc\/pk: note is not a string/);
+    assert.match(r.problems[2] ?? "", /both: undefined is not an absolute path/);
+  } finally {
+    p.cleanup();
+  }
 });
 
 function makeTool(root: string): ReturnType<typeof makeScriptTool> {

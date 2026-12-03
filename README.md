@@ -133,7 +133,8 @@ conflict:
 A host that embeds pi can make its own packages importable from `Script` by setting
 `PI_DENT_SCRIPT_PACKAGES` to a JSON object of import specifier to absolute path: a package name to
 its installed directory, a `name/subpath` to a file, for example
-`{"xlsx": "/app/node_modules/xlsx"}` ([specs/script-tool.md](specs/script-tool.md#execution-model)).
+`{"xlsx": "/app/node_modules/xlsx"}`. An entry can also be `{"path": "…", "note": "…"}`: the note
+follows the package's name in the `Script` tool description ([specs/script-tool.md](specs/script-tool.md#execution-model)).
 
 ## Documentation
 
