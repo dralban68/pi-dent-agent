@@ -61,6 +61,8 @@ const PACKAGE_NAME = /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*$/i;
 export interface HostPackages {
   /** Specifier -> alias target, for jiti's `alias`. */
   aliases: Record<string, string>;
+  /** Specifier -> the entry's note, for the tool description; accepted entries only. */
+  notes: Record<string, string>;
   /** One line per refused entry or malformed value. */
   problems: string[];
 }
@@ -130,12 +132,24 @@ function isSubpath(rest: string): boolean {
   return rest.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
+/** An entry's value: a path, or `{ path, note? }`; else the problem. */
+function entryValue(value: unknown): { path: unknown; note?: string } | { problem: string } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return { path: value };
+  const extra = Object.keys(value).filter((field) => field !== "path" && field !== "note");
+  if (extra.length > 0)
+    return { problem: `unknown field ${extra.map((f) => JSON.stringify(f)).join(", ")}` };
+  const note: unknown = Reflect.get(value, "note");
+  if (note !== undefined && typeof note !== "string") return { problem: "note is not a string" };
+  const path: unknown = Reflect.get(value, "path");
+  return note === undefined || note.trim() === "" ? { path } : { path, note: note.trim() };
+}
+
 /**
  * Reads `PI_DENT_SCRIPT_PACKAGES` from `env` (specs/script-tool.md#execution-model). Entries for
  * a bundled specifier, a bad key or a bad path are refused and reported; the others are kept.
  */
 export function hostPackages(env: NodeJS.ProcessEnv = process.env): HostPackages {
-  const result: HostPackages = { aliases: {}, problems: [] };
+  const result: HostPackages = { aliases: {}, notes: {}, problems: [] };
   const raw = env[ENV];
   if (raw === undefined || raw === "") return result;
   let value: unknown;
@@ -149,8 +163,18 @@ export function hostPackages(env: NodeJS.ProcessEnv = process.env): HostPackages
     result.problems.push(`${ENV}: not a JSON object`);
     return result;
   }
-  for (const [key, path] of Object.entries(value)) {
+  for (const [key, entryRaw] of Object.entries(value)) {
     const refuse = (why: string): void => void result.problems.push(`${ENV}: ${why}`);
+    const entry = entryValue(entryRaw);
+    if ("problem" in entry) {
+      refuse(`${key}: ${entry.problem}`);
+      continue;
+    }
+    const { path } = entry;
+    const accept = (target: string): void => {
+      result.aliases[key] = target;
+      if (entry.note !== undefined) result.notes[key] = entry.note;
+    };
     const name = packageNameOf(key);
     if (!PACKAGE_NAME.test(name) || (key !== name && !isSubpath(key.slice(name.length + 1)))) {
       refuse(`${JSON.stringify(key)}: not a package name or subpath`);
@@ -169,12 +193,12 @@ export function hostPackages(env: NodeJS.ProcessEnv = process.env): HostPackages
       continue;
     }
     if (key !== name) {
-      if (isFile(path)) result.aliases[key] = path;
+      if (isFile(path)) accept(path);
       else refuse(`${key}: ${path} is not a file`);
       continue;
     }
     const target = hostPackageTarget(name, path);
-    if (typeof target === "string") result.aliases[key] = target;
+    if (typeof target === "string") accept(target);
     else refuse(target.problem);
   }
   return result;
@@ -183,7 +207,7 @@ export function hostPackages(env: NodeJS.ProcessEnv = process.env): HostPackages
 /** The bundled packages and the host packages: the aliases of a call and the problems to report. */
 export function scriptImports(env: NodeJS.ProcessEnv = process.env): HostPackages {
   const host = hostPackages(env);
-  return { aliases: { ...bundledAliases(), ...host.aliases }, problems: host.problems };
+  return { ...host, aliases: { ...bundledAliases(), ...host.aliases } };
 }
 
 /** Package name -> absolute installed package directory, for jiti's `alias`. */

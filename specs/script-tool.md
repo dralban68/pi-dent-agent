@@ -79,7 +79,8 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   (the plugin script, or `<cwd>/__pi_dent_script__.ts` for inline `code`).
 - The host packages come from the environment variable `PI_DENT_SCRIPT_PACKAGES`, read from the
   host process environment at each call: unset or empty, there are none. Its value MUST be a JSON
-  object mapping an import specifier to an absolute path. A key that is a package name (`xlsx`,
+  object mapping an import specifier to an absolute path, or to an object with the string field
+  `path`, that path, and the optional string field `note`. A key that is a package name (`xlsx`,
   `@scope/name`) maps to the installed package directory, which MUST hold a `package.json` whose
   `name` is the key; the name imports the file of the package's `.` export under the conditions
   `node`, `import`, `default`, `require` when it has `exports`, else the directory through `main`
@@ -87,7 +88,8 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   directory when the package has no `exports`, and does not resolve when it has. A key that is a package name followed by `/<subpath>`, whose
   segments are neither empty, `.` nor `..`, maps to an existing file, which that specifier
   imports. An entry is refused when its key is neither form, names a Node builtin or a bundled
-  package (the builtin or bundled package stays), or its value is not an absolute path meeting
+  package (the builtin or bundled package stays), its value is an object with a field other than
+  `path` and `note` or a `note` that is not a string, or its path is not an absolute path meeting
   the above.
 - Each refused entry, and a value that is not a JSON object, is a problem: a call imports the
   host packages of the entries not refused, and each problem is one line
@@ -95,7 +97,8 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   A plugin UI call ([plugin-ui.md](plugin-ui.md)) imports the same host packages; its problems
   are reported by `Script` calls.
 - The tool description lists the bundled packages, and, by specifier, the host packages of the
-  entries not refused when the tool is registered.
+  entries not refused when the tool is registered, each followed by its trimmed `note` in
+  parentheses when that is not empty.
 - The frozen global `dent` object holds:
   - `dent.toolTypes()`, returning the tool declarations of the call ([tool declarations](#tool-declarations)), as a string;
   - `dent.ui`, which is `undefined` outside a plugin UI call ([plugin-ui.md, the `dent.ui` binding](plugin-ui.md#dent-ui));

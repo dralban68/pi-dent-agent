@@ -336,8 +336,14 @@ function formatResult(
 }
 
 /** The tool description, naming the host packages (specs/script-tool.md#execution-model). */
-export function scriptDescription(hostSpecifiers: string[]): string {
-  const host = hostSpecifiers.length > 0 ? `; the host packages ${hostSpecifiers.join(", ")}` : "";
+export function scriptDescription(
+  hostSpecifiers: string[],
+  notes: Record<string, string> = {},
+): string {
+  const named = hostSpecifiers.map((specifier) =>
+    notes[specifier] === undefined ? specifier : `${specifier} (${notes[specifier]})`,
+  );
+  const host = named.length > 0 ? `; the host packages ${named.join(", ")}` : "";
   return (
     "Run one JavaScript or TypeScript program in a fresh worker thread with the caller's privileges and full Node capabilities: ESM, TypeScript syntax, top-level await, no build step, no state kept between calls. Source: inline `code`, or a plugin script (`plugin` + `path`). Imports: node:* builtins and the bundled cheerio, csv-parse, csv-stringify, fast-xml-parser, file-type, glob, gray-matter, ini, js-yaml, jsonc-parser, jszip, semver, smol-toml" +
     host +
@@ -345,11 +351,16 @@ export function scriptDescription(hostSpecifiers: string[]): string {
   );
 }
 
+function describeWithHostPackages(): string {
+  const host = hostPackages();
+  return scriptDescription(Object.keys(host.aliases), host.notes);
+}
+
 export function makeScriptTool(deps: ScriptToolDeps) {
   return defineTool({
     name: "Script",
     label: "Script",
-    description: scriptDescription(Object.keys(hostPackages().aliases)),
+    description: describeWithHostPackages(),
     promptSnippet: "Run an in-process JavaScript or TypeScript program",
     parameters: scriptParameterSchema,
     // specs/script-tool.md#bound-tools: a call can reach every callable tool.
