@@ -22,6 +22,11 @@ import {
   extensionShutdown,
   type InheritedExtensions,
 } from "./engine.ts";
+import {
+  isMcpServerToolName,
+  mcpRegistrationDeadline,
+  waitForMcpTool,
+} from "./plugin-ui/registration.ts";
 import type { NestedCallOutcome } from "./script-tool-calls.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
 
@@ -61,6 +66,7 @@ interface QueuedProxyItem {
   name: string;
   args: unknown;
   signal: AbortSignal;
+  mcpDeadline: number | undefined;
   resolve: (outcome: NestedCallOutcome) => void;
   reject: (error: Error) => void;
   onQueuedAbort: () => void;
@@ -156,6 +162,7 @@ export class PluginUiToolProxy {
   private queue: QueuedProxyItem[] = [];
   private pumping = false;
   private disposed = false;
+  private readonly lifetime = new AbortController();
   private callSeq = 0;
 
   /** Shared per-turn handoff between `runOne` and the scripted `streamSimple` provider. */
@@ -173,7 +180,12 @@ export class PluginUiToolProxy {
   }
 
   /** Execute one proxied tool call on the FIFO queue (specs/plugin-ui.md#tool-proxy). */
-  call(name: string, args: unknown, signal: AbortSignal): Promise<NestedCallOutcome> {
+  call(
+    name: string,
+    args: unknown,
+    signal: AbortSignal,
+    mcpDeadline?: number,
+  ): Promise<NestedCallOutcome> {
     if (this.disposed) {
       return Promise.reject(new Error("Plugin UI proxy session ended"));
     }
@@ -185,6 +197,8 @@ export class PluginUiToolProxy {
         name,
         args,
         signal,
+        mcpDeadline:
+          mcpDeadline ?? (isMcpServerToolName(name) ? mcpRegistrationDeadline() : undefined),
         resolve,
         reject,
         onQueuedAbort: () => {
@@ -205,6 +219,7 @@ export class PluginUiToolProxy {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    this.lifetime.abort(new Error("Plugin UI proxy session ended"));
     const queued = this.queue.splice(0);
     for (const item of queued) {
       item.signal.removeEventListener("abort", item.onQueuedAbort);
@@ -444,6 +459,36 @@ export class PluginUiToolProxy {
     }
   }
 
+  /** Pi does not declare codemode/deferred tools to a provider by default. */
+  private async prepareMcpTool(
+    session: AgentSession,
+    item: QueuedProxyItem,
+    deadline: number,
+  ): Promise<(() => void) | undefined> {
+    const signal = AbortSignal.any([item.signal, this.lifetime.signal]);
+    const tool = await waitForMcpTool(
+      item.name,
+      "proxy",
+      () => session.getToolDefinition(item.name),
+      signal,
+      deadline,
+    );
+    if (this.disposed) throw new Error("Plugin UI proxy session ended");
+    if (item.signal.aborted) throw new Error("Tool call aborted");
+    const active = session.getActiveToolNames();
+    if (
+      (tool.exposure !== "codemode" && tool.exposure !== "deferred") ||
+      active.includes(item.name)
+    ) {
+      return undefined;
+    }
+    session.setActiveToolsByName([...active, item.name]);
+    return () =>
+      session.setActiveToolsByName(
+        session.getActiveToolNames().filter((name) => name !== item.name),
+      );
+  }
+
   private async runOne(item: QueuedProxyItem): Promise<NestedCallOutcome> {
     let session: AgentSession;
     try {
@@ -470,6 +515,10 @@ export class PluginUiToolProxy {
     if (this.disposed) throw new Error("Plugin UI proxy session ended");
     if (item.signal.aborted) throw new Error("Tool call aborted");
 
+    const restoreLoadout =
+      item.mcpDeadline === undefined
+        ? undefined
+        : await this.prepareMcpTool(session, item, item.mcpDeadline);
     const callId = `ui-proxy-${++this.callSeq}`;
     this.pendingCall = { id: callId, name: item.name, args: toJsonObject(item.args) };
     this.activeCallId = callId;
@@ -481,6 +530,8 @@ export class PluginUiToolProxy {
     item.signal.addEventListener("abort", onAbort, { once: true });
 
     try {
+      if (this.disposed) throw new Error("Plugin UI proxy session ended");
+      if (item.signal.aborted) throw new Error("Tool call aborted");
       await session.prompt(`proxy:${callId}`);
     } catch (error) {
       if (item.signal.aborted) throw new Error("Tool call aborted");
@@ -489,6 +540,7 @@ export class PluginUiToolProxy {
       item.signal.removeEventListener("abort", onAbort);
       this.pendingCall = undefined;
       this.activeCallId = undefined;
+      if (!this.disposed) restoreLoadout?.();
       try {
         session.agent.state.messages = [];
       } catch {
