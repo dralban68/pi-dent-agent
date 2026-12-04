@@ -1,10 +1,6 @@
 const MCP_TOOL_REGISTRATION_TIMEOUT_MS = 12_000;
 const MCP_TOOL_REGISTRATION_POLL_MS = 50;
 
-export function isMcpServerToolName(name: string): boolean {
-  return /^mcp__[A-Za-z0-9_]+__[A-Za-z0-9_]+$/.test(name);
-}
-
 export function mcpRegistrationDeadline(): number {
   return performance.now() + MCP_TOOL_REGISTRATION_TIMEOUT_MS;
 }
@@ -21,7 +17,9 @@ export async function waitForMcpTool<T>(
   const registered = find();
   if (registered !== undefined) return registered;
   const timedOut = new Error(
-    `MCP tool "${name}" was not registered in the ${session} session within ${MCP_TOOL_REGISTRATION_TIMEOUT_MS} ms; /mcp shows whether its server is still connecting or needs sign-in.`,
+    session === "host"
+      ? `MCP tool "${name}" was not registered in the host session within ${MCP_TOOL_REGISTRATION_TIMEOUT_MS} ms; /mcp shows whether its server is still connecting or needs sign-in.`
+      : `MCP tool "${name}" was not registered in the plugin UI proxy session within ${MCP_TOOL_REGISTRATION_TIMEOUT_MS} ms; the host has it, but its server is slow to start or failed in the headless proxy.`,
   );
   const remaining = deadline - performance.now();
   if (remaining <= 0) throw timedOut;

@@ -1,5 +1,5 @@
 import { Worker } from "node:worker_threads";
-import { isMcpServerToolName } from "./plugin-ui/registration.ts";
+import { isMcpServerToolName } from "./mcp/names.ts";
 import type { ReturnValueRender } from "./script-render.ts";
 import type { ToolCallReply } from "./script-tool-calls.ts";
 import { toolDeclarations } from "./script-tool-types.ts";

@@ -398,16 +398,15 @@ export default function (pi: ExtensionAPI) {
   const recap = recapRuntime(boot.config, (data) => pi.appendEntry("pi-dent-recap", data));
   const scriptToolsAllow = parseScript(boot.config).toolsAllow ?? DEFAULT_TOOLS_ALLOW;
   let currentProjectTrusted = false;
+  const builtinMcpEnabled = (): boolean =>
+    typeof pi.getCommands === "function" &&
+    pi.getCommands().some((command) => command.sourceInfo.path === "builtin:mcp");
   const pluginUi = new PluginUiController(
     boot.pluginIndex,
     {
       ownedTools: () => [...ownedUiTools.values()],
       allTools: () => (typeof pi.getAllTools === "function" ? pi.getAllTools() : []),
-      builtinMcpEnabled: () =>
-        typeof pi.getCommands === "function" &&
-        pi
-          .getCommands()
-          .some((command) => command.name === "mcp" && command.sourceInfo.path === "builtin:mcp"),
+      builtinMcpEnabled,
       activeToolNames: () => (typeof pi.getActiveTools === "function" ? pi.getActiveTools() : []),
       toolsAllow: () => scriptToolsAllow,
       createProxy: () => {
@@ -416,12 +415,17 @@ export default function (pi: ExtensionAPI) {
         const active = typeof pi.getActiveTools === "function" ? pi.getActiveTools() : [];
         const excludeTools = active.includes("bash") ? [] : ["bash"];
         const inherited = inheritedExtensions(host);
+        // A warming proxy can start before the host publishes any MCP tools.
+        const sources =
+          builtinMcpEnabled() && !inherited.sources.includes("builtin:mcp")
+            ? [...inherited.sources, "builtin:mcp"]
+            : inherited.sources;
         // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers): the proxy loads the
         // host's MCP extension even when no server connected in the parent yet, and registers
         // nothing when settings disable it.
         const pluginMcpPlan = planPluginMcpSession(
           boot.plugins,
-          inherited.sources,
+          sources,
           SettingsManager.create(host.cwd(), getAgentDir()).getExtensionPaths(),
           (message) => reportDiagnostic({ level: "warning", message }),
         );
