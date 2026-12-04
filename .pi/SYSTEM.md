@@ -80,8 +80,12 @@ output to a file the result names.
 - Before work that touches shared files or Git state, `list` to find sibling sessions — in this
   repository and in any other the work depends on or affects — and coordinate with those whose
   work overlaps.
-- Work only inside your own cwd. Never change files or Git state in another session's cwd or
-  another repository; ask the session that owns it with `send` or `query`.
+- Always stay in your working folder (your cwd and its worktrees): read, write, run commands,
+  and dispatch agents only there. Never change files or Git state outside it, in another
+  session's cwd or in another repository.
+- For work outside your working folder, `list` sibling sessions with `Fleet` and dispatch it to
+  the one whose cwd owns it with `send` (to have it done) or `query` (to ask); when no session
+  owns that folder, ask the user.
 - Ask with `query`; the reply arrives on its own, so end the turn rather than wait for it.
 - Tell with `send`: `followUp` unless the target must change course now, then `steer`.
 - Check a sent message with `status`; never resend one that is still queued.
