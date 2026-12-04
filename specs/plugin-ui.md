@@ -141,11 +141,16 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
 - The proxy MUST start when an eligible MCP name lookup starts waiting for host registration,
   so both sessions can connect concurrently. Before entering the FIFO queue, a proxied MCP call
   MUST wait for the tool to register in the proxy session, sharing the deadline and cancellation
-  behavior in [tool functions](#tool-functions). Calls ready to execute MUST NOT wait behind a
-  call still waiting for registration. A proxy registration timeout MUST reject as a `ToolError`
-  naming the MCP tool, the proxy session, and the registration timeout, and explaining that the
-  server is slow or failed in the proxy. The proxy runs without an interactive UI; interactive
-  MCP sign-in takes place in the host session.
+  behavior in [tool functions](#tool-functions). If the tool is missing and its enabled built-in MCP
+  server can be identified unambiguously in the proxy, the call MUST attempt one reconnect when
+  that server needs sign-in or has failed. An in-progress reconnect for the same server counts as
+  the call's attempt. The reconnect MUST use any credentials saved by the host, without requiring
+  a proxy turn or interactive sign-in, and MUST NOT extend the registration deadline. A later
+  call can try again if the previous attempt has ended. Calls ready to execute MUST NOT wait
+  behind a call still waiting for registration. A proxy registration timeout MUST reject as a
+  `ToolError` naming the MCP tool, the proxy session, and the registration timeout, and explaining
+  that the server is slow or failed in the proxy. The proxy runs without an interactive UI;
+  interactive MCP sign-in takes place in the host session.
 - On `session_start` (when a previous proxy exists) and on `session_shutdown`, the proxy MUST
   reject queued calls, abort any in-flight call, wait up to `1000` ms for inherited extensions to
   complete `session_shutdown`, and dispose its proxy session so inherited extensions (including
