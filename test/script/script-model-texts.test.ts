@@ -41,10 +41,12 @@ test("Script: description, promptSnippet and promptGuidelines match the spec", (
   assert.deepEqual(tool.promptGuidelines, block.split("\n"));
 });
 
-test("Bash: the description ends with the pointer to Script", () => {
+test("Bash: the description ends with the pointers to read and Script", () => {
   const text = section("bash-tool.md", "parameter-schema");
   const pointer = /It MUST end with the sentence\n``(.+)``/.exec(text)?.[1];
   assert.ok(pointer, "spec sentence");
   const tool = makeBashTool({} as never);
-  assert.ok((tool.description ?? "").endsWith(pointer), tool.description);
+  const read = /just before its last sentence, the sentence\n``(.+)``/.exec(text)?.[1];
+  assert.ok(read, "spec read sentence");
+  assert.ok((tool.description ?? "").endsWith(`${read} ${pointer}`), tool.description);
 });
