@@ -107,12 +107,13 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
 - With pi's built-in MCP enabled, an `mcp__<server>__<tool>` name not registered when the
   script starts MUST be callable by property lookup (`typeof tools[name]` is `"function"`), but
   MUST NOT be reported by `in`, enumerated by `Object.keys()`, or declared by `dent.toolTypes()`.
+  Repeated lookups of the same name MUST return the same function during the run.
   On invocation, the call MUST wait for the host to register that name before applying the same
   eligibility, validation, and execution rules as for a bound tool. A name excluded by
   `script.tools.allow` MUST reject as unavailable without waiting. The host and proxy registration
   waits share one 12,000 ms deadline from invocation. If registration has not occurred by that
-  deadline, the call MUST reject as a `ToolError` naming the MCP tool, the session that did not
-  register it, and the timeout, and pointing to `/mcp` to check if the server is still connecting
+  deadline in the host session, the call MUST reject as a `ToolError` naming the MCP tool, the
+  host session, and the timeout, and pointing to `/mcp` to check if the server is still connecting
   or needs sign-in. Cancelling the call MUST stop the wait.
 - Tool calls made by a plugin UI call write no tool log. Tasks dispatched through `Agent` or
   `Bash` register in the session's task registry as usual.
@@ -130,18 +131,21 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
 - The proxy inherits the parent session's non-pi-dent extension sources (including MCP extensions)
   and project trust, and drives each proxied tool call through a scripted `streamSimple` provider
   with no LLM requests, clearing its in-memory message history between calls.
-- Proxied calls serialize on a FIFO queue. When a call's abort signal fires while queued, it MUST
+- Calls ready to execute in the proxy serialize on a FIFO queue. When a call's abort signal fires while queued, it MUST
   be removed from the queue and rejected without entering the proxy session; when it fires while
   the call is in flight, the proxy MUST abort the active proxy turn.
 - If the proxy session fails to start, or the extension supplying a tool fails to load in the
   proxy, the proxied call MUST reject as a `ToolError` naming the cause; a failed startup clears
   the pending startup state so a subsequent proxied call may retry, and direct tools MUST remain
   unaffected.
-- Before dispatching a proxied MCP tool call, the proxy MUST wait for the tool to register in the
-  proxy session, with the same bound and cancellation behavior as the host registration wait in
-  [tool functions](#tool-functions). A timeout MUST reject as a `ToolError` naming the MCP tool,
-  the proxy session, and the registration timeout. The proxy runs without an interactive UI;
-  interactive MCP sign-in takes place in the host session.
+- The proxy MUST start when an eligible MCP name lookup starts waiting for host registration,
+  so both sessions can connect concurrently. Before entering the FIFO queue, a proxied MCP call
+  MUST wait for the tool to register in the proxy session, sharing the deadline and cancellation
+  behavior in [tool functions](#tool-functions). Calls ready to execute MUST NOT wait behind a
+  call still waiting for registration. A proxy registration timeout MUST reject as a `ToolError`
+  naming the MCP tool, the proxy session, and the registration timeout, and explaining that the
+  server is slow or failed in the proxy. The proxy runs without an interactive UI; interactive
+  MCP sign-in takes place in the host session.
 - On `session_start` (when a previous proxy exists) and on `session_shutdown`, the proxy MUST
   reject queued calls, abort any in-flight call, wait up to `1000` ms for inherited extensions to
   complete `session_shutdown`, and dispose its proxy session so inherited extensions (including

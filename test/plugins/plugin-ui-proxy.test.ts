@@ -273,9 +273,9 @@ test("proxy serializes calls in FIFO order, aborts queued calls without running 
     const ac2 = new AbortController();
     const ac3 = new AbortController();
 
-    const p1 = proxy.call("slow_tool", { tag: "first" }, ac1.signal);
-    const p2 = proxy.call("slow_tool", { tag: "second-aborted" }, ac2.signal);
-    const p3 = proxy.call("slow_tool", { tag: "third" }, ac3.signal);
+    const p1 = proxy.call("slow_tool", { tag: "first" }, ac1.signal, undefined);
+    const p2 = proxy.call("slow_tool", { tag: "second-aborted" }, ac2.signal, undefined);
+    const p3 = proxy.call("slow_tool", { tag: "third" }, ac3.signal, undefined);
 
     await firstEntered;
 
@@ -297,7 +297,7 @@ test("proxy serializes calls in FIFO order, aborts queued calls without running 
       signalFirstEntered = resolve;
     });
     const acInFlight = new AbortController();
-    const pInFlight = proxy.call("slow_tool", { tag: "first" }, acInFlight.signal);
+    const pInFlight = proxy.call("slow_tool", { tag: "first" }, acInFlight.signal, undefined);
     await firstEntered;
     acInFlight.abort();
     await assert.rejects(pInFlight, /Tool call aborted/);
@@ -308,11 +308,17 @@ test("proxy serializes calls in FIFO order, aborts queued calls without running 
     firstEntered = new Promise<void>((resolve) => {
       signalFirstEntered = resolve;
     });
-    const pActive = proxy.call("slow_tool", { tag: "first" }, new AbortController().signal);
+    const pActive = proxy.call(
+      "slow_tool",
+      { tag: "first" },
+      new AbortController().signal,
+      undefined,
+    );
     const pQueued = proxy.call(
       "slow_tool",
       { tag: "queued-at-dispose" },
       new AbortController().signal,
+      undefined,
     );
     await firstEntered;
     const disposePromise = proxy.dispose();
@@ -494,6 +500,11 @@ test("the first UI call waits for MCP registration in both sessions", async () =
       const lookupStarted = new Promise<void>((resolve) => {
         notifyLookup = resolve;
       });
+      let notifyChildStart: (() => void) | undefined;
+      const childStarting = new Promise<void>((resolve) => {
+        notifyChildStart = resolve;
+      });
+      let childActiveTools: (() => readonly string[]) | undefined;
       let hostSnapshotRead = false;
       let hostConnected = false;
       const ctrl = new PluginUiController(fx.pluginIndex, {
@@ -514,6 +525,14 @@ test("the first UI call waits for MCP registration in both sessions", async () =
               tools: [{ name: "mcp__echo__ping", source: "builtin:mcp" }],
             },
             builtinExtensions: [{ name: "mcp", factory: createMcpExtension(), builtin: true }],
+            extraExtensionFactories: [
+              (pi) => {
+                pi.on("session_start", () => {
+                  childActiveTools = () => pi.getActiveTools();
+                  notifyChildStart?.();
+                });
+              },
+            ],
           });
           return proxy;
         },
@@ -528,8 +547,9 @@ test("the first UI call waits for MCP registration in both sessions", async () =
         const enumerated = Object.keys(tools).includes("mcp__echo__ping");
         const inTools = "mcp__echo__ping" in tools;
         const unrelated = typeof tools.NotATool;
+        const sameFunction = ping === tools["mcp__echo__ping"];
         const res = await ping({ msg: "from-ui" });
-        export default { text: res.text, declared, enumerated, inTools, unrelated };
+        export default { text: res.text, declared, enumerated, inTools, unrelated, sameFunction };
         `,
       );
 
@@ -541,9 +561,11 @@ test("the first UI call waits for MCP registration in both sessions", async () =
 
       const replyPending = feed.waitForReply("r-mcp");
       await Promise.race([
-        lookupStarted,
+        Promise.all([lookupStarted, childStarting]),
         replyPending.then((reply) =>
-          assert.fail(`reply before MCP lookup: ${JSON.stringify(reply)}`),
+          assert.fail(
+            `reply before both sessions started MCP registration: ${JSON.stringify(reply)}`,
+          ),
         ),
       ]);
       hostConnected = true;
@@ -555,7 +577,9 @@ test("the first UI call waits for MCP registration in both sessions", async () =
         enumerated: false,
         inTools: false,
         unrelated: "undefined",
+        sameFunction: true,
       });
+      assert.equal(childActiveTools?.().includes(name), false);
 
       await ctrl.disposeProxy();
     } finally {
@@ -617,7 +641,7 @@ test("late MCP lookup still refuses tools that are not eligible", async (t) => {
     activeToolNames: () => [],
     builtinMcpEnabled: () => true,
     toolsAllow: () => allowed,
-    createProxy: () => assert.fail("must not dispatch an ineligible tool"),
+    createProxy: () => undefined,
   });
   ctrl.handleCommand(
     `run ${JSON.stringify({ id: "gates", namespace: "demo", root: fx.pluginRoot, path: "scripts/gated-mcp.ts" })}`,
@@ -633,6 +657,78 @@ test("late MCP lookup still refuses tools that are not eligible", async (t) => {
       ]),
     ),
   );
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a tool missing in the proxy times out without delaying a ready call", async (t) => {
+  const fx = makeFixture();
+  const proxy = new PluginUiToolProxy({
+    cwd: fx.dir,
+    isProjectTrusted: true,
+    extensions: { sources: [], tools: [] },
+    builtinExtensions: [],
+  });
+  t.after(async () => {
+    await proxy.dispose();
+    fx.cleanup();
+  });
+  await proxy.warm();
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  writeFileSync(join(fx.dir, "ready.txt"), "ready while MCP is pending\n");
+  fx.writeScript(
+    "scripts/pending-proxy.ts",
+    `
+    const pending = tools.mcp__x__y({}).catch((error) => ({ name: error.name, message: error.message }));
+    const ready = await tools.read({ path: "ready.txt" });
+    dent.ui.send(ready.text);
+    export default await pending;
+  `,
+  );
+  const ctrl = new PluginUiController(fx.pluginIndex, {
+    ownedTools: () => [],
+    allTools: () => [
+      {
+        name: "mcp__x__y",
+        description: "Not in the proxy",
+        exposure: "codemode",
+        parameters: Type.Object({}),
+      },
+      {
+        name: "read",
+        description: "Read a file",
+        parameters: Type.Object({ path: Type.String() }),
+      },
+    ],
+    createProxy: () => proxy,
+  });
+  let onReady: ((record: ParsedUiRecord) => void) | undefined;
+  const ready = new Promise<ParsedUiRecord>((resolve) => {
+    onReady = resolve;
+  });
+  const feed = makeFeedCollector();
+  ctrl.handleCommand(
+    `run ${JSON.stringify({ id: "pending-proxy", namespace: "demo", root: fx.pluginRoot, path: "scripts/pending-proxy.ts" })}`,
+    {
+      cwd: fx.dir,
+      setWidget(key, lines) {
+        feed.setWidget(key, lines);
+        const last = feed.records.at(-1);
+        if (last?.type === "message") onReady?.(last);
+      },
+    },
+  );
+  const reply = feed.waitForReply("pending-proxy");
+  const message = await Promise.race([
+    ready,
+    reply.then((record) => assert.fail(JSON.stringify(record))),
+  ]);
+  assert.match(String(message.data), /ready while MCP is pending/);
+  t.mock.timers.tick(12_000);
+  assert.deepEqual((await reply).value, {
+    name: "ToolError",
+    message:
+      'MCP tool "mcp__x__y" was not registered in the plugin UI proxy session within 12000 ms; the host has it, but its server is slow to start or failed in the headless proxy.',
+  });
 });
 
 // specs/plugin-ui.md#tool-functions
@@ -666,7 +762,7 @@ for (const ending of ["timeout", "cancel"] as const) {
         return [];
       },
       builtinMcpEnabled: () => true,
-      createProxy: () => assert.fail("must not dispatch an unregistered tool"),
+      createProxy: () => undefined,
     });
     const ctx = { cwd: fx.dir, setWidget: feed.setWidget };
     ctrl.handleCommand(

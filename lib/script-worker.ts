@@ -5,7 +5,7 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { ChildProcess } from "node:child_process";
 import * as vm from "node:vm";
 import { Writable } from "node:stream";
-import { isMcpServerToolName } from "./plugin-ui/registration.ts";
+import { isMcpServerToolName } from "./mcp/names.ts";
 import { isJsonCompatible, renderReturn } from "./script-render.ts";
 import {
   deletePluginState,
@@ -255,12 +255,18 @@ const snapshotTools: Record<string, unknown> = Object.freeze(
       .map((name) => [name, unavailableToolFunction(name)]),
   ]),
 );
+const deferredTools = new Map<string, ReturnType<typeof toolFunction>>();
 const scriptTools =
   data.lateMcpTools === true
     ? new Proxy(snapshotTools, {
         get(target, key: string | symbol): unknown {
           if (typeof key === "string" && !Object.hasOwn(target, key) && isMcpServerToolName(key)) {
-            return toolFunction(key);
+            let call = deferredTools.get(key);
+            if (call === undefined) {
+              call = toolFunction(key);
+              deferredTools.set(key, call);
+            }
+            return call;
           }
           return Reflect.get(target, key);
         },

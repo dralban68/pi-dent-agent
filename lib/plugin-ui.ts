@@ -26,11 +26,8 @@ import {
 } from "./script-tool-types.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import type { PluginUiToolProxy } from "./plugin-ui-proxy.ts";
-import {
-  isMcpServerToolName,
-  mcpRegistrationDeadline,
-  waitForMcpTool,
-} from "./plugin-ui/registration.ts";
+import { isMcpServerToolName } from "./mcp/names.ts";
+import { mcpRegistrationDeadline, waitForMcpTool } from "./plugin-ui/registration.ts";
 
 /**
  * Plugin UI protocol controller (specs/plugin-ui.md): handles `/dent-ui run`
@@ -403,6 +400,15 @@ export class PluginUiController {
           allowMatches(allow, name)
         ) {
           try {
+            void this.getOrCreateProxy()
+              ?.warm()
+              .catch((error: unknown) => {
+                if (!callSignal.aborted) {
+                  process.stderr.write(
+                    `pi-dent: Plugin UI proxy failed to start: ${errorMessage(error)}\n`,
+                  );
+                }
+              });
             const registered = await waitForMcpTool(
               name,
               "host",
