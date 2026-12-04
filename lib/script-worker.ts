@@ -5,6 +5,7 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { ChildProcess } from "node:child_process";
 import * as vm from "node:vm";
 import { Writable } from "node:stream";
+import { isMcpServerToolName } from "./plugin-ui/registration.ts";
 import { isJsonCompatible, renderReturn } from "./script-render.ts";
 import {
   deletePluginState,
@@ -42,6 +43,7 @@ interface ScriptWorkerData {
   toolNames: string[];
   /** Session tool names unavailable in a plugin UI call (specs/plugin-ui.md#tool-functions). */
   unavailableToolNames?: string[];
+  lateMcpTools?: boolean;
   /** The tool declarations (specs/script-tool.md#tool-declarations). */
   toolTypes: string;
   /** Whether this run is a plugin UI call (specs/plugin-ui.md). */
@@ -245,7 +247,7 @@ const unavailableToolFunction = (name: string) => (): Promise<never> =>
   Promise.reject(new Error(`tool ${name} is unavailable in a plugin UI call`));
 
 const boundToolNameSet = new Set(data.toolNames);
-const scriptTools: Record<string, unknown> = Object.freeze(
+const snapshotTools: Record<string, unknown> = Object.freeze(
   Object.fromEntries([
     ...data.toolNames.map((name) => [name, toolFunction(name)]),
     ...(data.unavailableToolNames ?? [])
@@ -253,6 +255,17 @@ const scriptTools: Record<string, unknown> = Object.freeze(
       .map((name) => [name, unavailableToolFunction(name)]),
   ]),
 );
+const scriptTools =
+  data.lateMcpTools === true
+    ? new Proxy(snapshotTools, {
+        get(target, key: string | symbol): unknown {
+          if (typeof key === "string" && !Object.hasOwn(target, key) && isMcpServerToolName(key)) {
+            return toolFunction(key);
+          }
+          return Reflect.get(target, key);
+        },
+      })
+    : snapshotTools;
 const UI_PAYLOAD_CAP_BYTES = 262_144;
 const serializeUiJson = (value: unknown, label: string): string => {
   if (!isJsonCompatible(value)) {

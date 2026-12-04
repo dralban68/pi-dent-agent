@@ -18,6 +18,7 @@ import {
 } from "./script-runner.ts";
 import { callBoundTool, type NestedCallOutcome } from "./script-tool-calls.ts";
 import {
+  allowMatches,
   type CallableTool,
   DEFAULT_TOOLS_ALLOW,
   selectTools,
@@ -25,6 +26,11 @@ import {
 } from "./script-tool-types.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import type { PluginUiToolProxy } from "./plugin-ui-proxy.ts";
+import {
+  isMcpServerToolName,
+  mcpRegistrationDeadline,
+  waitForMcpTool,
+} from "./plugin-ui/registration.ts";
 
 /**
  * Plugin UI protocol controller (specs/plugin-ui.md): handles `/dent-ui run`
@@ -195,6 +201,8 @@ export interface PluginUiToolDeps {
   ownedTools: () => readonly UiCallableTool[];
   /** All tools configured in the session (from `pi.getAllTools()`). */
   allTools?: () => readonly SessionToolInfo[];
+  /** Whether the host loaded pi's built-in MCP extension. */
+  builtinMcpEnabled?: () => boolean;
   /** Active tool names in the session (from `pi.getActiveTools()`). */
   activeToolNames?: () => readonly string[];
   /** Fallback list of session tool names when `allTools` is omitted (used by unit tests). */
@@ -203,6 +211,13 @@ export interface PluginUiToolDeps {
   toolsAllow?: () => readonly string[];
   /** Lazily creates the parent session's long-lived tool proxy on the first proxied call. */
   createProxy?: () => PluginUiToolProxy | undefined;
+}
+
+function isProxiedCandidate(tool: SessionToolInfo, active?: ReadonlySet<string>): boolean {
+  if (PLUGIN_UI_EXCLUDED_TOOLS.has(tool.name)) return false;
+  const exposure = tool.exposure ?? "direct";
+  if (exposure === "codemode" || exposure === "deferred") return true;
+  return exposure === "direct" && (active === undefined || active.has(tool.name));
 }
 
 export interface PluginUiCommandContext {
@@ -304,6 +319,8 @@ export class PluginUiController {
   private buildRunTools(id: string, ctx: PluginUiCommandContext): ScriptRunTools | undefined {
     if (!this.toolDeps) return undefined;
     const allow = this.toolDeps.toolsAllow?.() ?? DEFAULT_TOOLS_ALLOW;
+    const lateMcpTools =
+      this.toolDeps.createProxy !== undefined && this.toolDeps.builtinMcpEnabled?.() === true;
     const activeNames = this.toolDeps.activeToolNames?.();
     const activeSet = activeNames ? new Set(activeNames) : undefined;
     const ownedList = this.toolDeps.ownedTools();
@@ -319,13 +336,9 @@ export class PluginUiController {
     const allSessionTools = this.toolDeps.allTools?.() ?? [];
     const proxiedMap = new Map<string, CallableTool>();
     if (this.toolDeps.createProxy && allSessionTools.length > 0) {
-      const proxiedCandidates = allSessionTools.filter((tool) => {
-        if (directMap.has(tool.name) || PLUGIN_UI_EXCLUDED_TOOLS.has(tool.name)) return false;
-        const exposure = tool.exposure ?? "direct";
-        if (exposure === "codemode" || exposure === "deferred") return true;
-        if (exposure === "direct") return activeSet === undefined || activeSet.has(tool.name);
-        return false;
-      });
+      const proxiedCandidates = allSessionTools.filter(
+        (tool) => !directMap.has(tool.name) && isProxiedCandidate(tool, activeSet),
+      );
       const proxiedSelection = selectTools(proxiedCandidates, allow);
       for (const tool of proxiedSelection.bound) proxiedMap.set(tool.name, tool);
     }
@@ -352,6 +365,7 @@ export class PluginUiController {
     return {
       names: boundNames,
       unavailableNames,
+      lateMcpTools,
       declarations: toolDeclarations({ bound: combined, unbound: [] }),
       call: async (name, args, callSignal) => {
         const directTool = directMap.get(name);
@@ -379,7 +393,33 @@ export class PluginUiController {
           );
         }
 
-        const proxiedTool = proxiedMap.get(name);
+        let proxiedTool = proxiedMap.get(name);
+        const deadline = isMcpServerToolName(name) ? mcpRegistrationDeadline() : undefined;
+        if (
+          proxiedTool === undefined &&
+          lateMcpTools &&
+          deadline !== undefined &&
+          !unavailableSet.has(name) &&
+          allowMatches(allow, name)
+        ) {
+          try {
+            const registered = await waitForMcpTool(
+              name,
+              "host",
+              () => this.toolDeps?.allTools?.().find((tool) => tool.name === name),
+              callSignal,
+              deadline,
+            );
+            const active = this.toolDeps?.activeToolNames?.();
+            if (
+              isProxiedCandidate(registered, active === undefined ? undefined : new Set(active))
+            ) {
+              proxiedTool = selectTools([registered], allow).bound[0];
+            }
+          } catch (error) {
+            return { ok: false, error: { name: "ToolError", message: errorMessage(error) } };
+          }
+        }
         if (proxiedTool !== undefined) {
           const proxy = this.getOrCreateProxy();
           if (proxy === undefined) {
@@ -393,7 +433,7 @@ export class PluginUiController {
             args,
             async (_toolName, toolArgs, options) => {
               try {
-                return await proxy.call(name, toolArgs, options.signal);
+                return await proxy.call(name, toolArgs, options.signal, deadline);
               } catch (error) {
                 return {
                   result: { content: [{ type: "text", text: errorMessage(error) }] },

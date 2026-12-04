@@ -455,7 +455,8 @@ function writeEchoMcpServer(dir: string): string {
   return serverPath;
 }
 
-test("proxies a real stdio MCP server through pi's built-in MCP extension loaded via DefaultResourceLoader", async () => {
+// specs/plugin-ui.md#tool-functions, specs/plugin-ui.md#tool-proxy
+test("the first UI call waits for MCP registration in both sessions", async () => {
   const fx = makeFixture();
   let proxy: PluginUiToolProxy | undefined;
   try {
@@ -474,7 +475,6 @@ test("proxies a real stdio MCP server through pi's built-in MCP extension loaded
           echo: {
             command: process.execPath,
             args: [serverPath],
-            exposure: "direct",
           },
         },
       }),
@@ -483,17 +483,28 @@ test("proxies a real stdio MCP server through pi's built-in MCP extension loaded
     process.env.PI_CODING_AGENT_DIR = tempAgentDir;
 
     try {
+      const name = "mcp__echo__ping";
+      const hostTool = {
+        name,
+        description: "Echo a message",
+        parameters: Type.Object({ msg: Type.String() }),
+        exposure: "codemode",
+      };
+      let notifyLookup: (() => void) | undefined;
+      const lookupStarted = new Promise<void>((resolve) => {
+        notifyLookup = resolve;
+      });
+      let hostSnapshotRead = false;
+      let hostConnected = false;
       const ctrl = new PluginUiController(fx.pluginIndex, {
         ownedTools: () => [],
-        allTools: () => [
-          {
-            name: "mcp__echo__ping",
-            description: "Echo a message",
-            parameters: Type.Object({ msg: Type.Optional(Type.String()) }),
-            exposure: "direct",
-          },
-        ],
-        activeToolNames: () => ["mcp__echo__ping"],
+        allTools: () => {
+          if (hostSnapshotRead) notifyLookup?.();
+          hostSnapshotRead = true;
+          return hostConnected ? [hostTool] : [];
+        },
+        builtinMcpEnabled: () => true,
+        activeToolNames: () => [],
         createProxy: () => {
           proxy = new PluginUiToolProxy({
             cwd: fx.dir,
@@ -511,8 +522,14 @@ test("proxies a real stdio MCP server through pi's built-in MCP extension loaded
       fx.writeScript(
         "scripts/call-mcp.ts",
         `
-        const res = await tools["mcp__echo__ping"]({ msg: "from-ui" });
-        export default res.text;
+        const ping = tools["mcp__echo__ping"];
+        if (typeof ping !== "function") throw new Error("first lookup missed MCP tool");
+        const declared = dent.toolTypes().includes("mcp__echo__ping");
+        const enumerated = Object.keys(tools).includes("mcp__echo__ping");
+        const inTools = "mcp__echo__ping" in tools;
+        const unrelated = typeof tools.NotATool;
+        const res = await ping({ msg: "from-ui" });
+        export default { text: res.text, declared, enumerated, inTools, unrelated };
         `,
       );
 
@@ -522,9 +539,23 @@ test("proxies a real stdio MCP server through pi's built-in MCP extension loaded
         { cwd: fx.dir, setWidget: feed.setWidget, toolContext: {} as ExtensionToolContext },
       );
 
-      const reply = await feed.waitForReply("r-mcp");
+      const replyPending = feed.waitForReply("r-mcp");
+      await Promise.race([
+        lookupStarted,
+        replyPending.then((reply) =>
+          assert.fail(`reply before MCP lookup: ${JSON.stringify(reply)}`),
+        ),
+      ]);
+      hostConnected = true;
+      const reply = await replyPending;
       assert.equal(reply.ok, true, `expected ok reply, got: ${JSON.stringify(reply)}`);
-      assert.match(String(reply.value), /pong:from-ui/);
+      assert.deepEqual(reply.value, {
+        text: "pong:from-ui",
+        declared: false,
+        enumerated: false,
+        inTools: false,
+        unrelated: "undefined",
+      });
 
       await ctrl.disposeProxy();
     } finally {
@@ -536,6 +567,137 @@ test("proxies a real stdio MCP server through pi's built-in MCP extension loaded
     fx.cleanup();
   }
 });
+
+// specs/plugin-ui.md#tool-functions
+test("late MCP lookup still refuses tools that are not eligible", async (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  fx.writeScript(
+    "scripts/gated-mcp.ts",
+    `
+    const errors = {};
+    for (const name of ["mcp__slow__unallowed", "mcp__slow__hidden", "mcp__slow__inactive", "mcp__slow__schema"]) {
+      try { await tools[name]({}); }
+      catch (err) { errors[name] = err.message; }
+    }
+    export default errors;
+  `,
+  );
+  let pending = true;
+  const allowed = ["mcp__slow__hidden", "mcp__slow__inactive", "mcp__slow__schema"];
+  const feed = makeFeedCollector();
+  const ctrl = new PluginUiController(fx.pluginIndex, {
+    ownedTools: () => [],
+    allTools: () => {
+      if (pending) {
+        pending = false;
+        return [];
+      }
+      return [
+        {
+          name: "mcp__slow__hidden",
+          description: "Hidden",
+          exposure: "hidden",
+          parameters: Type.Object({}),
+        },
+        {
+          name: "mcp__slow__inactive",
+          description: "Inactive",
+          exposure: "direct",
+          parameters: Type.Object({}),
+        },
+        {
+          name: "mcp__slow__schema",
+          description: "Array",
+          exposure: "codemode",
+          parameters: Type.Array(Type.String()),
+        },
+      ];
+    },
+    activeToolNames: () => [],
+    builtinMcpEnabled: () => true,
+    toolsAllow: () => allowed,
+    createProxy: () => assert.fail("must not dispatch an ineligible tool"),
+  });
+  ctrl.handleCommand(
+    `run ${JSON.stringify({ id: "gates", namespace: "demo", root: fx.pluginRoot, path: "scripts/gated-mcp.ts" })}`,
+    { cwd: fx.dir, setWidget: feed.setWidget },
+  );
+  const reply = await feed.waitForReply("gates");
+  assert.deepEqual(
+    reply.value,
+    Object.fromEntries(
+      ["mcp__slow__unallowed", ...allowed].map((name) => [
+        name,
+        `tool ${name} is unavailable in a plugin UI call`,
+      ]),
+    ),
+  );
+});
+
+// specs/plugin-ui.md#tool-functions
+for (const ending of ["timeout", "cancel"] as const) {
+  test(`an unregistered MCP tool stops waiting on ${ending}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const fx = makeFixture();
+    t.after(() => fx.cleanup());
+    fx.writeScript(
+      "scripts/missing-mcp.ts",
+      `
+      let error;
+      try { await tools.mcp__slow__ping({}); }
+      catch (err) { error = { name: err.name, message: err.message }; }
+      export default error;
+    `,
+    );
+    const feed = makeFeedCollector();
+    let onLookup: (() => void) | undefined;
+    let readSnapshot = false;
+    let readAfterReply = false;
+    const lookup = new Promise<void>((resolve) => {
+      onLookup = resolve;
+    });
+    const ctrl = new PluginUiController(fx.pluginIndex, {
+      ownedTools: () => [],
+      allTools: () => {
+        if (feed.records.some((record) => record.type === "reply")) readAfterReply = true;
+        if (readSnapshot) onLookup?.();
+        readSnapshot = true;
+        return [];
+      },
+      builtinMcpEnabled: () => true,
+      createProxy: () => assert.fail("must not dispatch an unregistered tool"),
+    });
+    const ctx = { cwd: fx.dir, setWidget: feed.setWidget };
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: ending, namespace: "demo", root: fx.pluginRoot, path: "scripts/missing-mcp.ts" })}`,
+      ctx,
+    );
+    const replyPending = feed.waitForReply(ending);
+    await Promise.race([
+      lookup,
+      replyPending.then((reply) =>
+        assert.fail(`reply before MCP lookup: ${JSON.stringify(reply)}`),
+      ),
+    ]);
+    if (ending === "cancel") {
+      ctrl.handleCommand(`cancel ${JSON.stringify({ ids: [ending] })}`, ctx);
+      const reply = await replyPending;
+      assert.equal(reply.ok, false);
+      assert.match(reply.error ?? "", /cancel/i);
+    } else {
+      t.mock.timers.tick(12_000);
+      const reply = await replyPending;
+      assert.deepEqual(reply.value, {
+        name: "ToolError",
+        message:
+          'MCP tool "mcp__slow__ping" was not registered in the host session within 12000 ms; /mcp shows whether its server is still connecting or needs sign-in.',
+      });
+    }
+    t.mock.timers.tick(12_000);
+    assert.equal(readAfterReply, false, "settled UI calls must not keep looking up tools");
+  });
+}
 
 test("proxy registers plugin-declared mcpServers with the host's MCP support so plugin UI sessions load them", async () => {
   const fx = makeFixture();

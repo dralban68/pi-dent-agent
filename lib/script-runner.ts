@@ -1,4 +1,5 @@
 import { Worker } from "node:worker_threads";
+import { isMcpServerToolName } from "./plugin-ui/registration.ts";
 import type { ReturnValueRender } from "./script-render.ts";
 import type { ToolCallReply } from "./script-tool-calls.ts";
 import { toolDeclarations } from "./script-tool-types.ts";
@@ -112,6 +113,8 @@ export interface ScriptRunTools {
   names: string[];
   /** Session tool names bound as rejecting stubs (specs/plugin-ui.md#tool-functions). */
   unavailableNames?: string[];
+  /** Plugin UI only: allow late lookup of MCP names (specs/plugin-ui.md#tool-functions). */
+  lateMcpTools?: boolean;
   /** The tool declarations (specs/script-tool.md#tool-declarations), returned by `dent.toolTypes()`. */
   declarations: string;
   /** Runs one nested call; the signal aborts at settlement. */
@@ -324,6 +327,7 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
         aliases: req.aliases,
         toolNames: req.tools?.names ?? [],
         unavailableToolNames: req.tools?.unavailableNames ?? [],
+        lateMcpTools: req.uiCall === true && req.tools?.lateMcpTools === true,
         toolTypes: req.tools?.declarations ?? toolDeclarations({ bound: [], unbound: [] }),
         uiCall: req.uiCall === true,
         ...(req.pluginNamespace === undefined ? {} : { pluginNamespace: req.pluginNamespace }),
@@ -408,8 +412,11 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
       const controller = new AbortController();
       nestedCalls.add(controller);
       const call = req.tools?.call;
+      const allowed =
+        req.tools?.names.includes(name) === true ||
+        (req.uiCall === true && req.tools?.lateMcpTools === true && isMcpServerToolName(name));
       const pending: Promise<ToolCallReply> =
-        call === undefined || !req.tools?.names.includes(name)
+        call === undefined || !allowed
           ? Promise.resolve({
               ok: false,
               error: { name: "Error", message: `tool ${name} is not bound` },

@@ -403,6 +403,11 @@ export default function (pi: ExtensionAPI) {
     {
       ownedTools: () => [...ownedUiTools.values()],
       allTools: () => (typeof pi.getAllTools === "function" ? pi.getAllTools() : []),
+      builtinMcpEnabled: () =>
+        typeof pi.getCommands === "function" &&
+        pi
+          .getCommands()
+          .some((command) => command.name === "mcp" && command.sourceInfo.path === "builtin:mcp"),
       activeToolNames: () => (typeof pi.getActiveTools === "function" ? pi.getActiveTools() : []),
       toolsAllow: () => scriptToolsAllow,
       createProxy: () => {

@@ -104,6 +104,16 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
   excluded by `script.tools.allow`, and tools without an object parameter schema — MUST be bound
   on `tools` as a function that rejects with an `Error` whose message is
   `tool <Name> is unavailable in a plugin UI call`, and MUST NOT appear in `dent.toolTypes()`.
+- With pi's built-in MCP enabled, an `mcp__<server>__<tool>` name not registered when the
+  script starts MUST be callable by property lookup (`typeof tools[name]` is `"function"`), but
+  MUST NOT be reported by `in`, enumerated by `Object.keys()`, or declared by `dent.toolTypes()`.
+  On invocation, the call MUST wait for the host to register that name before applying the same
+  eligibility, validation, and execution rules as for a bound tool. A name excluded by
+  `script.tools.allow` MUST reject as unavailable without waiting. The host and proxy registration
+  waits share one 12,000 ms deadline from invocation. If registration has not occurred by that
+  deadline, the call MUST reject as a `ToolError` naming the MCP tool, the session that did not
+  register it, and the timeout, and pointing to `/mcp` to check if the server is still connecting
+  or needs sign-in. Cancelling the call MUST stop the wait.
 - Tool calls made by a plugin UI call write no tool log. Tasks dispatched through `Agent` or
   `Bash` register in the session's task registry as usual.
 - On settlement (normal completion, `/dent-ui cancel`, or `session_shutdown`), every in-flight
@@ -127,8 +137,11 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
   proxy, the proxied call MUST reject as a `ToolError` naming the cause; a failed startup clears
   the pending startup state so a subsequent proxied call may retry, and direct tools MUST remain
   unaffected.
-- The proxy runs without an interactive UI, so an MCP server requiring interactive sign-in cannot
-  prompt and fails with the MCP extension's authentication error rather than hanging.
+- Before dispatching a proxied MCP tool call, the proxy MUST wait for the tool to register in the
+  proxy session, with the same bound and cancellation behavior as the host registration wait in
+  [tool functions](#tool-functions). A timeout MUST reject as a `ToolError` naming the MCP tool,
+  the proxy session, and the registration timeout. The proxy runs without an interactive UI;
+  interactive MCP sign-in takes place in the host session.
 - On `session_start` (when a previous proxy exists) and on `session_shutdown`, the proxy MUST
   reject queued calls, abort any in-flight call, wait up to `1000` ms for inherited extensions to
   complete `session_shutdown`, and dispose its proxy session so inherited extensions (including
