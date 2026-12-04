@@ -1,16 +1,28 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { PluginUiToolProxy } from "../../lib/plugin-ui-proxy.ts";
 import { mcpRegistrationDeadline } from "../../lib/plugin-ui/registration.ts";
+import { PLUGIN_UI_WIDGET_KEY, PluginUiController } from "../../lib/plugin-ui.ts";
 
-/** Local Streamable HTTP MCP endpoint, initially unauthorized or unavailable. */
-async function serveMcp(initial: "needs-auth" | "failed") {
-  let acceptConnections = false;
-  let rejectedInitializations = 0;
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+/** Local Streamable HTTP endpoint with controllable initialization. */
+async function serveMcp(t: TestContext, state: 200 | 401 | 501, holdAt = 0) {
+  let status = state;
+  let initializations = 0;
+  const requests = new Map<number, () => void>();
+  const answer = deferred<void>();
   const server = createServer(async (req, res) => {
     if (req.method !== "POST") {
       res.writeHead(405).end();
@@ -19,12 +31,18 @@ async function serveMcp(initial: "needs-auth" | "failed") {
     let body = "";
     for await (const chunk of req) body += String(chunk);
     const rpc = JSON.parse(body);
-    const unauthorized =
-      initial === "needs-auth" && req.headers.authorization !== "Bearer local-test-token";
-    if (unauthorized || (initial === "failed" && !acceptConnections)) {
-      if (rpc.method === "initialize") rejectedInitializations++;
-      res.writeHead(unauthorized ? 401 : 501).end();
-      return;
+    if (rpc.method === "initialize") {
+      const number = ++initializations;
+      requests.get(number)?.();
+      if (number === holdAt) await answer.promise;
+      if (status === 501) {
+        res.writeHead(501).end("private upstream response");
+        return;
+      }
+      if (status === 401 && req.headers.authorization !== "Bearer local-test-token") {
+        res.writeHead(401).end();
+        return;
+      }
     }
     if (rpc.id === undefined) {
       res.writeHead(202).end();
@@ -52,6 +70,11 @@ async function serveMcp(initial: "needs-auth" | "failed") {
       }),
     );
   });
+  t.after(() => {
+    answer.resolve();
+    server.close();
+    server.closeAllConnections();
+  });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);
@@ -60,76 +83,262 @@ async function serveMcp(initial: "needs-auth" | "failed") {
   assert.ok(address && typeof address !== "string");
   return {
     url: `http://127.0.0.1:${address.port}/mcp`,
-    rejectedInitializations: () => rejectedInitializations,
+    count: () => initializations,
+    request: (number: number) =>
+      initializations >= number
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => requests.set(number, resolve)),
     accept: () => {
-      acceptConnections = true;
+      status = 200;
     },
-    close: () => {
-      server.close();
-      server.closeAllConnections();
+    release: answer.resolve,
+  };
+}
+
+function makeProxy(t: TestContext, servers: Record<string, { url: string }>) {
+  const dir = mkdtempSync(join(tmpdir(), "pi-dent-ui-mcp-reconnect-"));
+  const agentDir = join(dir, "agent");
+  mkdirSync(agentDir);
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  const proxy = new PluginUiToolProxy({
+    cwd: dir,
+    isProjectTrusted: true,
+    extensions: { sources: ["builtin:mcp"], tools: [] },
+  });
+  t.after(async () => {
+    try {
+      await proxy.dispose();
+    } finally {
+      if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  writeFileSync(
+    join(agentDir, "mcp.json"),
+    JSON.stringify({
+      mcpServers: Object.fromEntries(
+        Object.entries(servers).map(([name, { url }]) => [name, { url, exposure: "direct" }]),
+      ),
+    }),
+  );
+  writeFileSync(join(dir, "ready.txt"), "ready");
+  return { proxy, dir, agentDir };
+}
+
+async function waitForStartup(proxy: PluginUiToolProxy) {
+  // Pi waits for direct servers' startup on the first turn, before credentials or reachability change.
+  const read = await proxy.call(
+    "read",
+    { path: "ready.txt" },
+    new AbortController().signal,
+    undefined,
+  );
+  assert.equal(read.isError, false);
+}
+
+function waitForHttpFailure(t: TestContext, url: string): Promise<void> {
+  const consumed = deferred<void>();
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (...args: Parameters<typeof fetch>) => {
+    const response = await fetch(...args);
+    if (response.url !== url || response.status !== 501) return response;
+    const body = new Uint8Array(await response.arrayBuffer());
+    return new Response(
+      new ReadableStream({
+        pull(stream) {
+          stream.enqueue(body);
+          stream.close();
+          // Let the MCP client handle the response before firing the registration deadline.
+          setImmediate(consumed.resolve);
+        },
+      }),
+      response,
+    );
+  });
+  return consumed.promise;
+}
+
+function controlDeadline(t: TestContext) {
+  // Give registration a distinctive delay so the fixture does not mock HTTP or pi's own timers.
+  const duration = 19_876;
+  const scheduled = deferred<() => void>();
+  const set = globalThis.setTimeout;
+  t.mock.method(
+    globalThis,
+    "setTimeout",
+    (callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+      const fire = () => callback(...args);
+      const timer = set(fire, delay);
+      if (delay !== undefined && delay <= duration && delay > duration - 1000) {
+        scheduled.resolve(() => {
+          clearTimeout(timer);
+          fire();
+        });
+      }
+      return timer;
+    },
+  );
+  return {
+    deadline: performance.now() + duration,
+    async expire() {
+      (await scheduled.promise)();
     },
   };
 }
 
-for (const initial of ["needs-auth", "failed"] as const) {
-  // specs/plugin-ui.md#tool-proxy
-  test(`the proxy recovers from ${initial} after startup without requiring another turn`, async (t) => {
-    const mcp = await serveMcp(initial);
-    const dir = mkdtempSync(join(tmpdir(), "pi-dent-ui-mcp-reconnect-"));
-    const agentDir = join(dir, "agent");
-    mkdirSync(agentDir);
-    const previous = process.env.PI_CODING_AGENT_DIR;
-    process.env.PI_CODING_AGENT_DIR = agentDir;
-    const proxy = new PluginUiToolProxy({
-      cwd: dir,
-      isProjectTrusted: true,
-      extensions: { sources: ["builtin:mcp"], tools: [] },
-    });
-    t.after(async () => {
-      try {
-        await proxy.dispose();
-      } finally {
-        mcp.close();
-        if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
-        else process.env.PI_CODING_AGENT_DIR = previous;
-        rmSync(dir, { recursive: true, force: true });
-      }
-    });
-    writeFileSync(
-      join(agentDir, "mcp.json"),
-      JSON.stringify({
-        mcpServers: { "local-server": { url: mcp.url, exposure: "direct" } },
-      }),
-    );
-    writeFileSync(join(dir, "ready.txt"), "ready");
-    const { signal } = new AbortController();
-    const tool = "mcp__local_server__ping";
-    await proxy.warm();
-    // The first turn waits for the direct server's initial connection attempt to settle.
-    const read = await proxy.call("read", { path: "ready.txt" }, signal, undefined);
-    assert.equal(read.isError, false);
-    assert.ok(mcp.rejectedInitializations() > 0);
+const TOOL = "mcp__local_server__ping";
+const PONG = [{ type: "text", text: "pong after reconnect" }];
+const TIMED_OUT = /was not registered in the plugin UI proxy session within 12000 ms/;
 
-    if (initial === "needs-auth") {
-      writeFileSync(
-        join(agentDir, "mcp-auth.json"),
-        JSON.stringify({
-          [`mcp__local_server|${mcp.url}`]: {
-            tokens: { access_token: "local-test-token", token_type: "Bearer" },
-          },
-        }),
-      );
-    } else {
-      const before = mcp.rejectedInitializations();
-      await assert.rejects(
-        proxy.call(tool, {}, signal, performance.now() + 500),
-        /MCP tool "mcp__local_server__ping" was not registered in the plugin UI proxy session/,
-      );
-      assert.equal(mcp.rejectedInitializations(), before + 1, "one reconnect per call");
-      mcp.accept();
-    }
-    const result = await proxy.call(tool, {}, signal, mcpRegistrationDeadline());
-    assert.equal(result.isError, false);
-    assert.deepEqual(result.result.content, [{ type: "text", text: "pong after reconnect" }]);
+// specs/plugin-ui.md#tool-proxy
+test("the proxy uses OAuth credentials saved after its startup without requiring a turn", async (t) => {
+  const mcp = await serveMcp(t, 401);
+  const { proxy, agentDir } = makeProxy(t, { "local-server": mcp });
+  await proxy.warm();
+  await waitForStartup(proxy);
+  assert.equal(mcp.count(), 1);
+  writeFileSync(
+    join(agentDir, "mcp-auth.json"),
+    JSON.stringify({
+      [`mcp__local_server|${mcp.url}`]: {
+        tokens: { access_token: "local-test-token", token_type: "Bearer" },
+      },
+    }),
+  );
+  const result = await proxy.call(
+    TOOL,
+    {},
+    new AbortController().signal,
+    mcpRegistrationDeadline(),
+  );
+  assert.equal(result.isError, false);
+  assert.deepEqual(result.result.content, PONG);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a failed reconnect reports a sanitized reason at the deadline and a later call recovers", async (t) => {
+  const mcp = await serveMcp(t, 501);
+  const { proxy } = makeProxy(t, { "local-server": mcp });
+  await waitForStartup(proxy);
+  const consumed = waitForHttpFailure(t, mcp.url);
+  const deadline = controlDeadline(t);
+  const { signal } = new AbortController();
+  const first = assert.rejects(proxy.call(TOOL, {}, signal, deadline.deadline), (error) => {
+    assert.ok(error instanceof Error);
+    assert.match(error.message, TIMED_OUT);
+    assert.match(error.message, /Reconnect failed: server returned HTTP 501/);
+    assert.doesNotMatch(error.message, /private upstream response/);
+    return true;
+  });
+  await consumed;
+  await deadline.expire();
+  await first;
+  assert.equal(mcp.count(), 2);
+  mcp.accept();
+  const result = await proxy.call(TOOL, {}, signal, mcpRegistrationDeadline());
+  assert.deepEqual(result.result.content, PONG);
+  assert.equal(mcp.count(), 3);
+});
+
+for (const end of ["timeout", "cancellation"] as const) {
+  // specs/plugin-ui.md#tool-proxy
+  test(`the proxy does not start a reconnect when blocked startup outlasts its waiter's ${end}`, async (t) => {
+    const mcp = await serveMcp(t, 501);
+    const slow = await serveMcp(t, 200, 1);
+    const { proxy } = makeProxy(t, { "local-server": mcp, slow });
+    const consumed = waitForHttpFailure(t, mcp.url);
+    await proxy.warm();
+    await Promise.all([consumed, slow.request(1)]);
+    const deadline = end === "timeout" ? controlDeadline(t) : undefined;
+    const waiter = new AbortController();
+    const pending = assert.rejects(
+      proxy.call(TOOL, {}, waiter.signal, deadline?.deadline ?? mcpRegistrationDeadline()),
+      end === "timeout" ? TIMED_OUT : /abort/i,
+    );
+    // Let the proxy establish its registration wait, then end it while startup is blocked.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (deadline) await deadline.expire();
+    else waiter.abort();
+    await pending;
+    slow.release();
+    const other = await proxy.call(
+      "mcp__slow__ping",
+      {},
+      new AbortController().signal,
+      mcpRegistrationDeadline(),
+    );
+    assert.deepEqual(other.result.content, PONG);
+    assert.equal(mcp.count(), 1);
   });
 }
+
+// specs/plugin-ui.md#tool-proxy
+test("concurrent calls share a reconnect when one waiter cancels", async (t) => {
+  const mcp = await serveMcp(t, 501, 2);
+  const { proxy } = makeProxy(t, { "local-server": mcp });
+  await waitForStartup(proxy);
+  const cancelled = new AbortController();
+  const first = assert.rejects(
+    proxy.call(TOOL, {}, cancelled.signal, mcpRegistrationDeadline()),
+    /abort/i,
+  );
+  await mcp.request(2);
+  const survivor = proxy.call(TOOL, {}, new AbortController().signal, mcpRegistrationDeadline());
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  cancelled.abort();
+  await first;
+  mcp.accept();
+  mcp.release();
+  assert.deepEqual((await survivor).result.content, PONG);
+  assert.equal(mcp.count(), 2);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a truncated MCP tool name reconnects its host-reported server, not a shorter matching prefix", async (t) => {
+  const short = await serveMcp(t, 501);
+  const long = await serveMcp(t, 501);
+  const owner = `docs__${"x".repeat(55)}`;
+  const hash = createHash("sha256").update(`${owner}\0ping`).digest("hex").slice(0, 8);
+  const tool = `${`mcp__${owner}__ping`.slice(0, 55)}_${hash}`;
+  const { proxy, dir } = makeProxy(t, { docs: short, [owner]: long });
+  await waitForStartup(proxy);
+  long.accept();
+  mkdirSync(join(dir, "scripts"));
+  writeFileSync(
+    join(dir, "scripts/caller.ts"),
+    `export default (await tools[${JSON.stringify(tool)}]({})).text;`,
+  );
+  const ctrl = new PluginUiController(
+    new Map([["demo", { name: "demo", root: dir, commands: [] }]]),
+    {
+      ownedTools: () => [],
+      allTools: () => [
+        {
+          name: tool,
+          parameters: { type: "object" },
+          sourceInfo: { path: "builtin:mcp" },
+          namespace: { aliases: [owner] },
+        },
+      ],
+      createProxy: () => proxy,
+    },
+  );
+  const reply = deferred<{ value?: unknown; error?: string }>();
+  ctrl.handleCommand(
+    `run ${JSON.stringify({ id: "truncated", namespace: "demo", root: dir, path: "scripts/caller.ts" })}`,
+    {
+      cwd: dir,
+      setWidget(key, lines) {
+        if (key !== PLUGIN_UI_WIDGET_KEY || !lines?.[0]) return;
+        const record = JSON.parse(lines[0]);
+        if (record.type === "reply") reply.resolve(record);
+      },
+    },
+  );
+  const result = await reply.promise;
+  assert.equal(result.value, "pong after reconnect", result.error);
+  assert.equal(short.count(), 1);
+  assert.equal(long.count(), 2);
+});

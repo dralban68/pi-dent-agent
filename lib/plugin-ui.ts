@@ -191,6 +191,8 @@ export function makeUiToolContext(ctx: ExtensionContext): ExtensionToolContext {
 /** Minimal shape of a tool from `pi.getAllTools()` needed for proxy binding. */
 export interface SessionToolInfo extends CallableTool {
   exposure?: string | undefined;
+  namespace?: { aliases?: readonly string[] };
+  sourceInfo?: { path: string };
 }
 
 export interface PluginUiToolDeps {
@@ -331,7 +333,7 @@ export class PluginUiController {
     for (const tool of directSelection.bound) directMap.set(tool.name, tool);
 
     const allSessionTools = this.toolDeps.allTools?.() ?? [];
-    const proxiedMap = new Map<string, CallableTool>();
+    const proxiedMap = new Map<string, SessionToolInfo>();
     if (this.toolDeps.createProxy && allSessionTools.length > 0) {
       const proxiedCandidates = allSessionTools.filter(
         (tool) => !directMap.has(tool.name) && isProxiedCandidate(tool, activeSet),
@@ -439,7 +441,17 @@ export class PluginUiController {
             args,
             async (_toolName, toolArgs, options) => {
               try {
-                return await proxy.call(name, toolArgs, options.signal, deadline);
+                // builtin:mcp registers the original server name as its tool namespace alias.
+                const source = proxiedTool.sourceInfo?.path;
+                const owner =
+                  source === "builtin:mcp" ? proxiedTool.namespace?.aliases?.[0] : undefined;
+                return await proxy.call(
+                  name,
+                  toolArgs,
+                  options.signal,
+                  deadline,
+                  source === undefined ? undefined : (owner ?? null),
+                );
               } catch (error) {
                 return {
                   result: { content: [{ type: "text", text: errorMessage(error) }] },
