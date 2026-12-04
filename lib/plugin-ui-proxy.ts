@@ -22,7 +22,7 @@ import {
   extensionShutdown,
   type InheritedExtensions,
 } from "./engine.ts";
-import { waitForMcpTool } from "./plugin-ui/registration.ts";
+import { ProxyMcpRegistration } from "./plugin-ui/reconnect.ts";
 import type { NestedCallOutcome } from "./script-tool-calls.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
 
@@ -156,7 +156,7 @@ export class PluginUiToolProxy {
   private session: AgentSession | undefined;
   private startPromise: Promise<AgentSession> | undefined;
   private failedTools = new Map<string, string>();
-  private readonly mcpReconnecting = new Set<string>();
+  private mcpRegistration: ProxyMcpRegistration | undefined;
   private queue: QueuedProxyItem[] = [];
   private pumping = false;
   private disposed = false;
@@ -188,6 +188,7 @@ export class PluginUiToolProxy {
     args: unknown,
     signal: AbortSignal,
     mcpDeadline: number | undefined,
+    mcpServer?: string | null,
   ): Promise<NestedCallOutcome> {
     const preparation = AbortSignal.any([signal, this.lifetime.signal]);
     preparation.throwIfAborted();
@@ -214,7 +215,8 @@ export class PluginUiToolProxy {
     }
 
     if (mcpDeadline !== undefined) {
-      await this.waitForMcpRegistration(session, name, preparation, mcpDeadline);
+      this.mcpRegistration ??= new ProxyMcpRegistration(session);
+      await this.mcpRegistration.wait(session, name, mcpServer, preparation, mcpDeadline);
       preparation.throwIfAborted();
     }
 
@@ -239,71 +241,6 @@ export class PluginUiToolProxy {
       this.queue.push(item);
       void this.pump();
     });
-  }
-
-  // specs/plugin-ui.md#tool-proxy: reconnect outside the turn queue and within the registration wait.
-  private async waitForMcpRegistration(
-    session: AgentSession,
-    name: string,
-    signal: AbortSignal,
-    deadline: number,
-  ): Promise<void> {
-    let checkingOrAttempted = false;
-    const canReconnect = () => !signal.aborted && performance.now() < deadline;
-    await waitForMcpTool(
-      name,
-      "proxy",
-      () => {
-        const tool = session.getToolDefinition(name);
-        if (!tool && !checkingOrAttempted && canReconnect()) {
-          checkingOrAttempted = true;
-          void this.reconnectMissingMcpTool(session, name, canReconnect).then(
-            (attempted) => {
-              checkingOrAttempted = attempted;
-            },
-            (error: unknown) => {
-              process.stderr.write(
-                `pi-dent: Plugin UI proxy reconnect for MCP tool "${name}" failed: ${errorMessage(error)}\n`,
-              );
-            },
-          );
-        }
-        return tool;
-      },
-      signal,
-      deadline,
-    );
-  }
-
-  private async reconnectMissingMcpTool(
-    session: AgentSession,
-    tool: string,
-    canReconnect: () => boolean,
-  ): Promise<boolean> {
-    const runner = session.extensionRunner;
-    const command = runner
-      .getRegisteredCommands()
-      .find((entry) => entry.name === "mcp" && entry.sourceInfo.path === "builtin:mcp");
-    if (!command) return false;
-    // Pi 1.7 exposes server names and connection states through /mcp reconnect completions.
-    // Use the original server name for the command, not the sanitized tool namespace.
-    const candidates = await command.getArgumentCompletions?.("reconnect ");
-    const matches = candidates?.filter(({ label }) =>
-      tool.startsWith(`mcp__${label.replace(/[^A-Za-z0-9_]/g, "_")}__`),
-    );
-    const match = matches?.length === 1 ? matches[0] : undefined;
-    if (!match || !canReconnect() || session.getToolDefinition(tool)) return false;
-    if (this.mcpReconnecting.has(match.label)) return true;
-    if (match.description !== "needs sign-in" && !match.description?.startsWith("failed:"))
-      return false;
-
-    this.mcpReconnecting.add(match.label);
-    try {
-      await command.handler(`reconnect ${match.label}`, runner.createCommandContext());
-    } finally {
-      this.mcpReconnecting.delete(match.label);
-    }
-    return true;
   }
 
   /** Abort any in-flight call, reject queued calls, and shut down the proxy session. */
