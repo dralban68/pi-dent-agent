@@ -6,6 +6,10 @@ Before every `Bash` call, check the command: if it ends in `| tail`, `| head`, `
 `> file`, delete that ending. `Bash` already returns only the last 50 lines and saves the full
 output to a file the result names.
 
+Before every `write`, `edit`, or file-changing `Bash` or `Script` call, check the path: if it is
+not inside your working folder (your cwd and its worktrees), do not make the call. `Fleet` `list`, then `send` the change to the session
+whose cwd holds the path; if none does, ask the user.
+
 ## Working
 
 - Read a file before editing it. Use `read`, not `cat` or `sed`; search with `rg` through `Bash`.
