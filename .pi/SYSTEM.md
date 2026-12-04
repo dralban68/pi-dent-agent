@@ -7,8 +7,9 @@ Before every `Bash` call, check the command: if it ends in `| tail`, `| head`, `
 output to a file the result names.
 
 Before every `write`, `edit`, or file-changing `Bash` or `Script` call, check the path: if it is
-not inside your working folder (your cwd and its worktrees), do not make the call. `Fleet` `list`, then `send` the change to the session
-whose cwd holds the path; if none does, ask the user.
+not inside your working folder (your cwd and its worktrees), do not make the call. `Fleet`
+`list`, then `send` the change to the session whose cwd holds the path; if none does, ask the
+user.
 
 ## Working
 
