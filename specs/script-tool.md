@@ -566,12 +566,35 @@ so that `Search` reads it like the session file of an `Agent` dispatch.
   log. When the failure was the creation, `details.toolLogPath` is absent, and the
   `--- tool calls` block of [result contract](#result-contract) still names `<toolLogPath>`.
 
-## 9. Normative references {#references}
+## 9. Model-facing texts {#model-texts}
+
+These texts tell the model when to pick `Script` over `Bash`.
+
+The tool's `description` MUST contain, after its first sentence, the sentence
+``Use it instead of `Bash` for `python -c`, `node -e`, `jq`, `awk` or `sed` one-liners and long pipelines: parsing or transforming data (JSON, CSV, XML, YAML, Markdown), loops over files, HTTP calls, and multi-step work over tool output, returning only the result; keep `Bash` for running existing programs (builds, tests, git, CLIs).``
+followed by the sentence
+``Example: instead of `python3 -c 'import json; print(len(json.load(open("data.json"))["items"]))'`, run `import { readFileSync } from "node:fs"; export default JSON.parse(readFileSync("data.json", "utf8")).items.length;`.``
+
+The `promptSnippet` MUST be
+`Run a JavaScript or TypeScript program in-process, instead of a python or node one-liner or a long shell pipeline`.
+
+The `promptGuidelines` are the lines of this block, one guideline each, in order:
+
+```text
+Use `Script` instead of `Bash` for `python -c`, `node -e`, `jq`, `awk` or `sed` one-liners, pipelines of more than two commands, parsing or transforming data (JSON, CSV, XML, YAML, Markdown), loops over files, and HTTP calls: `node:*` builtins and the bundled packages import with no install.
+For multi-step work over tool output, let one `Script` call the tools through `tools.<Name>(args)` and return only the result, instead of making many separate tool calls.
+Keep `Bash` for running existing programs (builds, tests, git, CLIs); run JavaScript or TypeScript with `Script`, never through `Bash`.
+```
+
+> Note (non-normative): the host shows `promptSnippet` and `promptGuidelines` only in its default
+> system prompt; under a custom system prompt the `description` carries the guidance alone.
+
+## 10. Normative references {#references}
 
 - [RFC 3339]: Date and Time on the Internet: Timestamps, Section 5.6, for the `timestamp` of a
   tool log header and entry.
 
-## 10. Specification gaps {#gaps}
+## 11. Specification gaps {#gaps}
 
 - The size of a tool log is unbounded: results, image data included, are written as the host
   returned them.

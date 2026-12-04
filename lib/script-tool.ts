@@ -335,6 +335,21 @@ function formatResult(
   return { text, details, isError: isErrorExit(result.exitReason), suffix, thrown };
 }
 
+/** When to pick `Script` over `Bash`, with an example (specs/script-tool.md#model-texts). */
+export const SCRIPT_WHEN =
+  'Use it instead of `Bash` for `python -c`, `node -e`, `jq`, `awk` or `sed` one-liners and long pipelines: parsing or transforming data (JSON, CSV, XML, YAML, Markdown), loops over files, HTTP calls, and multi-step work over tool output, returning only the result; keep `Bash` for running existing programs (builds, tests, git, CLIs). Example: instead of `python3 -c \'import json; print(len(json.load(open("data.json"))["items"]))\'`, run `import { readFileSync } from "node:fs"; export default JSON.parse(readFileSync("data.json", "utf8")).items.length;`.';
+
+/** The tool's `promptSnippet` (specs/script-tool.md#model-texts). */
+export const SCRIPT_PROMPT_SNIPPET =
+  "Run a JavaScript or TypeScript program in-process, instead of a python or node one-liner or a long shell pipeline";
+
+/** The tool's `promptGuidelines` (specs/script-tool.md#model-texts). */
+export const SCRIPT_PROMPT_GUIDELINES: readonly string[] = [
+  "Use `Script` instead of `Bash` for `python -c`, `node -e`, `jq`, `awk` or `sed` one-liners, pipelines of more than two commands, parsing or transforming data (JSON, CSV, XML, YAML, Markdown), loops over files, and HTTP calls: `node:*` builtins and the bundled packages import with no install.",
+  "For multi-step work over tool output, let one `Script` call the tools through `tools.<Name>(args)` and return only the result, instead of making many separate tool calls.",
+  "Keep `Bash` for running existing programs (builds, tests, git, CLIs); run JavaScript or TypeScript with `Script`, never through `Bash`.",
+];
+
 /** The tool description, naming the host packages (specs/script-tool.md#execution-model). */
 export function scriptDescription(
   hostSpecifiers: string[],
@@ -345,7 +360,9 @@ export function scriptDescription(
   );
   const host = named.length > 0 ? `; the host packages ${named.join(", ")}` : "";
   return (
-    "Run one JavaScript or TypeScript program in a fresh worker thread with the caller's privileges and full Node capabilities: ESM, TypeScript syntax, top-level await, no build step, no state kept between calls. Source: inline `code`, or a plugin script (`plugin` + `path`). Imports: node:* builtins and the bundled cheerio, csv-parse, csv-stringify, fast-xml-parser, file-type, glob, gray-matter, ini, js-yaml, jsonc-parser, jszip, semver, smol-toml" +
+    "Run one JavaScript or TypeScript program in a fresh worker thread with the caller's privileges and full Node capabilities: ESM, TypeScript syntax, top-level await, no build step, no state kept between calls. " +
+    SCRIPT_WHEN +
+    " Source: inline `code`, or a plugin script (`plugin` + `path`). Imports: node:* builtins and the bundled cheerio, csv-parse, csv-stringify, fast-xml-parser, file-type, glob, gray-matter, ini, js-yaml, jsonc-parser, jszip, semver, smol-toml" +
     host +
     "; any other package resolves from `cwd`, or for a plugin script from its own location. fetch and the other web globals are available; console output is captured. Child processes: use async `spawn`, `exec`, or `execFile` with `await`; `spawnSync`, `execSync`, and `execFileSync` throw. Every settled run terminates every process it spawned, so start a process that must outlive the run with `Bash` `background: true`. `tools.<Name>(args)` calls another tool of the session, MCP tools included, and resolves to `{ text, content, details, structured }` or rejects with the tool's error; `dent.toolTypes()` returns their TypeScript declarations. Tool calls are logged to a session file that `Search` reads by the run's task ID. `background: true` returns a task ID at once with a completion notification; in a user session, prefer it for long-running scripts so you do not block user input."
   );
@@ -361,7 +378,8 @@ export function makeScriptTool(deps: ScriptToolDeps) {
     name: "Script",
     label: "Script",
     description: describeWithHostPackages(),
-    promptSnippet: "Run an in-process JavaScript or TypeScript program",
+    promptSnippet: SCRIPT_PROMPT_SNIPPET,
+    promptGuidelines: [...SCRIPT_PROMPT_GUIDELINES],
     parameters: scriptParameterSchema,
     // specs/script-tool.md#bound-tools: a call can reach every callable tool.
     reachesTools: () => "all",

@@ -31,6 +31,8 @@ It MUST contain the sentence
 `Do not start processes with & or nohup: use background: true.`
 It MUST also contain the sentence
 `Temporary files go under $TMPDIR, the session's tmp folder, never /tmp; create them with mktemp "$TMPDIR/name.XXXXXX", since a bare mktemp may ignore $TMPDIR.`
+It MUST end with the sentence
+``For `python -c`, `node -e`, `jq`, `awk` or `sed` one-liners, long pipelines and data processing, use `Script` instead when it is available.``
 
 > Note (non-normative): `timeout` has the unit of `Script`
 > ([script-tool.md, parameter schema](script-tool.md#parameter-schema)), without its upper bound, not the seconds of the
