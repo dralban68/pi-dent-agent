@@ -25,9 +25,9 @@ script execution and termination by [script-tool.md](script-tool.md).
 - Otherwise the command MUST validate, in order, emitting one `reply` with `ok: false` ([UI feed](#ui-feed))
   and starting no script on the first failure:
   1. `id` is already the `id` of an executing plugin UI call.
-  2. `namespace` is not a string, or is not in the boot snapshot's plugin catalog
-     ([plugin.md, plugin catalog](plugin.md#plugin-catalog)).
-  3. `root` is not a string, or does not equal the admitted plugin's plugin root.
+  2. `namespace` is not a string, or resolves to no plugin ([plugin admission](#plugin-admission)).
+  3. `root` is not a string, or does not equal the resolved plugin's plugin root
+     ([plugin admission](#plugin-admission)).
   4. `check` is present and is not a string (`Invalid UI check`), or `round` is present and is not
      a string or `check` is absent (`Invalid check round`), or the run override event ([extension event seam](#extension-event-seam))
      for `check` (and optional `round`) receives no result (`Unknown UI check "<check>"`) or
@@ -50,6 +50,49 @@ script execution and termination by [script-tool.md](script-tool.md).
   - no task row in the task registry, task feed, task detail feed, or task browser, and no output
     file or tool log.
 - Standard output and standard error of a plugin UI call MUST NOT be sent on the UI feed.
+
+### 2.1 Plugin admission {#plugin-admission}
+
+A `run` request's `namespace` resolves to a plugin in two tiers, in order:
+
+1. The boot snapshot's plugin catalog ([plugin.md, plugin catalog](plugin.md#plugin-catalog)). A
+   namespace it holds resolves to that entry, and the configuration MUST NOT be read again for it,
+   even when the files changed since boot.
+2. A late read: the configuration read fresh from disk, from the working directory the boot read
+   used, and its plugins discovered as at boot
+   ([config-file.md, snapshot](config-file.md#snapshot), [plugin.md, discovery](plugin.md#discovery)),
+   whose catalog then resolves the namespace.
+
+- The late read happens only for a `namespace` that is a non-empty string, at most once per request,
+  after the checks of [`run`](#run) that precede it and before the `root` check. It MUST leave the
+  boot snapshot and the plugin catalog unchanged, and MUST remember a plugin it resolves for the
+  rest of the boot window in a store apart from the plugin catalog, so a later request for that
+  namespace reads nothing.
+- The late read is synchronous, so two `run` requests for one namespace cannot overlap: a request
+  that resolves a namespace remembers it before its reply and a second request for it reads nothing,
+  while a request whose late read found nothing remembers nothing and a second request reads again.
+- Every diagnostic of a late read — the configuration's and its plugin discovery's, in production
+  order — MUST be reported once for that read through the extension instance's diagnostic reporter
+  ([config-file.md, diagnostics](config-file.md#diagnostics)).
+- `root` MUST equal the plugin root of the boot entry or of the late entry, whichever resolved the
+  namespace; otherwise the reply's `error` is exactly `Plugin "<namespace>" root mismatch`, with
+  `<namespace>` written verbatim. The late entry stays remembered when this check fails: the
+  mismatch is the request's error, not the resolution's.
+- When the late read resolves no plugin for the namespace, the reply's `error` MUST be exactly
+  `Plugin "<namespace>" not found in the configuration`; when the late read produced diagnostics,
+  it MUST append `: <diagnostics>`, their messages in production order joined by `"; "`.
+- When the late read throws, the reply's `error` MUST be exactly
+  `Failed to read the configuration for plugin "<namespace>": <message>`, where `<message>` is the
+  thrown error's `message`, or the thrown value converted to a string when it carries none.
+- A late read that resolves no plugin or throws remembers nothing, so the next request for that
+  namespace reads again.
+- The late read serves `run` only, and a plugin it resolves MUST NOT gain plugin MCP servers
+  ([plugin.md, plugin MCP servers](plugin.md#mcp-servers)), slash commands
+  ([plugin.md, slash commands](plugin.md#slash-commands)), plugin context
+  ([plugin.md, plugin context](plugin.md#plugin-context)), agents, skills, `Plugin` tool access
+  ([plugin-tool.md](plugin-tool.md)) or a plugin inventory entry
+  ([plugin.md, plugin inventory](plugin.md#plugin-inventory)): it is never part of the boot
+  snapshot or the plugin catalog.
 
 ## 3. `cancel` {#cancel}
 
@@ -213,7 +256,8 @@ boot plugin catalog through three synchronous `pi.events` channels:
 ## 8. Specification gaps {#gaps}
 
 - Exact wording of `reply` `error` strings is not specified beyond naming the cause and
-  distinguishing non-JSON from over-cap return values.
+  distinguishing non-JSON from over-cap return values, and beyond the fixed texts of
+  [plugin admission](#plugin-admission).
 - Interactive OAuth sign-in for an MCP server cannot prompt inside the headless tool proxy; the
   user must sign in through the host session first.
 - Proxied tools do not declare or validate `outputSchema` / `structured` content because the host's
