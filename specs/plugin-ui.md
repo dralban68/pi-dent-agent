@@ -66,11 +66,13 @@ A `run` request's `namespace` resolves to a plugin in two tiers, in order:
 - The late read happens only for a `namespace` that is a non-empty string, at most once per request,
   after the checks of [`run`](#run) that precede it and before the `root` check. It MUST leave the
   boot snapshot and the plugin catalog unchanged, and MUST remember a plugin it resolves for the
-  rest of the boot window, unless a root mismatch forgets it, in a store apart from the plugin
-  catalog, so a later request for that namespace reads nothing.
-- The late read is synchronous, so two `run` requests for one namespace cannot overlap: a request
-  that resolves a namespace remembers it before its reply and a second request for it reads nothing,
-  while a request whose late read found nothing remembers nothing and a second request reads again.
+  life of the extension instance, unless a root mismatch forgets it, in a store apart from the
+  plugin catalog, so a later request through that instance for the namespace reads nothing. A new
+  extension instance starts with nothing remembered, so it reads again.
+- The late read is synchronous, so two `run` requests for one namespace cannot overlap within one
+  extension instance: a request that resolves a namespace remembers it before its reply and a
+  second request through that instance for it reads nothing, while a request whose late read found
+  nothing remembers nothing and a second request reads again.
 - Every diagnostic of a late read — the configuration's and its plugin discovery's, in production
   order — MUST be reported once for that read through the extension instance's diagnostic reporter
   ([config-file.md, diagnostics](config-file.md#diagnostics)).
@@ -83,7 +85,7 @@ A `run` request's `namespace` resolves to a plugin in two tiers, in order:
   it MUST append `: <diagnostics>`, their messages in production order joined by `"; "`.
 - When the late read throws, the reply's `error` MUST be exactly
   `Failed to read the configuration for plugin "<namespace>": <message>`, where `<message>` is the
-  thrown error's `message`, or the thrown value converted to a string when it carries none.
+  thrown value's `message` when that is a string, else the thrown value converted to a string.
 - A late read that resolves no plugin or throws remembers nothing, so the next request for that
   namespace reads again.
 - The late read serves `run` only, and a plugin it resolves MUST NOT gain plugin MCP servers
