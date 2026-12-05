@@ -29,7 +29,7 @@ import { registerReadErrorHint } from "./lib/output-file.ts";
 import { runFleetCommand } from "./lib/fleet-command.ts";
 import { recapRuntime } from "./lib/recap.ts";
 import { renderRecapEntry } from "./lib/recap-render.ts";
-import { appendPluginContext, renderPluginCommand } from "./lib/plugins.ts";
+import { appendPluginContext, readFreshPluginCatalog, renderPluginCommand } from "./lib/plugins.ts";
 import {
   createPluginMcpRegistrar,
   planPluginMcpSession,
@@ -445,6 +445,9 @@ export default function (pi: ExtensionAPI) {
       },
     },
     pi.events,
+    // specs/plugin-ui.md#plugin-admission: a namespace outside the boot catalog is resolved from
+    // a fresh configuration read, which takes effect for `run` alone.
+    { cwd: boot.cwd, read: readFreshPluginCatalog, reportDiagnostic },
   );
   // specs/plugin-ui.md#extension-event-seam: UI-agnostic extension event seam.
   if (typeof pi.events?.on === "function") {

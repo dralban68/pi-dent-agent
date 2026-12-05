@@ -16,12 +16,15 @@ import {
   PLUGIN_UI_WIDGET_KEY,
   PluginUiController,
   type PluginCatalogEventPayload,
+  type PluginUiLateAdmission,
+  type PluginUiLateRead,
   type PluginUiRunOverrideRequest,
 } from "../../lib/plugin-ui.ts";
 import { toolDeclarations } from "../../lib/script-tool-types.ts";
 import { makeAgentTool } from "../../lib/tools.ts";
 import type { BootSnapshot } from "../../lib/engine.ts";
-import type { PluginEntry } from "../../lib/plugins.ts";
+import { type PluginEntry, readFreshPluginCatalog } from "../../lib/plugins.ts";
+import type { Diagnostic } from "../../lib/util.ts";
 import { runScript } from "../../lib/script-runner.ts";
 import piDentExtension from "../../index.ts";
 
@@ -119,6 +122,60 @@ function makeFeedCollector() {
   return { events, records, setWidget, waitForReply, waitForNextReply, waitForMessage };
 }
 
+/**
+ * Runs `fn` with HOME in a fresh temporary directory and no bundled layer, so a fresh configuration
+ * read finds no configuration layer (specs/plugin-ui.md#plugin-admission).
+ */
+async function withEmptyConfigHome<T>(fn: () => Promise<T>): Promise<T> {
+  const home = mkdtempSync(join(tmpdir(), "pi-dent-plugin-ui-home-"));
+  const savedHome = process.env.HOME;
+  const savedBundled = process.env.PI_DENT_BUNDLED_CONF;
+  process.env.HOME = home;
+  delete process.env.PI_DENT_BUNDLED_CONF;
+  try {
+    return await fn();
+  } finally {
+    if (savedHome === undefined) delete process.env.HOME;
+    else process.env.HOME = savedHome;
+    if (savedBundled !== undefined) process.env.PI_DENT_BUNDLED_CONF = savedBundled;
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/** A plugin directory `dir` in `parent` declaring the namespace `name` (default: `dir`), with an empty `scripts` folder. */
+function makePluginDir(parent: string, dir: string, name = dir): PluginEntry {
+  const root = join(parent, dir);
+  mkdirSync(join(root, "scripts"), { recursive: true });
+  writeFileSync(join(root, "plugin.json"), JSON.stringify({ name }));
+  return { name, root, commands: [] };
+}
+
+interface LateReadStub {
+  admission: PluginUiLateAdmission;
+  /** How many times the controller asked for a fresh configuration read. */
+  reads: number;
+  /** The diagnostics the controller passed to the diagnostic reporter. */
+  reported: Diagnostic[];
+}
+
+/** A stubbed late admission tier whose read answers `answer` with the read's 0-based index. */
+function makeLateRead(answer: (index: number) => PluginUiLateRead): LateReadStub {
+  const stub: LateReadStub = {
+    reads: 0,
+    reported: [],
+    admission: {
+      cwd: "/late-cwd",
+      read: () => {
+        const index = stub.reads;
+        stub.reads += 1;
+        return answer(index);
+      },
+      reportDiagnostic: (diagnostic) => stub.reported.push(diagnostic),
+    },
+  };
+  return stub;
+}
+
 test("validates run payloads, namespace, root, path, missing file, and duplicate active id", async () => {
   const fx = makePluginFixture();
   try {
@@ -142,7 +199,7 @@ test("validates run payloads, namespace, root, path, missing file, and duplicate
     const r1 = await feed.waitForReply("r1");
     assert.equal(r1.piDent, PLUGIN_UI_PROTOCOL);
     assert.equal(r1.ok, false);
-    assert.match(r1.error ?? "", /Unknown plugin/);
+    assert.equal(r1.error, 'Plugin "missing" not found in the configuration');
 
     // Root mismatch
     ctrl.handleCommand(
@@ -456,17 +513,19 @@ test("extension registers dent-ui command and gates execution to RPC mode", asyn
 
   // In RPC mode (without PI_DENT_FEEDS): runs and replies on pi-dent-ui
   const rpcFeed = makeFeedCollector();
-  await cmd.handler(
-    'run {"id":"r1","namespace":"definitely-not-a-plugin","root":"/x","path":"scripts/a.ts"}',
-    {
-      mode: "rpc",
-      cwd: tmpdir(),
-      ui: { setWidget: rpcFeed.setWidget },
-    },
-  );
-  const reply = await rpcFeed.waitForReply("r1");
-  assert.equal(reply.ok, false);
-  assert.match(reply.error ?? "", /Unknown plugin/);
+  await withEmptyConfigHome(async () => {
+    await cmd.handler(
+      'run {"id":"r1","namespace":"definitely-not-a-plugin","root":"/x","path":"scripts/a.ts"}',
+      {
+        mode: "rpc",
+        cwd: tmpdir(),
+        ui: { setWidget: rpcFeed.setWidget },
+      },
+    );
+    const reply = await rpcFeed.waitForReply("r1");
+    assert.equal(reply.ok, false);
+    assert.equal(reply.error, 'Plugin "definitely-not-a-plugin" not found in the configuration');
+  });
 });
 
 test("binds pi-dent-agent tools, validates args, declares only bound tools, and rejects unavailable session tools", async () => {
@@ -913,4 +972,327 @@ test("specs/plugin-ui.md#extension-event-seam: cancel-tag and plugin-catalog eve
   piStub.events.emit(PLUGIN_CATALOG_EVENT, catalogPayload);
   assert.equal(Array.isArray(catalogPayload.plugins), true);
   assert.ok(listeners.has(PLUGIN_UI_CANCEL_TAG_EVENT));
+});
+
+// specs/plugin-ui.md#plugin-admission: the boot catalog is the first tier, and a hit in it never
+// reads the configuration again.
+test("admits a boot catalog plugin without reading the configuration", async () => {
+  const fx = makePluginFixture();
+  try {
+    fx.writeScript("scripts/boot.ts", "export default { from: 'boot' };");
+    const late = makeLateRead(() => {
+      throw new Error("a boot hit must not read the configuration");
+    });
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, late.admission);
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "b1", namespace: "demo", root: fx.pluginRoot, path: "scripts/boot.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const reply = await feed.waitForReply("b1");
+    assert.equal(reply.ok, true);
+    assert.deepEqual(reply.value, { from: "boot" });
+    assert.equal(late.reads, 0);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: a namespace outside the boot catalog resolves from a fresh
+// configuration read, and the boot catalog keeps exactly what it had.
+test("runs a plugin registered after boot without changing the boot catalog", async () => {
+  const fx = makePluginFixture();
+  try {
+    const late = makePluginDir(fx.dir, "late-module");
+    writeFileSync(join(late.root, "scripts", "late.ts"), "export default { ran: input.ui };");
+    const stub = makeLateRead(() => ({
+      byNamespace: new Map([[late.name, late]]),
+      diagnostics: [],
+    }));
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "l1", namespace: "late-module", root: late.root, path: "scripts/late.ts", data: { n: 1 } })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const reply = await feed.waitForReply("l1");
+    assert.equal(reply.ok, true);
+    assert.deepEqual(reply.value, { ran: { n: 1 } });
+    assert.equal(stub.reads, 1);
+    assert.equal(fx.pluginIndex.has("late-module"), false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: the late read is synchronous, so two requests for one
+// namespace cannot overlap and the second reads nothing.
+test("serves two requests for one late namespace from a single read", async () => {
+  const fx = makePluginFixture();
+  try {
+    const late = makePluginDir(fx.dir, "late-once");
+    writeFileSync(join(late.root, "scripts", "once.ts"), "export default 'ran';");
+    const stub = makeLateRead(() => ({
+      byNamespace: new Map([[late.name, late]]),
+      diagnostics: [],
+    }));
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    const feed = makeFeedCollector();
+    for (const id of ["s1", "s2"]) {
+      ctrl.handleCommand(
+        `run ${JSON.stringify({ id, namespace: "late-once", root: late.root, path: "scripts/once.ts" })}`,
+        { cwd: fx.dir, setWidget: feed.setWidget },
+      );
+    }
+    for (const id of ["s1", "s2"]) {
+      const reply = await feed.waitForReply(id);
+      assert.equal(reply.ok, true);
+      assert.equal(reply.value, "ran");
+    }
+    assert.equal(stub.reads, 1);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: a namespace no layer declares is reported with the late
+// read's diagnostics, which the diagnostic reporter receives as well.
+test("names the late read's diagnostics when no configuration layer declares the plugin", async () => {
+  const fx = makePluginFixture();
+  try {
+    const diagnostics: Diagnostic[] = [
+      { level: "warning", message: "plugins: /x: skipped (no plugin.json)" },
+      { level: "warning", message: "config: plugins.other: remote or URL source is not supported" },
+    ];
+    const stub = makeLateRead(() => ({ byNamespace: new Map(), diagnostics }));
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "n1", namespace: "ghost", root: "/x", path: "scripts/a.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const reply = await feed.waitForReply("n1");
+    assert.equal(reply.ok, false);
+    assert.equal(
+      reply.error,
+      'Plugin "ghost" not found in the configuration: plugins: /x: skipped (no plugin.json); config: plugins.other: remote or URL source is not supported',
+    );
+    assert.deepEqual(stub.reported, diagnostics);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: the not-found text carries no suffix when the read
+// produced no diagnostic, and every diagnostic of a resolving read is still reported.
+test("reports the diagnostics of a late read that resolves the plugin", async () => {
+  const fx = makePluginFixture();
+  try {
+    const late = makePluginDir(fx.dir, "late-noisy");
+    writeFileSync(join(late.root, "scripts", "noisy.ts"), "export default 'ok';");
+    const diagnostic: Diagnostic = {
+      level: "warning",
+      message: "plugins: /y: skipped (duplicate name)",
+    };
+    const stub = makeLateRead((index) => ({
+      byNamespace: index === 0 ? new Map([[late.name, late]]) : new Map<string, PluginEntry>(),
+      diagnostics: index === 0 ? [diagnostic] : [],
+    }));
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "w1", namespace: "late-noisy", root: late.root, path: "scripts/noisy.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const reply = await feed.waitForReply("w1");
+    assert.equal(reply.ok, true);
+    assert.equal(reply.value, "ok");
+    assert.deepEqual(stub.reported, [diagnostic]);
+
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "w2", namespace: "absent", root: "/x", path: "scripts/a.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    assert.equal(
+      (await feed.waitForReply("w2")).error,
+      'Plugin "absent" not found in the configuration',
+    );
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: the root check applies to a late entry too, and a mismatch
+// leaves the resolution remembered.
+test("refuses a late plugin whose root differs and keeps it remembered", async () => {
+  const fx = makePluginFixture();
+  try {
+    const late = makePluginDir(fx.dir, "late-root");
+    writeFileSync(join(late.root, "scripts", "root.ts"), "export default 'after-mismatch';");
+    const stub = makeLateRead(() => ({
+      byNamespace: new Map([[late.name, late]]),
+      diagnostics: [],
+    }));
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "m1", namespace: "late-root", root: `${late.root}-other`, path: "scripts/root.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const rejected = await feed.waitForReply("m1");
+    assert.equal(rejected.ok, false);
+    assert.equal(rejected.error, 'Plugin "late-root" root mismatch');
+
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "m2", namespace: "late-root", root: late.root, path: "scripts/root.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const accepted = await feed.waitForReply("m2");
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.value, "after-mismatch");
+    assert.equal(stub.reads, 1);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: a namespace no layer declares is not remembered, so the
+// next request reads the fixed configuration and runs.
+test("does not remember a late read that found nothing", async () => {
+  const fx = makePluginFixture();
+  try {
+    const late = makePluginDir(fx.dir, "late-late");
+    writeFileSync(join(late.root, "scripts", "late.ts"), "export default 'second-try';");
+    const stub = makeLateRead((index) => ({
+      byNamespace: index === 0 ? new Map<string, PluginEntry>() : new Map([[late.name, late]]),
+      diagnostics: [],
+    }));
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "f1", namespace: "late-late", root: late.root, path: "scripts/late.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const missing = await feed.waitForReply("f1");
+    assert.equal(missing.ok, false);
+    assert.equal(missing.error, 'Plugin "late-late" not found in the configuration');
+
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "f2", namespace: "late-late", root: late.root, path: "scripts/late.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const found = await feed.waitForReply("f2");
+    assert.equal(found.ok, true);
+    assert.equal(found.value, "second-try");
+    assert.equal(stub.reads, 2);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: a thrown late read is reported and remembered as nothing.
+test("reports a late read that throws and retries on the next request", async () => {
+  const fx = makePluginFixture();
+  try {
+    const late = makePluginDir(fx.dir, "late-throws");
+    writeFileSync(join(late.root, "scripts", "late.ts"), "export default 'recovered';");
+    const stub = makeLateRead((index) => {
+      if (index === 0) throw new Error("EACCES: permission denied");
+      return { byNamespace: new Map([[late.name, late]]), diagnostics: [] };
+    });
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "t1", namespace: "late-throws", root: late.root, path: "scripts/late.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const failed = await feed.waitForReply("t1");
+    assert.equal(failed.ok, false);
+    assert.equal(
+      failed.error,
+      'Failed to read the configuration for plugin "late-throws": EACCES: permission denied',
+    );
+
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "t2", namespace: "late-throws", root: late.root, path: "scripts/late.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const recovered = await feed.waitForReply("t2");
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.value, "recovered");
+    assert.equal(stub.reads, 2);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: a boot namespace with the wrong root is refused without a
+// read, and a namespace that is not a non-empty string never reaches the late read.
+test("refuses a boot root mismatch and an empty namespace without reading the configuration", async () => {
+  const fx = makePluginFixture();
+  try {
+    const stub = makeLateRead(() => {
+      throw new Error("no read is expected here");
+    });
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "x1", namespace: "demo", root: `${fx.pluginRoot}-other`, path: "scripts/a.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    assert.equal((await feed.waitForReply("x1")).error, 'Plugin "demo" root mismatch');
+
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "x2", namespace: "", root: fx.pluginRoot, path: "scripts/a.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    assert.equal((await feed.waitForReply("x2")).error, "Invalid plugin namespace");
+    assert.equal(stub.reads, 0);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: the late read is the boot read's own path — the layers
+// fresh from disk, a layer-relative plugins path, and discovery — so a plugin added to a layer
+// after boot runs without a restart.
+test("runs a plugin a configuration layer declares after boot", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dent-plugin-ui-late-")));
+  const home = join(root, "home");
+  const project = join(root, "project");
+  const layerDir = join(project, ".pi", "pi-dent");
+  mkdirSync(join(home, ".pi", "pi-dent"), { recursive: true });
+  mkdirSync(layerDir, { recursive: true });
+  writeFileSync(
+    join(layerDir, "pi-dent.conf"),
+    JSON.stringify({ plugins: { late: { path: "../../late-plugin" } } }),
+  );
+  const late = makePluginDir(project, "late-plugin", "late");
+  writeFileSync(join(late.root, "scripts", "late.ts"), "export default { late: true };");
+  const savedHome = process.env.HOME;
+  const savedBundled = process.env.PI_DENT_BUNDLED_CONF;
+  process.env.HOME = home;
+  delete process.env.PI_DENT_BUNDLED_CONF;
+  try {
+    const reported: Diagnostic[] = [];
+    const ctrl = new PluginUiController(new Map(), undefined, undefined, {
+      cwd: project,
+      read: readFreshPluginCatalog,
+      reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+    });
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "c1", namespace: "late", root: late.root, path: "scripts/late.ts" })}`,
+      { cwd: project, setWidget: feed.setWidget },
+    );
+    const reply = await feed.waitForReply("c1");
+    assert.equal(reply.ok, true);
+    assert.deepEqual(reply.value, { late: true });
+    assert.deepEqual(reported, []);
+  } finally {
+    if (savedHome === undefined) delete process.env.HOME;
+    else process.env.HOME = savedHome;
+    if (savedBundled !== undefined) process.env.PI_DENT_BUNDLED_CONF = savedBundled;
+    rmSync(root, { recursive: true, force: true });
+  }
 });
