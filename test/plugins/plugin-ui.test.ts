@@ -1123,8 +1123,8 @@ test("reports the diagnostics of a late read that resolves the plugin", async ()
 });
 
 // specs/plugin-ui.md#plugin-admission: the root check applies to a late entry too, and a mismatch
-// leaves the resolution remembered.
-test("refuses a late plugin whose root differs and keeps it remembered", async () => {
+// forgets the entry, so the next request reads again.
+test("refuses a late plugin whose root differs and forgets it", async () => {
   const fx = makePluginFixture();
   try {
     const late = makePluginDir(fx.dir, "late-root");
@@ -1150,7 +1150,7 @@ test("refuses a late plugin whose root differs and keeps it remembered", async (
     const accepted = await feed.waitForReply("m2");
     assert.equal(accepted.ok, true);
     assert.equal(accepted.value, "after-mismatch");
-    assert.equal(stub.reads, 1);
+    assert.equal(stub.reads, 2);
   } finally {
     fx.cleanup();
   }

@@ -589,6 +589,10 @@ export class PluginUiController {
     }
     const plugin = admission.plugin;
     if (typeof parsed.root !== "string" || parsed.root !== plugin.root) {
+      // A late entry is forgotten on a mismatch, so a corrected path is read again
+      // (specs/plugin-ui.md#plugin-admission).
+      if (this.latePlugins.get(parsed.namespace) === plugin)
+        this.latePlugins.delete(parsed.namespace);
       emitReplyError(`Plugin "${parsed.namespace}" root mismatch`);
       return;
     }

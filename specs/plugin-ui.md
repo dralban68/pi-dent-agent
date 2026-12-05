@@ -66,8 +66,8 @@ A `run` request's `namespace` resolves to a plugin in two tiers, in order:
 - The late read happens only for a `namespace` that is a non-empty string, at most once per request,
   after the checks of [`run`](#run) that precede it and before the `root` check. It MUST leave the
   boot snapshot and the plugin catalog unchanged, and MUST remember a plugin it resolves for the
-  rest of the boot window in a store apart from the plugin catalog, so a later request for that
-  namespace reads nothing.
+  rest of the boot window, unless a root mismatch forgets it, in a store apart from the plugin
+  catalog, so a later request for that namespace reads nothing.
 - The late read is synchronous, so two `run` requests for one namespace cannot overlap: a request
   that resolves a namespace remembers it before its reply and a second request for it reads nothing,
   while a request whose late read found nothing remembers nothing and a second request reads again.
@@ -76,8 +76,8 @@ A `run` request's `namespace` resolves to a plugin in two tiers, in order:
   ([config-file.md, diagnostics](config-file.md#diagnostics)).
 - `root` MUST equal the plugin root of the boot entry or of the late entry, whichever resolved the
   namespace; otherwise the reply's `error` is exactly `Plugin "<namespace>" root mismatch`, with
-  `<namespace>` written verbatim. The late entry stays remembered when this check fails: the
-  mismatch is the request's error, not the resolution's.
+  `<namespace>` written verbatim. When this check fails for a late entry, the entry MUST be
+  forgotten, so the next request for that namespace reads again; a boot entry is never re-read.
 - When the late read resolves no plugin for the namespace, the reply's `error` MUST be exactly
   `Plugin "<namespace>" not found in the configuration`; when the late read produced diagnostics,
   it MUST append `: <diagnostics>`, their messages in production order joined by `"; "`.
