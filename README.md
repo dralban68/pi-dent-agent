@@ -125,7 +125,7 @@ conflict:
 }
 ```
 
-- **When it's read:** at start and on `/reload`.
+- **When it's read:** at start, and on the agent view's **Reload pi-dent-agent** button.
 - **Problems:** a bad value produces one `pi-dent: …` notification and is ignored.
 - **Reference:** [docs/pi-dent-conf.md](docs/pi-dent-conf.md) has an annotated sample of every root
   key; [specs/config-file.md](specs/config-file.md) owns the format.

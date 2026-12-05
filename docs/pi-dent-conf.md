@@ -41,7 +41,7 @@ in the [README](../README.md#configure-pi-dent-in-pi).
   },
 
   // Plugin directories; a relative path resolves against the directory of the
-  // layer that declares it (specs/plugin.md#discovery).
+  // layer file that declares it (specs/plugin.md#discovery).
   "plugins": {
     "site": { "path": "./tools/site" },
   },
@@ -81,8 +81,14 @@ diagnostic and the value is absent, so a lower layer's value can stand in
 `<repo>/.pi/pi-dent/pi-dent.conf` is the project layer and wins every conflict; put what only one
 repository needs there, and keep the rest here. The layer directories also hold `agents/` and
 `skills/` folders. Diagnostics appear once per boot as `pi-dent: …` notifications; configuration
-changes take effect at the next boot or `/reload`, never mid-window
-([config-file.md, snapshot](../specs/config-file.md#snapshot), [config-file.md, diagnostics](../specs/config-file.md#diagnostics)).
+changes take effect at the next boot, or on the agent view's **Reload pi-dent-agent** button, never
+mid-window ([config-file.md, snapshot](../specs/config-file.md#snapshot), [config-file.md, diagnostics](../specs/config-file.md#diagnostics)).
+
+One plugin path needs no reload: a plugin a layer declares after the agent started runs when the
+agent view sends `/dent-ui run` for it, and that run alone
+([plugin-ui.md, plugin admission](../specs/plugin-ui.md#plugin-admission)). Everything else the
+plugin offers — MCP servers, slash commands, context, agents, skills — arrives at the next boot or
+reload.
 
 ## The configuration pi-dent is developed with
 
