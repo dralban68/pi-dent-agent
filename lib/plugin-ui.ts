@@ -24,7 +24,7 @@ import {
   selectTools,
   toolDeclarations,
 } from "./script-tool-types.ts";
-import { errorCode, errorMessage, isPlainObject } from "./util.ts";
+import { type Diagnostic, errorCode, errorMessage, isPlainObject } from "./util.ts";
 import type { PluginUiToolProxy } from "./plugin-ui-proxy.ts";
 import { isMcpServerToolName } from "./mcp/names.ts";
 import { mcpRegistrationDeadline, waitForMcpTool } from "./plugin-ui/registration.ts";
@@ -226,6 +226,28 @@ export interface PluginUiCommandContext {
   extraEnv?: Record<string, string>;
 }
 
+/** What a fresh configuration read offers the `run` late admission tier (specs/plugin-ui.md#plugin-admission). */
+export interface PluginUiLateRead {
+  readonly byNamespace: ReadonlyMap<string, PluginEntry>;
+  readonly diagnostics: readonly Diagnostic[];
+}
+
+/**
+ * The late admission tier of a `run` request: a fresh configuration read for a namespace outside
+ * the plugin catalog, injected so the controller holds no configuration code
+ * (specs/plugin-ui.md#plugin-admission).
+ */
+export interface PluginUiLateAdmission {
+  /** The directory whose configuration layers are read: the boot window's working directory. */
+  cwd: string;
+  /** Reads the configuration and discovers its plugins, fresh from disk. */
+  read: (cwd: string) => PluginUiLateRead;
+  /** Reports one diagnostic of a late read (specs/config-file.md#diagnostics). */
+  reportDiagnostic: (diagnostic: Diagnostic) => void;
+}
+
+type PluginResolution = { ok: true; plugin: PluginEntry } | { ok: false; error: string };
+
 interface ActiveUiCall {
   handle: ScriptRunHandle;
   checkId?: string;
@@ -243,6 +265,9 @@ export class PluginUiController {
   private readonly pluginIndex: ReadonlyMap<string, PluginEntry>;
   private readonly toolDeps: PluginUiToolDeps | undefined;
   private readonly events: PluginUiEventEmitter | undefined;
+  private readonly lateAdmission: PluginUiLateAdmission | undefined;
+  /** Namespaces resolved after boot, apart from the plugin catalog (specs/plugin-ui.md#plugin-admission). */
+  private readonly latePlugins = new Map<string, PluginEntry>();
   private readonly active = new Map<string, ActiveUiCall>();
   private proxy: PluginUiToolProxy | undefined;
 
@@ -250,10 +275,12 @@ export class PluginUiController {
     pluginIndex: ReadonlyMap<string, PluginEntry>,
     toolDeps?: PluginUiToolDeps,
     events?: PluginUiEventEmitter,
+    lateAdmission?: PluginUiLateAdmission,
   ) {
     this.pluginIndex = pluginIndex;
     this.toolDeps = toolDeps;
     this.events = events;
+    this.lateAdmission = lateAdmission;
   }
 
   /** Number of UI calls currently executing. */
@@ -471,6 +498,42 @@ export class PluginUiController {
     };
   }
 
+  /**
+   * The plugin a `run` request names: the boot entry when the catalog holds one, else a namespace
+   * resolved from a fresh configuration read and remembered for the rest of the boot window
+   * (specs/plugin-ui.md#plugin-admission).
+   */
+  private admitPlugin(namespace: string): PluginResolution {
+    const boot = this.pluginIndex.get(namespace);
+    if (boot !== undefined) return { ok: true, plugin: boot };
+    const remembered = this.latePlugins.get(namespace);
+    if (remembered !== undefined) return { ok: true, plugin: remembered };
+    const late = this.lateAdmission;
+    if (late === undefined) {
+      return { ok: false, error: `Plugin "${namespace}" not found in the configuration` };
+    }
+    let read: PluginUiLateRead;
+    try {
+      read = late.read(late.cwd);
+    } catch (error) {
+      return {
+        ok: false,
+        error: `Failed to read the configuration for plugin "${namespace}": ${errorMessage(error)}`,
+      };
+    }
+    for (const diagnostic of read.diagnostics) late.reportDiagnostic(diagnostic);
+    const plugin = read.byNamespace.get(namespace);
+    if (plugin === undefined) {
+      const detail = read.diagnostics.map((diagnostic) => diagnostic.message).join("; ");
+      return {
+        ok: false,
+        error: `Plugin "${namespace}" not found in the configuration${detail === "" ? "" : `: ${detail}`}`,
+      };
+    }
+    this.latePlugins.set(namespace, plugin);
+    return { ok: true, plugin };
+  }
+
   private handleRun(rawJson: string, ctx: PluginUiCommandContext): void {
     let parsed: unknown;
     try {
@@ -519,11 +582,12 @@ export class PluginUiController {
       emitReplyError("Invalid plugin namespace");
       return;
     }
-    const plugin = this.pluginIndex.get(parsed.namespace);
-    if (!plugin) {
-      emitReplyError(`Unknown plugin "${parsed.namespace}"`);
+    const admission = this.admitPlugin(parsed.namespace);
+    if (!admission.ok) {
+      emitReplyError(admission.error);
       return;
     }
+    const plugin = admission.plugin;
     if (typeof parsed.root !== "string" || parsed.root !== plugin.root) {
       emitReplyError(`Plugin "${parsed.namespace}" root mismatch`);
       return;

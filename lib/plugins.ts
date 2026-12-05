@@ -8,7 +8,13 @@ import {
   parseMarkdown,
   unknownFrontmatterKeys,
 } from "./catalogs.ts";
-import { attributeKey, type BootConfig, mergedObject, unknownKeysMessage } from "./config.ts";
+import {
+  attributeKey,
+  type BootConfig,
+  mergedObject,
+  readConfigDetailed,
+  unknownKeysMessage,
+} from "./config.ts";
 import { type Diagnostic, errorCode, errorMessage, isPlainObject } from "./util.ts";
 
 /**
@@ -673,6 +679,26 @@ export function discoverPlugins(config: BootConfig, diagnostics: Diagnostic[]): 
   diagnostics.push(...result.diagnostics);
   for (const candidate of result.candidates) diagnostics.push(...candidate.diagnostics);
   return result.catalog;
+}
+
+/**
+ * The catalog a fresh configuration read discovers, with the diagnostics of both the read and the
+ * discovery (specs/plugin-ui.md#plugin-admission).
+ */
+export interface FreshPluginCatalog {
+  byNamespace: Map<string, PluginEntry>;
+  diagnostics: Diagnostic[];
+}
+
+/**
+ * Read the configuration from disk and discover its plugins, ignoring the boot snapshot: the
+ * late admission tier of a plugin UI `run` (specs/plugin-ui.md#plugin-admission).
+ */
+export function readFreshPluginCatalog(cwd: string): FreshPluginCatalog {
+  const { config } = readConfigDetailed(cwd);
+  const diagnostics: Diagnostic[] = [...config.diagnostics];
+  const catalog = discoverPlugins(config, diagnostics);
+  return { byNamespace: catalog.byNamespace, diagnostics };
 }
 
 /**
