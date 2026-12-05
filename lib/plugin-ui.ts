@@ -248,6 +248,15 @@ export interface PluginUiLateAdmission {
 
 type PluginResolution = { ok: true; plugin: PluginEntry } | { ok: false; error: string };
 
+/**
+ * The text of a thrown value for a reply: its string `message` when it has one, else the value as a
+ * string (specs/plugin-ui.md#plugin-admission). `errorMessage` reads only an `Error`'s message.
+ */
+function thrownMessage(error: unknown): string {
+  if (isPlainObject(error) && typeof error.message === "string") return error.message;
+  return String(error);
+}
+
 interface ActiveUiCall {
   handle: ScriptRunHandle;
   checkId?: string;
@@ -266,7 +275,7 @@ export class PluginUiController {
   private readonly toolDeps: PluginUiToolDeps | undefined;
   private readonly events: PluginUiEventEmitter | undefined;
   private readonly lateAdmission: PluginUiLateAdmission | undefined;
-  /** Namespaces resolved after boot, apart from the plugin catalog (specs/plugin-ui.md#plugin-admission). */
+  /** Namespaces this extension instance resolved from a fresh read, apart from the plugin catalog (specs/plugin-ui.md#plugin-admission). */
   private readonly latePlugins = new Map<string, PluginEntry>();
   private readonly active = new Map<string, ActiveUiCall>();
   private proxy: PluginUiToolProxy | undefined;
@@ -500,8 +509,8 @@ export class PluginUiController {
 
   /**
    * The plugin a `run` request names: the boot entry when the catalog holds one, else a namespace
-   * resolved from a fresh configuration read and remembered for the rest of the boot window
-   * (specs/plugin-ui.md#plugin-admission).
+   * resolved from a fresh configuration read and remembered for the life of this extension
+   * instance (specs/plugin-ui.md#plugin-admission).
    */
   private admitPlugin(namespace: string): PluginResolution {
     const boot = this.pluginIndex.get(namespace);
@@ -518,10 +527,19 @@ export class PluginUiController {
     } catch (error) {
       return {
         ok: false,
-        error: `Failed to read the configuration for plugin "${namespace}": ${errorMessage(error)}`,
+        error: `Failed to read the configuration for plugin "${namespace}": ${thrownMessage(error)}`,
       };
     }
-    for (const diagnostic of read.diagnostics) late.reportDiagnostic(diagnostic);
+    for (const diagnostic of read.diagnostics) {
+      try {
+        late.reportDiagnostic(diagnostic);
+      } catch (error) {
+        // A failed notification must not take the request down (specs/plugin-ui.md#plugin-admission).
+        process.stderr.write(
+          `pi-dent: failed to report the plugin UI diagnostic: ${errorMessage(error)}\n`,
+        );
+      }
+    }
     const plugin = read.byNamespace.get(namespace);
     if (plugin === undefined) {
       const detail = read.diagnostics.map((diagnostic) => diagnostic.message).join("; ");
