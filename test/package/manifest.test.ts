@@ -138,7 +138,8 @@ test("entry module loads through pi without development dependencies installed",
     mkdirSync(dirname(target), { recursive: true });
     symlinkSync(join(root, "node_modules", name), target, "dir");
   }
-  const result = await discoverAndLoadExtensions([join(stage, "index.ts")], stage);
+  // The stage is also the agent directory, so the machine's global extensions stay out.
+  const result = await discoverAndLoadExtensions([join(stage, "index.ts")], stage, stage);
   assert.deepEqual(result.errors, []);
   assert.equal(result.extensions.length, 1);
 });
