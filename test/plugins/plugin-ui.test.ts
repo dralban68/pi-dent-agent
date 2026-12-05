@@ -123,23 +123,63 @@ function makeFeedCollector() {
 }
 
 /**
- * Runs `fn` with HOME in a fresh temporary directory and no bundled layer, so a fresh configuration
- * read finds no configuration layer (specs/plugin-ui.md#plugin-admission).
+ * The environment a boot or a configuration read consults (lib/config.ts, lib/engine.ts,
+ * lib/feeds.ts): the layers' home, the `PI_DENT_*` overrides that produce diagnostics when
+ * malformed, and the feeds switch.
  */
-async function withEmptyConfigHome<T>(fn: () => Promise<T>): Promise<T> {
-  const home = mkdtempSync(join(tmpdir(), "pi-dent-plugin-ui-home-"));
-  const savedHome = process.env.HOME;
-  const savedBundled = process.env.PI_DENT_BUNDLED_CONF;
+const CONFIG_ENV_KEYS = [
+  "HOME",
+  "PI_DENT_BUNDLED_CONF",
+  "PI_DENT_AGENT_IDLE_TIMEOUT_MS",
+  "PI_DENT_AGENT_ABSOLUTE_TIMEOUT_MS",
+  "PI_DENT_AGENT_RECOVERY_MAX_RETRIES",
+  "PI_DENT_SESSION_TTL_DAYS",
+  "PI_DENT_FEEDS",
+] as const;
+
+/**
+ * Runs `fn` with the configuration read's environment set to `home` and no `PI_DENT_*` override, so a
+ * boot and a fresh read see the temporary layers only (specs/plugin-ui.md#plugin-admission), and
+ * restores it afterwards.
+ */
+async function withConfigEnvironment<T>(home: string, fn: () => Promise<T>): Promise<T> {
+  const saved = CONFIG_ENV_KEYS.map((key) => [key, process.env[key]] as const);
   process.env.HOME = home;
-  delete process.env.PI_DENT_BUNDLED_CONF;
+  for (const key of CONFIG_ENV_KEYS) {
+    if (key !== "HOME") delete process.env[key];
+  }
   try {
     return await fn();
   } finally {
-    if (savedHome === undefined) delete process.env.HOME;
-    else process.env.HOME = savedHome;
-    if (savedBundled !== undefined) process.env.PI_DENT_BUNDLED_CONF = savedBundled;
-    rmSync(home, { recursive: true, force: true });
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
+}
+
+/**
+ * Runs `fn` in `dir` as the process working directory, so a boot window opened inside it reads the
+ * layers of that directory, and restores the previous one afterwards.
+ */
+async function withProjectDirectory<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const saved = process.cwd();
+  process.chdir(dir);
+  try {
+    return await fn();
+  } finally {
+    process.chdir(saved);
+  }
+}
+
+/** A temporary directory whose `home` holds an empty global layer and whose `project` is a boot cwd without layers. */
+function makeEnvironmentRoot(prefix: string): { root: string; home: string; project: string } {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const home = join(root, "home");
+  const project = join(root, "project");
+  mkdirSync(join(home, ".pi", "pi-dent"), { recursive: true });
+  mkdirSync(project, { recursive: true });
+  return { root, home, project };
 }
 
 /** A plugin directory `dir` in `parent` declaring the namespace `name` (default: `dir`), with an empty `scripts` folder. */
@@ -468,64 +508,79 @@ test("cancel and cancelAll terminate executing UI calls and ignore unknown ids",
 });
 
 test("extension registers dent-ui command and gates execution to RPC mode", async () => {
-  const commands = new Map<
-    string,
-    { description?: string; handler: (args: string, ctx: unknown) => Promise<void> }
-  >();
-  const piStub = {
-    registerCommand(
-      name: string,
-      options: { description?: string; handler: (args: string, ctx: unknown) => Promise<void> },
-    ) {
-      commands.set(name, options);
-    },
-    registerTool() {},
-    registerShortcut() {},
-    registerMessageRenderer() {},
-    registerEntryRenderer() {},
-    on() {},
-    events: { on() {}, emit() {} },
-    getActiveTools: () => [],
-    setActiveTools() {},
-    sendMessage() {},
-    sendUserMessage() {},
-    appendEntry() {},
-  };
+  const env = makeEnvironmentRoot("pi-dent-plugin-ui-extension-");
+  try {
+    // The boot window is opened here, so the boot cwd and every later configuration read see the
+    // temporary layers alone (specs/plugin-ui.md#plugin-admission).
+    await withConfigEnvironment(env.home, () =>
+      withProjectDirectory(env.project, async () => {
+        const commands = new Map<
+          string,
+          { description?: string; handler: (args: string, ctx: unknown) => Promise<void> }
+        >();
+        const piStub = {
+          registerCommand(
+            name: string,
+            options: {
+              description?: string;
+              handler: (args: string, ctx: unknown) => Promise<void>;
+            },
+          ) {
+            commands.set(name, options);
+          },
+          registerTool() {},
+          registerShortcut() {},
+          registerMessageRenderer() {},
+          registerEntryRenderer() {},
+          on() {},
+          events: { on() {}, emit() {} },
+          getActiveTools: () => [],
+          setActiveTools() {},
+          sendMessage() {},
+          sendUserMessage() {},
+          appendEntry() {},
+        };
 
-  piDentExtension(piStub as never);
+        piDentExtension(piStub as never);
 
-  const cmd = commands.get("dent-ui");
-  assert.ok(cmd, "dent-ui command must be registered");
-  assert.equal(cmd.description, "Run and cancel plugin UI script calls");
+        const cmd = commands.get("dent-ui");
+        assert.ok(cmd, "dent-ui command must be registered");
+        assert.equal(cmd.description, "Run and cancel plugin UI script calls");
 
-  // Outside RPC mode: no-op
-  const tuiWidgets: WidgetEvent[] = [];
-  await cmd.handler('run {"id":"r1","namespace":"none","root":"/x","path":"scripts/a.ts"}', {
-    mode: "tui",
-    cwd: tmpdir(),
-    ui: {
-      setWidget(key: string, lines: string[] | undefined) {
-        tuiWidgets.push({ key, lines });
-      },
-    },
-  });
-  assert.equal(tuiWidgets.length, 0);
+        // Outside RPC mode: no-op
+        const tuiWidgets: WidgetEvent[] = [];
+        await cmd.handler('run {"id":"r1","namespace":"none","root":"/x","path":"scripts/a.ts"}', {
+          mode: "tui",
+          cwd: tmpdir(),
+          ui: {
+            setWidget(key: string, lines: string[] | undefined) {
+              tuiWidgets.push({ key, lines });
+            },
+          },
+        });
+        assert.equal(tuiWidgets.length, 0);
 
-  // In RPC mode (without PI_DENT_FEEDS): runs and replies on pi-dent-ui
-  const rpcFeed = makeFeedCollector();
-  await withEmptyConfigHome(async () => {
-    await cmd.handler(
-      'run {"id":"r1","namespace":"definitely-not-a-plugin","root":"/x","path":"scripts/a.ts"}',
-      {
-        mode: "rpc",
-        cwd: tmpdir(),
-        ui: { setWidget: rpcFeed.setWidget },
-      },
+        // In RPC mode (without PI_DENT_FEEDS): runs and replies on pi-dent-ui
+        const rpcFeed = makeFeedCollector();
+        await cmd.handler(
+          'run {"id":"r1","namespace":"definitely-not-a-plugin","root":"/x","path":"scripts/a.ts"}',
+          {
+            mode: "rpc",
+            cwd: tmpdir(),
+            ui: { setWidget: rpcFeed.setWidget },
+          },
+        );
+        const reply = await rpcFeed.waitForReply("r1");
+        assert.equal(reply.ok, false);
+        assert.equal(
+          reply.error,
+          'Plugin "definitely-not-a-plugin" not found in the configuration',
+        );
+      }),
     );
-    const reply = await rpcFeed.waitForReply("r1");
-    assert.equal(reply.ok, false);
-    assert.equal(reply.error, 'Plugin "definitely-not-a-plugin" not found in the configuration');
-  });
+  } finally {
+    rmSync(env.root, { recursive: true, force: true });
+  }
 });
 
 test("binds pi-dent-agent tools, validates args, declares only bound tools, and rejects unavailable session tools", async () => {
@@ -1226,6 +1281,80 @@ test("reports a late read that throws and retries on the next request", async ()
   }
 });
 
+// specs/plugin-ui.md#plugin-admission: `<message>` is a thrown value's string `message` when it has
+// one, else the value as a string.
+test("names a thrown value's message or its string form when the late read throws", async () => {
+  const fx = makePluginFixture();
+  try {
+    const stub = makeLateRead((index) => {
+      if (index === 0) throw { message: "read failed" };
+      throw "plain";
+    });
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "v1", namespace: "late-value", root: "/x", path: "scripts/a.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    assert.equal(
+      (await feed.waitForReply("v1")).error,
+      'Failed to read the configuration for plugin "late-value": read failed',
+    );
+
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "v2", namespace: "late-value", root: "/x", path: "scripts/a.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    assert.equal(
+      (await feed.waitForReply("v2")).error,
+      'Failed to read the configuration for plugin "late-value": plain',
+    );
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: a diagnostic reporter that throws neither escapes the
+// command nor stops the remaining diagnostics; the failure goes to stderr.
+test("reports the remaining diagnostics past a throwing diagnostic reporter", async () => {
+  const fx = makePluginFixture();
+  const stderrWrite = process.stderr.write;
+  let stderr = "";
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderr += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    const first: Diagnostic = { level: "warning", message: "config: first" };
+    const second: Diagnostic = { level: "warning", message: "config: second" };
+    const delivered: Diagnostic[] = [];
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, {
+      cwd: "/late-cwd",
+      read: () => ({ byNamespace: new Map(), diagnostics: [first, second] }),
+      reportDiagnostic: (diagnostic) => {
+        if (diagnostic === first) throw new Error("notify failed");
+        delivered.push(diagnostic);
+      },
+    });
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "e1", namespace: "ghost", root: "/x", path: "scripts/a.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const reply = await feed.waitForReply("e1");
+    assert.equal(reply.ok, false);
+    assert.equal(
+      reply.error,
+      'Plugin "ghost" not found in the configuration: config: first; config: second',
+    );
+    assert.deepEqual(delivered, [second]);
+    assert.equal(stderr, "pi-dent: failed to report the plugin UI diagnostic: notify failed\n");
+  } finally {
+    process.stderr.write = stderrWrite;
+    fx.cleanup();
+  }
+});
+
 // specs/plugin-ui.md#plugin-admission: a boot namespace with the wrong root is refused without a
 // read, and a namespace that is not a non-empty string never reaches the late read.
 test("refuses a boot root mismatch and an empty namespace without reading the configuration", async () => {
@@ -1257,42 +1386,81 @@ test("refuses a boot root mismatch and an empty namespace without reading the co
 // fresh from disk, a layer-relative plugins path, and discovery — so a plugin added to a layer
 // after boot runs without a restart.
 test("runs a plugin a configuration layer declares after boot", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dent-plugin-ui-late-")));
-  const home = join(root, "home");
-  const project = join(root, "project");
-  const layerDir = join(project, ".pi", "pi-dent");
-  mkdirSync(join(home, ".pi", "pi-dent"), { recursive: true });
+  const env = makeEnvironmentRoot("pi-dent-plugin-ui-late-");
+  const layerDir = join(env.project, ".pi", "pi-dent");
   mkdirSync(layerDir, { recursive: true });
   writeFileSync(
     join(layerDir, "pi-dent.conf"),
     JSON.stringify({ plugins: { late: { path: "../../late-plugin" } } }),
   );
-  const late = makePluginDir(project, "late-plugin", "late");
+  const late = makePluginDir(env.project, "late-plugin", "late");
   writeFileSync(join(late.root, "scripts", "late.ts"), "export default { late: true };");
-  const savedHome = process.env.HOME;
-  const savedBundled = process.env.PI_DENT_BUNDLED_CONF;
-  process.env.HOME = home;
-  delete process.env.PI_DENT_BUNDLED_CONF;
   try {
-    const reported: Diagnostic[] = [];
-    const ctrl = new PluginUiController(new Map(), undefined, undefined, {
-      cwd: project,
-      read: readFreshPluginCatalog,
-      reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+    await withConfigEnvironment(env.home, async () => {
+      const reported: Diagnostic[] = [];
+      const ctrl = new PluginUiController(new Map(), undefined, undefined, {
+        cwd: env.project,
+        read: readFreshPluginCatalog,
+        reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+      });
+      const feed = makeFeedCollector();
+      ctrl.handleCommand(
+        `run ${JSON.stringify({ id: "c1", namespace: "late", root: late.root, path: "scripts/late.ts" })}`,
+        { cwd: env.project, setWidget: feed.setWidget },
+      );
+      const reply = await feed.waitForReply("c1");
+      assert.equal(reply.ok, true);
+      assert.deepEqual(reply.value, { late: true });
+      assert.deepEqual(reported, []);
     });
-    const feed = makeFeedCollector();
-    ctrl.handleCommand(
-      `run ${JSON.stringify({ id: "c1", namespace: "late", root: late.root, path: "scripts/late.ts" })}`,
-      { cwd: project, setWidget: feed.setWidget },
-    );
-    const reply = await feed.waitForReply("c1");
-    assert.equal(reply.ok, true);
-    assert.deepEqual(reply.value, { late: true });
-    assert.deepEqual(reported, []);
   } finally {
-    if (savedHome === undefined) delete process.env.HOME;
-    else process.env.HOME = savedHome;
-    if (savedBundled !== undefined) process.env.PI_DENT_BUNDLED_CONF = savedBundled;
-    rmSync(root, { recursive: true, force: true });
+    rmSync(env.root, { recursive: true, force: true });
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: the layers a late read consults are the boot directory's, not
+// the invoking session's working directory.
+test("reads the late plugin's layers from the boot directory, not the session's", async () => {
+  const env = makeEnvironmentRoot("pi-dent-plugin-ui-bootcwd-");
+  const bootProject = env.project;
+  const sessionProject = join(env.root, "session-project");
+  const bootLayer = join(bootProject, ".pi", "pi-dent");
+  const sessionLayer = join(sessionProject, ".pi", "pi-dent");
+  mkdirSync(bootLayer, { recursive: true });
+  mkdirSync(sessionLayer, { recursive: true });
+  writeFileSync(
+    join(bootLayer, "pi-dent.conf"),
+    JSON.stringify({ plugins: { late: { path: "../../late-plugin" } } }),
+  );
+  // A decoy in the session's own layer: reading it would report the missing directory.
+  writeFileSync(
+    join(sessionLayer, "pi-dent.conf"),
+    JSON.stringify({ plugins: { decoy: { path: "../../no-such-plugin" } } }),
+  );
+  const late = makePluginDir(bootProject, "late-plugin", "late");
+  writeFileSync(
+    join(late.root, "scripts", "late.ts"),
+    "export default { layers: 'boot-project' };",
+  );
+  try {
+    await withConfigEnvironment(env.home, async () => {
+      const reported: Diagnostic[] = [];
+      const ctrl = new PluginUiController(new Map(), undefined, undefined, {
+        cwd: bootProject,
+        read: readFreshPluginCatalog,
+        reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+      });
+      const feed = makeFeedCollector();
+      ctrl.handleCommand(
+        `run ${JSON.stringify({ id: "d1", namespace: "late", root: late.root, path: "scripts/late.ts" })}`,
+        { cwd: sessionProject, setWidget: feed.setWidget },
+      );
+      const reply = await feed.waitForReply("d1");
+      assert.equal(reply.ok, true);
+      assert.deepEqual(reply.value, { layers: "boot-project" });
+      assert.deepEqual(reported, []);
+    });
+  } finally {
+    rmSync(env.root, { recursive: true, force: true });
   }
 });
