@@ -65,8 +65,6 @@ export interface PluginEntry {
   commands: PluginCommand[];
   /** The normalized root `context.md` text (specs/plugin.md#plugin-context); undefined when there is none. */
   context?: string | undefined;
-  /** The normalized root `README.md` text (specs/plugin.md#plugin-readme); undefined when there is none. */
-  readme?: string | undefined;
   /** Valid `mcpServers` declarations from `plugin.json` in UTF-16 key order (specs/plugin.md#plugin-manifest). */
   mcpServers?: PluginMcpServer[] | undefined;
 }
@@ -537,6 +535,17 @@ function readPluginText(
 }
 
 /**
+ * The plugin README of one admitted plugin (specs/plugin.md#plugin-readme): the normalized text of
+ * its root `README.md`, or undefined when there is none, with one diagnostic when the file is
+ * skipped. Only the plugin inventory reads it (specs/plugin.md#plugin-inventory): no boot reads one,
+ * and a late read (specs/plugin.md#live-catalog) does not either, so no README enters the boot
+ * snapshot, the system prompt or the plugin catalog.
+ */
+export function readPluginReadme(root: string, diagnostics: Diagnostic[]): string | undefined {
+  return readPluginText(root, README_FILE, diagnostics);
+}
+
+/**
  * Append each admitted plugin's context block, in the order given (specs/plugin.md#plugin-context):
  * one block per plugin with a context, each preceded by a blank line.
  */
@@ -659,7 +668,6 @@ export function discoverPluginCandidates(config: BootConfig): PluginDiscovery {
       root: dir,
       commands: enumerateCommands(dir, candidate.diagnostics),
       context: readPluginText(dir, CONTEXT_FILE, candidate.diagnostics),
-      readme: readPluginText(dir, README_FILE, candidate.diagnostics),
       mcpServers: manifest.mcpServers,
     };
     candidate.plugin = entry;

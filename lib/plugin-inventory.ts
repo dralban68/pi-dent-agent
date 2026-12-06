@@ -9,6 +9,7 @@ import {
 import { configLayerPaths, readConfigDetailed } from "./config.ts";
 import {
   discoverPluginCandidates,
+  readPluginReadme,
   resolvePluginScriptPath,
   type PluginCandidate,
 } from "./plugins.ts";
@@ -211,6 +212,17 @@ export function readPluginInventory(cwd: string): PluginInventory {
   const discovery = discoverPluginCandidates(config);
   for (const diagnostic of discovery.diagnostics) diagnostics.push(diagnostic.message);
 
+  // Each admitted plugin's README is the inventory's own read, and boot holds none
+  // (specs/plugin.md#plugin-readme); its diagnostics sit immediately after those of plugin context
+  // and before those of catalog composition (specs/plugin.md#shape), so every README is read here,
+  // before composition appends its own diagnostics to the same candidates.
+  const readmes = new Map<PluginCatalogSource, string | null>();
+  for (const candidate of discovery.candidates) {
+    const plugin = candidate.plugin;
+    if (plugin === undefined) continue;
+    readmes.set(plugin, readPluginReadme(plugin.root, candidate.diagnostics) ?? null);
+  }
+
   // Catalog composition (specs/plugin.md#catalog-composition) over empty base catalogs: bare keys are disjoint
   // from `namespace:name` keys (specs/plugin.md#catalog-composition), so the plugin entries composed, their order, and
   // their diagnostics are those a boot with the same `<cwd>` composes.
@@ -278,7 +290,7 @@ export function readPluginInventory(cwd: string): PluginInventory {
         displayName: candidate.manifest.displayName ?? null,
         icon: candidate.manifest.icon ?? null,
         context: plugin.context !== undefined,
-        readme: plugin.readme ?? null,
+        readme: readmes.get(plugin) ?? null,
         commands: plugin.commands.map((command) => ({
           name: command.name,
           description: command.description ?? null,
