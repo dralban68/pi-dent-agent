@@ -11,12 +11,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
+import type { ToolResult } from "../../lib/engine.ts";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { HostSession } from "../../lib/host.ts";
 import { TaskRegistry } from "../../lib/registry.ts";
 import { makeScriptTool } from "../../lib/script-tool.ts";
 import { at } from "../support/must.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 
 /**
  * Script worker internals per specs/script-tool.md#execution-model and specs/script-tool.md#timeout-delivery: the
@@ -35,7 +36,7 @@ interface Fixture {
 
 function makeFixture(): Fixture {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-script-worker-"));
-  const boot = { pluginIndex: new Map() } as unknown as BootSnapshot;
+  const catalog = livePluginCatalog({ pluginIndex: new Map() });
   const host: HostSession = {
     cwd: () => root,
     sessionId: () => "sess-test",
@@ -52,7 +53,7 @@ function makeFixture(): Fixture {
   };
   const registry = new TaskRegistry(() => host);
   const tool = makeScriptTool({
-    boot,
+    catalog,
     registry: () => registry,
     hostProvider: () => host,
     cohortFor: (id) => `cohort-${id}`,

@@ -23,6 +23,8 @@ import {
 } from "../../lib/engine.ts";
 import { engineDeps } from "../support/engine-deps.ts";
 import { withConfigHome, writeConfigLayer } from "../support/config-layer.ts";
+import { LivePluginCatalog, readFreshPluginCatalog } from "../../lib/plugins.ts";
+import type { Diagnostic } from "../../lib/util.ts";
 import type { AgentDefinition } from "../../lib/catalogs.ts";
 import type { BillingService } from "../../lib/billing.ts";
 import type { HostSession } from "../../lib/host.ts";
@@ -994,14 +996,18 @@ test("a dispatch that fails after its registry ended settles the adopted row", a
 
 // --- specs/agent-tool.md#child-session: the child's warning channel ----------------------------------
 
-// specs/script-tool.md#validation, specs/plugin-tool.md#execution-contract: the child's Plugin and
-// Script tools report a fresh configuration read through the child's warning channel, and their
-// unknown-plugin error carries the hint (the reporter lib/engine.ts hands both tools).
-test("a child's Plugin and Script tools report a fresh read to its warning channel", async () => {
+// specs/plugin-ui.md#plugin-admission: a child session's Plugin and Script tools share the
+// extension instance's live catalog, so a plugin a layer declares after boot serves both, and the
+// one read reports its diagnostics once through the extension instance's reporter.
+test("a child's Plugin and Script tools resolve a plugin admitted after boot from one read", async () => {
   const { root, sessionFile } = newRoot();
-  // A project layer the fresh read finds: it admits `ghost` and carries one unknown root key, so each
-  // call reports a diagnostic and its error gains the reload hint.
-  const { home: configHome } = writeConfigLayer(root, "ghost");
+  // A project layer the fresh read finds: it admits `ghost` and carries one unknown root key, so the
+  // read reports a diagnostic.
+  const { home: configHome, pluginRoot } = writeConfigLayer(root, "ghost");
+  mkdirSync(join(pluginRoot, "commands"), { recursive: true });
+  writeFileSync(join(pluginRoot, "commands", "a.md"), "ghost command");
+  writeFileSync(join(pluginRoot, "scripts", "x.ts"), `export default "ghost ran";`);
+  const diagnostics: Diagnostic[] = [];
   const warnings: string[] = [];
   // The child's model sees each tool result on the turn after its call.
   const toolResults: string[] = [];
@@ -1011,6 +1017,12 @@ test("a child's Plugin and Script tools report a fresh read to its warning chann
     cwd: root,
     config: { ...bootSnapshot.config, projectRoot: root },
   } as unknown as BootSnapshot;
+  const liveCatalog = new LivePluginCatalog({
+    pluginIndex: bootSnapshot.pluginIndex,
+    cwd: root,
+    read: readFreshPluginCatalog,
+    reportDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+  });
   await withConfigHome(configHome, async () => {
     faux.setResponses([
       () =>
@@ -1037,7 +1049,7 @@ test("a child's Plugin and Script tools report a fresh read to its warning chann
       undefined,
       undefined,
       undefined,
-      engineDeps(),
+      engineDeps({ liveCatalog }),
     );
     const result = await engine.dispatch({
       toolCallId: "call-1",
@@ -1051,17 +1063,12 @@ test("a child's Plugin and Script tools report a fresh read to its warning chann
     assert.equal(result.isError, undefined, textOf(result));
   });
 
-  // One report per call, on the child's warning channel, under the dispatching session's prefix.
-  const reported = warnings.filter((message) => message.includes("lateKey"));
-  assert.equal(reported.length, 2, warnings.join("\n"));
-  for (const message of reported) {
-    assert.match(message, /^pi-dent: config: .*unknown root keys "lateKey"; /);
-  }
+  // The first call's read reported the layer's diagnostic once; the second call reads nothing.
+  const reported = diagnostics.filter((diagnostic) => diagnostic.message.includes("lateKey"));
+  assert.equal(reported.length, 1, JSON.stringify(diagnostics));
+  assert.match(must(reported[0]).message, /unknown root keys "lateKey"/);
+  assert.equal(warnings.filter((message) => message.includes("lateKey")).length, 0);
   assert.equal(toolResults.length, 2);
-  for (const text of toolResults) {
-    assert.match(
-      text,
-      /unknown plugin \\"ghost\\"\. Known namespaces: \(none\); the configuration registers it — reload the agent to admit it/,
-    );
-  }
+  assert.match(must(toolResults[0]), /ghost command/);
+  assert.match(must(toolResults[1]), /ghost ran/);
 });

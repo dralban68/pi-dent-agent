@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
+import type { ToolResult } from "../../lib/engine.ts";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { HostSession } from "../../lib/host.ts";
 import { TaskRegistry } from "../../lib/registry.ts";
 import { makeScriptTool } from "../../lib/script-tool.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 
 /**
  * Module contract (specs/script-tool.md#module-contract): the completion value
@@ -24,7 +25,7 @@ interface Fixture {
 
 function makeFixture(): Fixture {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-script-await-"));
-  const boot = { pluginIndex: new Map() } as unknown as BootSnapshot;
+  const catalog = livePluginCatalog({ pluginIndex: new Map() });
   const host: HostSession = {
     cwd: () => root,
     sessionId: () => "sess-test",
@@ -41,7 +42,7 @@ function makeFixture(): Fixture {
   };
   const registry = new TaskRegistry(() => host);
   const tool = makeScriptTool({
-    boot,
+    catalog,
     registry: () => registry,
     hostProvider: () => host,
     cohortFor: (id) => `cohort-${id}`,

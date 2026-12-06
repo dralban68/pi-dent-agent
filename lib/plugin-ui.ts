@@ -9,7 +9,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { scriptImports } from "./bundled.ts";
 import type { PluginEntry } from "./plugins.ts";
-import { resolvePluginScriptPath } from "./plugins.ts";
+import { LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
 import {
   runScript,
   type ScriptRunHandle,
@@ -24,7 +24,7 @@ import {
   selectTools,
   toolDeclarations,
 } from "./script-tool-types.ts";
-import { type Diagnostic, errorCode, errorMessage, isPlainObject } from "./util.ts";
+import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import type { PluginUiToolProxy } from "./plugin-ui-proxy.ts";
 import { isMcpServerToolName } from "./mcp/names.ts";
 import { mcpRegistrationDeadline, waitForMcpTool } from "./plugin-ui/registration.ts";
@@ -232,39 +232,7 @@ export interface PluginUiCommandContext {
   extraEnv?: Record<string, string>;
 }
 
-/** What a fresh configuration read offers the `run` late admission tier (specs/plugin-ui.md#plugin-admission). */
-export interface PluginUiLateRead {
-  readonly byNamespace: ReadonlyMap<string, PluginEntry>;
-  readonly diagnostics: readonly Diagnostic[];
-}
-
-/**
- * The late admission tier of a `run` request: a fresh configuration read for a namespace outside
- * the plugin catalog, injected so the controller holds no configuration code
- * (specs/plugin-ui.md#plugin-admission).
- */
-export interface PluginUiLateAdmission {
-  /** The directory whose configuration layers are read: the boot window's working directory. */
-  cwd: string;
-  /** Reads the configuration and discovers its plugins, fresh from disk. */
-  read: (cwd: string) => PluginUiLateRead;
-  /** Reports one diagnostic of a late read (specs/config-file.md#diagnostics). */
-  reportDiagnostic: (diagnostic: Diagnostic) => void;
-}
-
 type PluginResolution = { ok: true; plugin: PluginEntry } | { ok: false; error: string };
-
-/** The outcome of one late configuration read: its result, or the text of the value it threw. */
-type LateReadOutcome = { ok: true; read: PluginUiLateRead } | { ok: false; error: string };
-
-/**
- * The text of a thrown value for a reply: its string `message` when it has one, else the value as a
- * string (specs/plugin-ui.md#plugin-admission). `errorMessage` reads only an `Error`'s message.
- */
-function thrownMessage(error: unknown): string {
-  if (isPlainObject(error) && typeof error.message === "string") return error.message;
-  return String(error);
-}
 
 interface ActiveUiCall {
   handle: ScriptRunHandle;
@@ -280,12 +248,9 @@ function formatThrownError(
 }
 
 export class PluginUiController {
-  private readonly pluginIndex: ReadonlyMap<string, PluginEntry>;
+  private readonly live: LivePluginCatalog;
   private readonly toolDeps: PluginUiToolDeps | undefined;
   private readonly events: PluginUiEventEmitter | undefined;
-  private readonly lateAdmission: PluginUiLateAdmission | undefined;
-  /** Namespaces this extension instance resolved from a fresh read, apart from the plugin catalog (specs/plugin-ui.md#plugin-admission). */
-  private readonly latePlugins = new Map<string, PluginEntry>();
   private readonly active = new Map<string, ActiveUiCall>();
   private proxy: PluginUiToolProxy | undefined;
 
@@ -293,12 +258,12 @@ export class PluginUiController {
     pluginIndex: ReadonlyMap<string, PluginEntry>,
     toolDeps?: PluginUiToolDeps,
     events?: PluginUiEventEmitter,
-    lateAdmission?: PluginUiLateAdmission,
+    live?: LivePluginCatalog,
   ) {
-    this.pluginIndex = pluginIndex;
+    // A controller its instance wired to no live catalog answers from the boot catalog alone.
+    this.live = live ?? new LivePluginCatalog({ pluginIndex, cwd: "" });
     this.toolDeps = toolDeps;
     this.events = events;
-    this.lateAdmission = lateAdmission;
   }
 
   /** Number of UI calls currently executing. */
@@ -522,14 +487,7 @@ export class PluginUiController {
    * catalog, sorted by namespace (specs/plugin-ui.md#extension-event-seam).
    */
   catalog(): PluginCatalogEntry[] {
-    this.refreshLatePlugins();
-    const entries: PluginCatalogEntry[] = [];
-    for (const [namespace, plugin] of this.pluginIndex) {
-      entries.push({ namespace, root: plugin.root });
-    }
-    const late = [...this.latePlugins].toSorted((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-    for (const [namespace, plugin] of late) entries.push({ namespace, root: plugin.root });
-    return entries;
+    return this.live.entries();
   }
 
   /**
@@ -538,85 +496,22 @@ export class PluginUiController {
    * instance (specs/plugin-ui.md#plugin-admission).
    */
   private admitPlugin(namespace: string): PluginResolution {
-    const boot = this.pluginIndex.get(namespace);
-    if (boot !== undefined) return { ok: true, plugin: boot };
-    const remembered = this.latePlugins.get(namespace);
-    if (remembered !== undefined) return { ok: true, plugin: remembered };
-    const outcome = this.readLateConfiguration();
-    if (outcome === undefined) {
-      return { ok: false, error: `Plugin "${namespace}" not found in the configuration` };
-    }
-    if (!outcome.ok) {
-      return {
-        ok: false,
-        error: `Failed to read the configuration for plugin "${namespace}": ${outcome.error}`,
-      };
-    }
-    const plugin = outcome.read.byNamespace.get(namespace);
-    if (plugin === undefined) {
-      const detail = outcome.read.diagnostics.map((diagnostic) => diagnostic.message).join("; ");
-      return {
-        ok: false,
-        error: `Plugin "${namespace}" not found in the configuration${detail === "" ? "" : `: ${detail}`}`,
-      };
-    }
-    this.latePlugins.set(namespace, plugin);
-    return { ok: true, plugin };
-  }
-
-  /**
-   * One fresh configuration read of the late tier, with every diagnostic reported through the
-   * extension instance's reporter; `undefined` when this instance holds no late read
-   * (specs/plugin-ui.md#plugin-admission).
-   */
-  private readLateConfiguration(): LateReadOutcome | undefined {
-    const late = this.lateAdmission;
-    if (late === undefined) return undefined;
-    let read: PluginUiLateRead;
-    try {
-      read = late.read(late.cwd);
-    } catch (error) {
-      return { ok: false, error: thrownMessage(error) };
-    }
-    for (const diagnostic of read.diagnostics) this.reportLateDiagnostic(diagnostic);
-    return { ok: true, read };
-  }
-
-  /** Report one diagnostic of a late read without letting a failed notification escape. */
-  private reportLateDiagnostic(diagnostic: Diagnostic): void {
-    const late = this.lateAdmission;
-    if (late === undefined) return;
-    try {
-      late.reportDiagnostic(diagnostic);
-    } catch (error) {
-      // A failed notification must not take the request down (specs/plugin-ui.md#plugin-admission).
-      process.stderr.write(
-        `pi-dent: failed to report the plugin UI diagnostic: ${errorMessage(error)}\n`,
-      );
-    }
-  }
-
-  /**
-   * One fresh read for the catalog event: it replaces the remembered entry of every namespace the
-   * read declares outside the boot catalog and forgets the remembered ones it no longer declares
-   * (specs/plugin-ui.md#extension-event-seam).
-   */
-  private refreshLatePlugins(): void {
-    const outcome = this.readLateConfiguration();
-    if (outcome === undefined) return;
-    if (!outcome.ok) {
-      this.reportLateDiagnostic({
-        level: "warning",
-        message: `plugin-ui: failed to read the configuration for the plugin catalog: ${outcome.error}`,
-      });
-      return;
-    }
-    const declared = outcome.read.byNamespace;
-    const forgotten = [...this.latePlugins.keys()].filter((namespace) => !declared.has(namespace));
-    for (const namespace of forgotten) this.latePlugins.delete(namespace);
-    for (const [namespace, plugin] of declared) {
-      if (this.pluginIndex.has(namespace)) continue;
-      this.latePlugins.set(namespace, plugin);
+    const resolution = this.live.resolve(namespace);
+    switch (resolution.kind) {
+      case "resolved":
+        return { ok: true, plugin: resolution.plugin };
+      case "failed":
+        return {
+          ok: false,
+          error: `Failed to read the configuration for plugin "${namespace}": ${resolution.error}`,
+        };
+      case "not-found": {
+        const detail = resolution.diagnostics.map((diagnostic) => diagnostic.message).join("; ");
+        return {
+          ok: false,
+          error: `Plugin "${namespace}" not found in the configuration${detail === "" ? "" : `: ${detail}`}`,
+        };
+      }
     }
   }
 
@@ -677,8 +572,7 @@ export class PluginUiController {
     if (typeof parsed.root !== "string" || parsed.root !== plugin.root) {
       // A late entry is forgotten on a mismatch, so a corrected path is read again
       // (specs/plugin-ui.md#plugin-admission).
-      if (this.latePlugins.get(parsed.namespace) === plugin)
-        this.latePlugins.delete(parsed.namespace);
+      this.live.forget(parsed.namespace);
       emitReplyError(`Plugin "${parsed.namespace}" root mismatch`);
       return;
     }

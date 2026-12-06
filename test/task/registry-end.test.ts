@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { BootSnapshot } from "../../lib/engine.ts";
 import { TaskRegistry } from "../../lib/registry.ts";
 import { makeScriptTool } from "../../lib/script-tool.ts";
 import type { HostSession } from "../../lib/host.ts";
 import { collectTaskTree, renderTaskTree, startTaskWidget } from "../../lib/task-widget.ts";
 import { at } from "../support/must.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 
 /**
  * Registry end and adoption conformance per specs/task-registry.md#registry-end:
@@ -105,7 +105,7 @@ test("a tool call into a registry that is not live is a tool error naming it (sp
   const root = new TaskRegistry(() => undefined);
   root.end();
   const tool = makeScriptTool({
-    boot: {} as unknown as BootSnapshot,
+    catalog: livePluginCatalog(),
     registry: () => root,
     hostProvider: () => undefined,
     cohortFor: () => "cohort-1",

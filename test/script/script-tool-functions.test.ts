@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
+import type { ToolResult } from "../../lib/engine.ts";
 import type { HostSession } from "../../lib/host.ts";
 import { TaskRegistry } from "../../lib/registry.ts";
 import { makeScriptTool } from "../../lib/script-tool.ts";
@@ -17,6 +17,7 @@ import {
   hitAddresses,
   testClock,
 } from "../search-tool/support.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 
 /**
  * Script tool functions (specs/script-tool.md#calling-tool) through `execute`, against a real
@@ -79,7 +80,7 @@ function makeFixture(
   } as HostSession;
   const registry = new TaskRegistry(() => host);
   const tool = makeScriptTool({
-    boot: { pluginIndex: new Map() } as unknown as BootSnapshot,
+    catalog: livePluginCatalog(),
     registry: () => registry,
     hostProvider: () => host,
     cohortFor: (id) => `cohort-${id}`,
@@ -622,7 +623,7 @@ test("tool log: concurrent nested calls interleave in start and settlement order
 
 test("tool functions: the Script tool reaches every tool", () => {
   const tool = makeScriptTool({
-    boot: { pluginIndex: new Map() } as unknown as BootSnapshot,
+    catalog: livePluginCatalog(),
     registry: () => new TaskRegistry(() => undefined),
     hostProvider: () => undefined,
     cohortFor: (id) => id,

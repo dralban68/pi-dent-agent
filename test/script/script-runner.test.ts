@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
+import type { ToolResult } from "../../lib/engine.ts";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { HostSession } from "../../lib/host.ts";
 import type { PluginEntry } from "../../lib/plugins.ts";
@@ -11,6 +11,7 @@ import { TaskRegistry } from "../../lib/registry.ts";
 import { appendStream, type StreamCapture } from "../../lib/script-runner.ts";
 import { makeScriptTool } from "../../lib/script-tool.ts";
 import { must } from "../support/must.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 
 /**
  * Script runner conformance per specs/script-tool.md#execution-model and specs/script-tool.md#timeout-delivery: process
@@ -31,7 +32,7 @@ function makeFixture(): Fixture {
   mkdirSync(join(pluginRoot, "scripts"), { recursive: true });
   writeFileSync(join(pluginRoot, "scripts", "hello.ts"), `export default { ok: true };`);
   const plugin: PluginEntry = { name: "plug", root: pluginRoot, commands: [] };
-  const boot = { pluginIndex: new Map([["plug", plugin]]) } as unknown as BootSnapshot;
+  const catalog = livePluginCatalog({ pluginIndex: new Map([["plug", plugin]]) });
   const host: HostSession = {
     cwd: () => root,
     sessionId: () => "sess-test",
@@ -48,7 +49,7 @@ function makeFixture(): Fixture {
   };
   const registry = new TaskRegistry(() => host);
   const tool = makeScriptTool({
-    boot,
+    catalog,
     registry: () => registry,
     hostProvider: () => host,
     cohortFor: (id) => `cohort-${id}`,

@@ -29,7 +29,12 @@ import { registerReadErrorHint } from "./lib/output-file.ts";
 import { runFleetCommand } from "./lib/fleet-command.ts";
 import { recapRuntime } from "./lib/recap.ts";
 import { renderRecapEntry } from "./lib/recap-render.ts";
-import { appendPluginContext, readFreshPluginCatalog, renderPluginCommand } from "./lib/plugins.ts";
+import {
+  appendPluginContext,
+  LivePluginCatalog,
+  readFreshPluginCatalog,
+  renderPluginCommand,
+} from "./lib/plugins.ts";
 import {
   createPluginMcpRegistrar,
   planPluginMcpSession,
@@ -315,6 +320,14 @@ export default function (pi: ExtensionAPI) {
   // One per main session: every dispatch, child and Fleet query of it adds to this tally
   // (specs/agent-tool.md#usage), whose status line follows it while an interactive TUI is open.
   const usageTally = new UsageTally();
+  // specs/plugin-ui.md#plugin-admission: one live plugin catalog per extension instance, shared by
+  // the run path, the catalog event, and the Script and Plugin tools of every session it serves.
+  const liveCatalog = new LivePluginCatalog({
+    pluginIndex: boot.pluginIndex,
+    cwd: boot.cwd,
+    read: readFreshPluginCatalog,
+    reportDiagnostic,
+  });
   // specs/task-ledger.md#location: one task ledger per extension instance, opened at its main
   // session's first session_start and shared with every child and query engine.
   const ledgerHolder = new LedgerHolder();
@@ -361,6 +374,7 @@ export default function (pi: ExtensionAPI) {
       reportNotification: (message) => reportDiagnostic({ level: "warning", message }),
       usageTally,
       ledger: ledgerScope,
+      liveCatalog,
     },
   );
   const cohorts = new CohortTracker();
@@ -445,9 +459,7 @@ export default function (pi: ExtensionAPI) {
       },
     },
     pi.events,
-    // specs/plugin-ui.md#plugin-admission: a namespace outside the boot catalog is resolved from
-    // a fresh configuration read, which takes effect for `run` and the catalog event.
-    { cwd: boot.cwd, read: readFreshPluginCatalog, reportDiagnostic },
+    liveCatalog,
   );
   // specs/plugin-ui.md#extension-event-seam: UI-agnostic extension event seam.
   if (typeof pi.events?.on === "function") {
@@ -1076,7 +1088,7 @@ export default function (pi: ExtensionAPI) {
   registerOwnedTool(
     makeTaskTool({ registry: () => engine.registry, ledger: () => ledgerHolder.ledger }),
   );
-  registerOwnedTool(makePluginTool(boot, reportDiagnostic));
+  registerOwnedTool(makePluginTool(liveCatalog));
   registerOwnedTool(makeFleetTool({ fleet, hostProvider: () => currentHost }));
   registerOwnedTool(
     makeSessionTool({
@@ -1105,15 +1117,13 @@ export default function (pi: ExtensionAPI) {
   });
   pi.registerTool(
     makeScriptTool({
-      boot,
+      catalog: liveCatalog,
       registry: () => engine.registry,
       hostProvider: () => currentHost,
       cohortFor: (toolCallId) => cohorts.cohortFor(toolCallId),
       agentDir: agentDirForHost,
       // specs/script-tool.md#configuration; its diagnostics are boot diagnostics.
       toolsAllow: () => scriptToolsAllow,
-      // specs/script-tool.md#validation: the diagnostics of the read behind the unknown-plugin hint.
-      reportDiagnostic,
     }),
   );
   registerOwnedTool(

@@ -703,29 +703,171 @@ export function readFreshPluginCatalog(cwd: string): FreshPluginCatalog {
 }
 
 /**
- * The tail an unknown-plugin error gains when a configuration read fresh from disk declares the
- * namespace (specs/script-tool.md#validation, specs/plugin-tool.md#execution-contract): the read
- * reported through `reportDiagnostic`, and the hint when its catalog admits `namespace`.
+ * The live catalog's verdict on one namespace (specs/plugin-ui.md#plugin-admission): the plugin it
+ * resolved, no plugin with the diagnostics of the read that looked, or the text of the value the
+ * read threw.
  */
-export function freshNamespaceHint(
-  boot: { cwd: string },
-  namespace: string,
-  reportDiagnostic: (diagnostic: Diagnostic) => void,
-): string {
-  let read: FreshPluginCatalog;
-  try {
-    read = readFreshPluginCatalog(boot.cwd);
-  } catch (error) {
-    reportDiagnostic({
-      level: "warning",
-      message: `plugin-ui: failed to read the configuration for the plugin hint: ${errorMessage(error)}`,
-    });
-    return "";
+export type LivePluginResolution =
+  | { readonly kind: "resolved"; readonly plugin: PluginEntry }
+  | { readonly kind: "not-found"; readonly diagnostics: readonly Diagnostic[] }
+  | { readonly kind: "failed"; readonly error: string };
+
+/** One plugin of the live catalog's entry list (specs/plugin-ui.md#extension-event-seam). */
+export interface LiveCatalogEntry {
+  namespace: string;
+  root: string;
+}
+
+export interface LivePluginCatalogOptions {
+  /** The boot snapshot's plugin catalog: its entries win and are never re-read. */
+  pluginIndex: ReadonlyMap<string, PluginEntry>;
+  /** The directory whose configuration layers a fresh read consults: the boot read's working directory. */
+  cwd: string;
+  /** The fresh configuration read; none when this surface must not read the layers again. */
+  read?: ((cwd: string) => FreshPluginCatalog) | undefined;
+  /** Reports one diagnostic of a fresh read (specs/config-file.md#diagnostics). */
+  reportDiagnostic?: ((diagnostic: Diagnostic) => void) | undefined;
+}
+
+/**
+ * The one live catalog an extension instance's plugin surfaces resolve namespaces from
+ * (specs/plugin-ui.md#plugin-admission): the boot snapshot's plugin catalog, plus the plugins a
+ * fresh read resolved, remembered apart from that catalog.
+ */
+export class LivePluginCatalog {
+  private readonly pluginIndex: ReadonlyMap<string, PluginEntry>;
+  private readonly cwd: string;
+  private readonly read: ((cwd: string) => FreshPluginCatalog) | undefined;
+  private readonly reportDiagnostic: ((diagnostic: Diagnostic) => void) | undefined;
+  /** Namespaces this instance resolved from a fresh read (specs/plugin-ui.md#plugin-admission). */
+  private readonly late = new Map<string, PluginEntry>();
+
+  constructor(options: LivePluginCatalogOptions) {
+    this.pluginIndex = options.pluginIndex;
+    this.cwd = options.cwd;
+    this.read = options.read;
+    this.reportDiagnostic = options.reportDiagnostic;
   }
-  for (const diagnostic of read.diagnostics) reportDiagnostic(diagnostic);
-  return read.byNamespace.has(namespace)
-    ? "; the configuration registers it — reload the agent to admit it"
-    : "";
+
+  /**
+   * The plugin a namespace resolves to: a boot entry, a remembered late entry, or the plugin of one
+   * fresh read, which is remembered (specs/plugin-ui.md#plugin-admission).
+   */
+  resolve(namespace: string): LivePluginResolution {
+    const boot = this.pluginIndex.get(namespace);
+    if (boot !== undefined) return { kind: "resolved", plugin: boot };
+    const remembered = this.late.get(namespace);
+    if (remembered !== undefined) return { kind: "resolved", plugin: remembered };
+    const read = this.readConfiguration();
+    if (read === undefined) return { kind: "not-found", diagnostics: [] };
+    if (!read.ok) return { kind: "failed", error: read.error };
+    const plugin = read.catalog.byNamespace.get(namespace);
+    if (plugin === undefined) return { kind: "not-found", diagnostics: read.catalog.diagnostics };
+    this.late.set(namespace, plugin);
+    return { kind: "resolved", plugin };
+  }
+
+  /**
+   * The boot entries in plugin admission order, then the remembered ones sorted by namespace, after
+   * one fresh read replaces them and forgets the namespaces it no longer declares
+   * (specs/plugin-ui.md#extension-event-seam).
+   */
+  entries(): LiveCatalogEntry[] {
+    this.refresh();
+    const entries: LiveCatalogEntry[] = [];
+    for (const [namespace, plugin] of this.pluginIndex) {
+      entries.push({ namespace, root: plugin.root });
+    }
+    for (const [namespace, plugin] of [...this.late].toSorted((a, b) =>
+      a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0,
+    )) {
+      entries.push({ namespace, root: plugin.root });
+    }
+    return entries;
+  }
+
+  /** The boot snapshot's namespaces, in ascending ASCII order (specs/plugin.md#plugin-catalog). */
+  namespaces(): string[] {
+    return [...this.pluginIndex.keys()].toSorted();
+  }
+
+  /**
+   * Forget a remembered entry, so the next resolution of its namespace reads again
+   * (specs/plugin-ui.md#plugin-admission).
+   */
+  forget(namespace: string): void {
+    this.late.delete(namespace);
+  }
+
+  /**
+   * One fresh configuration read, with every diagnostic reported once through this instance's
+   * reporter; `undefined` when this surface holds no fresh read (specs/plugin-ui.md#plugin-admission).
+   */
+  private readConfiguration():
+    | { ok: true; catalog: FreshPluginCatalog }
+    | { ok: false; error: string }
+    | undefined {
+    const read = this.read;
+    if (read === undefined) return undefined;
+    let catalog: FreshPluginCatalog;
+    try {
+      catalog = read(this.cwd);
+    } catch (error) {
+      return { ok: false, error: thrownValueText(error) };
+    }
+    for (const diagnostic of catalog.diagnostics) this.report(diagnostic);
+    return { ok: true, catalog };
+  }
+
+  /**
+   * Report one diagnostic through this instance's reporter without letting a failed notification
+   * escape (specs/config-file.md#diagnostics).
+   */
+  report(diagnostic: Diagnostic): void {
+    const report = this.reportDiagnostic;
+    if (report === undefined) return;
+    try {
+      report(diagnostic);
+    } catch (error) {
+      // A failed notification must not take the surface down (specs/plugin-ui.md#plugin-admission).
+      process.stderr.write(
+        `pi-dent: failed to report the plugin diagnostic: ${errorMessage(error)}\n`,
+      );
+    }
+  }
+
+  /**
+   * One fresh read for the catalog event: it replaces the remembered entry of every namespace the
+   * read declares outside the boot catalog and forgets the remembered ones it no longer declares
+   * (specs/plugin-ui.md#extension-event-seam).
+   */
+  private refresh(): void {
+    const outcome = this.readConfiguration();
+    if (outcome === undefined) return;
+    if (!outcome.ok) {
+      this.report({
+        level: "warning",
+        message: `plugin-ui: failed to read the configuration for the plugin catalog: ${outcome.error}`,
+      });
+      return;
+    }
+    const declared = outcome.catalog.byNamespace;
+    const forgotten = [...this.late.keys()].filter((namespace) => !declared.has(namespace));
+    for (const namespace of forgotten) this.late.delete(namespace);
+    for (const [namespace, plugin] of declared) {
+      if (this.pluginIndex.has(namespace)) continue;
+      this.late.set(namespace, plugin);
+    }
+  }
+}
+
+/**
+ * The text of a thrown value for a failure message: its string `message` when it has one, else the
+ * value as a string (specs/plugin-ui.md#plugin-admission).
+ */
+function thrownValueText(error: unknown): string {
+  if (isPlainObject(error) && typeof error.message === "string") return error.message;
+  return String(error);
 }
 
 /**

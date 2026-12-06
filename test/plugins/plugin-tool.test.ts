@@ -5,11 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import type { PluginEntry } from "../../lib/plugins.ts";
+import type { PluginEntry, FreshPluginCatalog } from "../../lib/plugins.ts";
+import { readFreshPluginCatalog } from "../../lib/plugins.ts";
 import type { Diagnostic } from "../../lib/util.ts";
 import type { SkillEntry } from "../../lib/catalogs.ts";
 import { makePluginTool, makeSkillTool, pluginParameterSchema } from "../../lib/tools.ts";
 import { withConfigHome, writeConfigLayer } from "../support/config-layer.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 import { at, must } from "../support/must.ts";
 
 /**
@@ -29,6 +31,8 @@ function makeFixture(
   namespaces: string[],
   options?: {
     cwd?: string;
+    /** The fresh configuration read (specs/plugin-ui.md#plugin-admission); none by default. */
+    read?: (cwd: string) => FreshPluginCatalog;
     reportDiagnostic?: (diagnostic: Diagnostic) => void;
   },
 ): Fixture {
@@ -39,9 +43,17 @@ function makeFixture(
     mkdirSync(pluginRoot);
     pluginIndex.set(name, { name, root: pluginRoot, commands: [] });
   }
-  const boot = { pluginIndex, cwd: options?.cwd ?? root } as unknown as BootSnapshot;
   return {
-    tool: makePluginTool(boot, options?.reportDiagnostic),
+    tool: makePluginTool(
+      livePluginCatalog({
+        pluginIndex,
+        cwd: options?.cwd ?? root,
+        ...(options?.read === undefined ? {} : { read: options.read }),
+        ...(options?.reportDiagnostic === undefined
+          ? {}
+          : { reportDiagnostic: options.reportDiagnostic }),
+      }),
+    ),
     root,
     entry: (name) => must(pluginIndex.get(name)),
     cleanup: () => rmSync(root, { recursive: true, force: true }),
@@ -101,27 +113,28 @@ test("unknown plugin with an empty catalog fails with (none)", async () => {
   }
 });
 
-// specs/plugin-tool.md#execution-contract: an unknown namespace a fresh configuration read
-// declares is hinted, and the read's diagnostics are reported.
-test("unknown plugin: a namespace a configuration layer declares gains the reload hint", async () => {
+// specs/plugin-tool.md#execution-contract: one call reads one resource of a plugin a fresh read of
+// the layers resolves, which a layer declared only after boot.
+test("reads a resource of a plugin a configuration layer declares after boot", async () => {
   const reported: Diagnostic[] = [];
   const fixture = makeFixture(["alpha"], {
+    read: readFreshPluginCatalog,
     reportDiagnostic: (diagnostic) => reported.push(diagnostic),
   });
   try {
     const { home } = writeConfigLayer(fixture.root, "late");
+    const lateRoot = join(fixture.root, "late-plugin");
+    mkdirSync(join(lateRoot, "commands"), { recursive: true });
+    writeFileSync(join(lateRoot, "commands", "a.md"), "late command body");
     await withConfigHome(home, async () => {
-      const hinted = await call(fixture, { plugin: "late", path: "commands/a.md" });
-      assert.equal(hinted.isError, true);
-      assert.equal(
-        textOf(hinted),
-        'unknown plugin "late". Known namespaces: alpha; the configuration registers it — reload the agent to admit it',
-      );
+      const read = await call(fixture, { plugin: "late", path: "commands/a.md" });
+      assert.equal(read.isError, undefined, textOf(read));
+      assert.equal(textOf(read), "late command body");
       assert.ok(
         reported.some((diagnostic) => diagnostic.message.includes("lateKey")),
         `the read's diagnostics are reported: ${JSON.stringify(reported)}`,
       );
-      // A namespace in no layer gains no hint, though the read still happens.
+      // A namespace in no layer fails with the boot catalog's namespaces, though the read happened.
       const plain = await call(fixture, { plugin: "ghost", path: "commands/a.md" });
       assert.equal(textOf(plain), 'unknown plugin "ghost". Known namespaces: alpha');
     });
@@ -130,13 +143,34 @@ test("unknown plugin: a namespace a configuration layer declares gains the reloa
   }
 });
 
-// specs/plugin-tool.md#execution-contract: a fresh read that fails reports one warning and the
-// error gains no hint.
+// specs/plugin-ui.md#plugin-admission: a namespace the boot catalog holds never reads the layers.
+test("reads a boot catalog plugin without a configuration read", async () => {
+  const reported: Diagnostic[] = [];
+  // A boot cwd no read can use: a read would throw and report, so a clean read proves none happened.
+  const fixture = makeFixture(["alpha"], {
+    read: readFreshPluginCatalog,
+    cwd: 42 as unknown as string,
+    reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+  });
+  try {
+    writeFileSync(join(fixture.entry("alpha").root, "README.md"), "alpha readme");
+    const result = await call(fixture, { plugin: "alpha", path: "README.md" });
+    assert.equal(result.isError, undefined, textOf(result));
+    assert.equal(textOf(result), "alpha readme");
+    assert.deepEqual(reported, []);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: a read that throws is reported as one warning and the
+// failure carries no plugin.
 test("unknown plugin: a failed configuration read reports one warning and no hint", async () => {
   const reported: Diagnostic[] = [];
   // Every on-disk shape of a broken layer (a directory, an unreadable entry, a symlink loop) is a
   // diagnostic of the layer read, not a throw; the catch guards a read it cannot perform at all.
   const fixture = makeFixture(["alpha"], {
+    read: readFreshPluginCatalog,
     cwd: 42 as unknown as string,
     reportDiagnostic: (diagnostic) => reported.push(diagnostic),
   });
@@ -149,13 +183,13 @@ test("unknown plugin: a failed configuration read reports one warning and no hin
     assert.equal(warning.level, "warning");
     assert.ok(
       warning.message.startsWith(
-        "plugin-ui: failed to read the configuration for the plugin hint: ",
+        "plugin-ui: failed to read the configuration for the plugin lookup: ",
       ),
       warning.message,
     );
     assert.ok(
       warning.message.length >
-        "plugin-ui: failed to read the configuration for the plugin hint: ".length,
+        "plugin-ui: failed to read the configuration for the plugin lookup: ".length,
     );
   } finally {
     fixture.cleanup();
@@ -308,7 +342,9 @@ test("a plugin skill file is served from the boot snapshot by Skill and read fre
       skillIndex: new Map([[snapshot.name, snapshot]]),
     } as unknown as BootSnapshot;
     const skillTool = makeSkillTool(boot);
-    const pluginTool = makePluginTool(boot);
+    const pluginTool = makePluginTool(
+      livePluginCatalog({ pluginIndex: new Map([["alpha", fixture.entry("alpha")]]) }),
+    );
     writeFileSync(file, "---\nname: s\ndescription: d\n---\n\nfresh body\n");
     assert.equal(
       textOf(await skillTool.execute("c", { name: "alpha:s" }, undefined, undefined, noCtx)),
