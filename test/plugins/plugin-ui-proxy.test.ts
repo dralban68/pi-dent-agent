@@ -331,6 +331,50 @@ test("proxy serializes calls in FIFO order, aborts queued calls without running 
   }
 });
 
+// specs/plugin-ui.md#tool-proxy
+for (const exposure of ["codemode", "deferred"] as const) {
+  test(`a ${exposure} tool of no MCP server runs through the proxy`, async (t) => {
+    const fx = makeFixture();
+    t.after(() => fx.cleanup());
+    const proxy = new PluginUiToolProxy({
+      cwd: fx.dir,
+      isProjectTrusted: true,
+      extensions: { sources: [], tools: [] },
+      builtinExtensions: [],
+      extraExtensionFactories: [
+        (pi) => {
+          pi.registerTool({
+            name: "custom_codemode",
+            label: "custom_codemode",
+            description: "A tool of no MCP server",
+            parameters: Type.Object({ text: Type.String() }),
+            exposure,
+            async execute(_id, params) {
+              return {
+                content: [{ type: "text", text: `${exposure}:${params.text}` }],
+                details: {},
+              };
+            },
+          });
+        },
+      ],
+    });
+    t.after(async () => {
+      await proxy.dispose();
+    });
+
+    const result = await proxy.call(
+      "custom_codemode",
+      { text: "hi" },
+      new AbortController().signal,
+      undefined,
+    );
+
+    assert.equal(result.isError, false, JSON.stringify(result.result.content));
+    assert.deepEqual(result.result.content, [{ type: "text", text: `${exposure}:hi` }]);
+  });
+}
+
 test("extension load failure in proxy rejects only its tool and does not break direct tools", async () => {
   const fx = makeFixture();
   let proxy: PluginUiToolProxy | undefined;

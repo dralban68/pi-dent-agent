@@ -63,7 +63,6 @@ interface QueuedProxyItem {
   args: unknown;
   signal: AbortSignal;
   session: AgentSession;
-  mcp: boolean;
   resolve: (outcome: NestedCallOutcome) => void;
   reject: (error: Error) => void;
   onQueuedAbort: () => void;
@@ -226,7 +225,6 @@ export class PluginUiToolProxy {
         args,
         signal,
         session,
-        mcp: mcpDeadline !== undefined,
         resolve,
         reject,
         onQueuedAbort: () => {
@@ -500,8 +498,8 @@ export class PluginUiToolProxy {
     try {
       if (this.disposed) throw new Error("Plugin UI proxy session ended");
       if (item.signal.aborted) throw new Error("Tool call aborted");
-      // Pi does not declare codemode/deferred tools to a provider by default.
-      const exposure = item.mcp ? session.getToolDefinition(item.name)?.exposure : undefined;
+      // Pi declares no codemode or deferred tool to a provider by default, whatever its source.
+      const exposure = session.getToolDefinition(item.name)?.exposure;
       if (exposure === "codemode" || exposure === "deferred") {
         const active = session.getActiveToolNames();
         if (!active.includes(item.name)) {
