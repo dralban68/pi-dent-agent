@@ -15,8 +15,8 @@ are in the term registry, [.pi/pi-dent/terms.yaml](../.pi/pi-dent/terms.yaml).
 - Reach another session: `Fleet`. Reach the same session later: `Schedule` (main session only; a
   schedule is neither a task nor a `Fleet` message, and it outlives a reload but not its session).
 - Read what the boot snapshot cataloged: `Skill` (skill catalog). Read a plugin, admitted at boot
-  or by a later read of the layers: `Plugin` (live catalog,
-  [plugin-ui.md, plugin admission](../specs/plugin-ui.md#plugin-admission)).
+  or by a late read: `Plugin` (live catalog,
+  [plugin.md, live catalog](../specs/plugin.md#live-catalog)).
 - Report on the invoking session, its models, and billing: `Session`.
 - Ask the user mid-turn and wait for the answers: `AskUserQuestion` (main session only: a panel
   in the terminal, host dialogs in RPC mode, not offered to the model without a user interface;
@@ -226,7 +226,9 @@ plugin
 - Plugin admission order is the order of admitted plugins by their `plugins` key; it orders plugin
   skills and other plugin contributions.
 - A skill's body is the `SKILL.md` text after its frontmatter, which `Skill` returns.
-- Catalogs are fixed for the boot window, but not every file is: which reads come from the boot
+- Catalogs are fixed for the boot window, but not every namespace or file is: a namespace the
+  plugin catalog lacks is resolved through the live catalog, one per extension instance
+  ([plugin.md, live catalog](../specs/plugin.md#live-catalog)), and which reads come from the boot
   snapshot and which are fresh is in [plugin.md, plugin catalog](../specs/plugin.md#plugin-catalog).
 - A slash command is a host command, an extension command (pi-dent's own), or a plugin command.
 - The plugin inventory is the same discovery run on request for another program: every plugin

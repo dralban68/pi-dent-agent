@@ -682,8 +682,8 @@ export function discoverPlugins(config: BootConfig, diagnostics: Diagnostic[]): 
 }
 
 /**
- * The catalog a fresh configuration read discovers, with the diagnostics of both the read and the
- * discovery (specs/plugin-ui.md#plugin-admission).
+ * The catalog a late read discovers, with the diagnostics of both the read and the discovery
+ * (specs/plugin.md#live-catalog).
  */
 export interface FreshPluginCatalog {
   byNamespace: Map<string, PluginEntry>;
@@ -692,8 +692,8 @@ export interface FreshPluginCatalog {
 
 /**
  * Read the configuration from disk and discover its plugins, ignoring the boot snapshot: the
- * late admission tier of a plugin UI `run` and the plugin catalog event
- * (specs/plugin-ui.md#plugin-admission, specs/plugin-ui.md#extension-event-seam).
+ * late-read tier of a plugin UI `run` and the plugin catalog event
+ * (specs/plugin.md#live-catalog, specs/plugin-ui.md#extension-event-seam).
  */
 export function readFreshPluginCatalog(cwd: string): FreshPluginCatalog {
   const { config } = readConfigDetailed(cwd);
@@ -703,7 +703,7 @@ export function readFreshPluginCatalog(cwd: string): FreshPluginCatalog {
 }
 
 /**
- * The live catalog's verdict on one namespace (specs/plugin-ui.md#plugin-admission): the plugin it
+ * The live catalog's verdict on one namespace (specs/plugin.md#live-catalog): the plugin it
  * resolved, no plugin with the diagnostics of the read that looked, or the text of the value the
  * read threw.
  */
@@ -721,25 +721,25 @@ export interface LiveCatalogEntry {
 export interface LivePluginCatalogOptions {
   /** The boot snapshot's plugin catalog: its entries win and are never re-read. */
   pluginIndex: ReadonlyMap<string, PluginEntry>;
-  /** The directory whose configuration layers a fresh read consults: the boot read's working directory. */
+  /** The directory whose configuration layers a late read consults: the boot read's working directory. */
   cwd: string;
-  /** The fresh configuration read; none when this surface must not read the layers again. */
+  /** The late configuration read; none when this surface must not read the layers again. */
   read?: ((cwd: string) => FreshPluginCatalog) | undefined;
-  /** Reports one diagnostic of a fresh read (specs/config-file.md#diagnostics). */
+  /** Reports one diagnostic of a late read (specs/config-file.md#diagnostics). */
   reportDiagnostic?: ((diagnostic: Diagnostic) => void) | undefined;
 }
 
 /**
  * The one live catalog an extension instance's plugin surfaces resolve namespaces from
- * (specs/plugin-ui.md#plugin-admission): the boot snapshot's plugin catalog, plus the plugins a
- * fresh read resolved, remembered apart from that catalog.
+ * (specs/plugin.md#live-catalog): the boot snapshot's plugin catalog, plus the plugins a late
+ * read resolved, remembered apart from that catalog.
  */
 export class LivePluginCatalog {
   private readonly pluginIndex: ReadonlyMap<string, PluginEntry>;
   private readonly cwd: string;
   private readonly read: ((cwd: string) => FreshPluginCatalog) | undefined;
   private readonly reportDiagnostic: ((diagnostic: Diagnostic) => void) | undefined;
-  /** Namespaces this instance resolved from a fresh read (specs/plugin-ui.md#plugin-admission). */
+  /** Namespaces this instance resolved from a late read (specs/plugin.md#live-catalog). */
   private readonly late = new Map<string, PluginEntry>();
 
   constructor(options: LivePluginCatalogOptions) {
@@ -751,7 +751,7 @@ export class LivePluginCatalog {
 
   /**
    * The plugin a namespace resolves to: a boot entry, a remembered late entry, or the plugin of one
-   * fresh read, which is remembered (specs/plugin-ui.md#plugin-admission).
+   * late read, which is remembered (specs/plugin.md#live-catalog).
    */
   resolve(namespace: string): LivePluginResolution {
     const boot = this.pluginIndex.get(namespace);
@@ -769,7 +769,7 @@ export class LivePluginCatalog {
 
   /**
    * The boot entries in plugin admission order, then the remembered ones sorted by namespace, after
-   * one fresh read replaces them and forgets the namespaces it no longer declares
+   * one late read replaces them and forgets the namespaces it no longer declares
    * (specs/plugin-ui.md#extension-event-seam).
    */
   entries(): LiveCatalogEntry[] {
@@ -793,15 +793,15 @@ export class LivePluginCatalog {
 
   /**
    * Forget a remembered entry, so the next resolution of its namespace reads again
-   * (specs/plugin-ui.md#plugin-admission).
+   * (specs/plugin.md#live-catalog).
    */
   forget(namespace: string): void {
     this.late.delete(namespace);
   }
 
   /**
-   * One fresh configuration read, with every diagnostic reported once through this instance's
-   * reporter; `undefined` when this surface holds no fresh read (specs/plugin-ui.md#plugin-admission).
+   * One late configuration read, with every diagnostic reported once through this instance's
+   * reporter; `undefined` when this surface holds no late read (specs/plugin.md#live-catalog).
    */
   private readConfiguration():
     | { ok: true; catalog: FreshPluginCatalog }
@@ -829,7 +829,7 @@ export class LivePluginCatalog {
     try {
       report(diagnostic);
     } catch (error) {
-      // A failed notification must not take the surface down (specs/plugin-ui.md#plugin-admission).
+      // A failed notification must not take the surface down (specs/plugin.md#live-catalog).
       process.stderr.write(
         `pi-dent: failed to report the plugin diagnostic: ${errorMessage(error)}\n`,
       );
@@ -837,7 +837,7 @@ export class LivePluginCatalog {
   }
 
   /**
-   * One fresh read for the catalog event: it replaces the remembered entry of every namespace the
+   * One late read for the catalog event: it replaces the remembered entry of every namespace the
    * read declares outside the boot catalog and forgets the remembered ones it no longer declares
    * (specs/plugin-ui.md#extension-event-seam).
    */
@@ -863,7 +863,7 @@ export class LivePluginCatalog {
 
 /**
  * The text of a thrown value for a failure message: its string `message` when it has one, else the
- * value as a string (specs/plugin-ui.md#plugin-admission).
+ * value as a string (specs/plugin.md#live-catalog).
  */
 function thrownValueText(error: unknown): string {
   if (isPlainObject(error) && typeof error.message === "string") return error.message;

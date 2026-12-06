@@ -152,7 +152,7 @@ const CONFIG_ENV_KEYS = [
 
 /**
  * Runs `fn` with the configuration read's environment set to `home` and no `PI_DENT_*` override, so a
- * boot and a fresh read see the temporary layers only (specs/plugin-ui.md#plugin-admission), and
+ * boot and a late read see the temporary layers only (specs/plugin.md#live-catalog), and
  * restores it afterwards.
  */
 async function withConfigEnvironment<T>(home: string, fn: () => Promise<T>): Promise<T> {
@@ -218,15 +218,15 @@ function makePluginDir(parent: string, dir: string, name = dir): PluginEntry {
 
 interface LateReadStub {
   admission: LivePluginCatalog;
-  /** How many times the controller asked for a fresh configuration read. */
+  /** How many times the controller asked for a late configuration read. */
   reads: number;
   /** The diagnostics the controller passed to the diagnostic reporter. */
   reported: Diagnostic[];
 }
 
 /**
- * A live catalog over `pluginIndex` whose fresh read answers `answer` with the read's 0-based index
- * (specs/plugin-ui.md#plugin-admission).
+ * A live catalog over `pluginIndex` whose late read answers `answer` with the read's 0-based index
+ * (specs/plugin.md#live-catalog).
  */
 function makeLateRead(
   pluginIndex: ReadonlyMap<string, PluginEntry>,
@@ -346,7 +346,7 @@ function makeExtensionContext(cwd: string): unknown {
   };
 }
 
-// specs/plugin-ui.md#plugin-admission: index.ts wires one live catalog into every plugin surface of
+// specs/plugin.md#live-catalog: index.ts wires one live catalog into every plugin surface of
 // an extension instance, so a plugin a layer declares after boot is served by its Script tool, its
 // catalog event and its `run`, through the real constructor call sites.
 test("one live catalog serves Script, the catalog event and run of one extension instance", async () => {
@@ -418,7 +418,7 @@ test("one live catalog serves Script, the catalog event and run of one extension
         }),
       );
 
-      // Script resolves it from a fresh read and runs the script.
+      // Script resolves it from a late read and runs the script.
       const script = (await must(tools.get("Script")).execute(
         "call-1",
         { plugin: "live", path: "scripts/run.ts" },
@@ -765,7 +765,7 @@ test("extension registers dent-ui command and gates execution to RPC mode", asyn
   try {
     // The boot window is already open: the catalog-event test above opened it with its own
     // isolated boot project, whose layers alone every later configuration read sees
-    // (specs/plugin-ui.md#plugin-admission). This test asserts registration, gating and the
+    // (specs/plugin.md#live-catalog). This test asserts registration, gating and the
     // not-found reply against that boot cwd.
     await withConfigEnvironment(env.home, () =>
       withProjectDirectory(env.project, async () => {
@@ -1316,7 +1316,7 @@ test("orders the catalog event's boot entries first and its late entries by name
   }
 });
 
-// specs/plugin-ui.md#extension-event-seam: an instance with no fresh read answers with the boot
+// specs/plugin-ui.md#extension-event-seam: an instance with no late read answers with the boot
 // entries alone.
 test("lists only the boot entries when the instance holds no late read", () => {
   const fx = makePluginFixture();
@@ -1345,7 +1345,7 @@ test("keeps the boot entry for a namespace a late read declares too", () => {
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a namespace the catalog event listed resolves without a
+// specs/plugin.md#live-catalog: a namespace the catalog event listed resolves without a
 // further read, because both paths share one store.
 test("runs a plugin the catalog event listed without reading the configuration again", async () => {
   const fx = makePluginFixture();
@@ -1460,7 +1460,7 @@ test("reports a throwing catalog read and keeps the remembered late entries", ()
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: the boot catalog is the first tier, and a hit in it never
+// specs/plugin.md#live-catalog: the boot catalog is the first tier, and a hit in it never
 // reads the configuration again.
 test("admits a boot catalog plugin without reading the configuration", async () => {
   const fx = makePluginFixture();
@@ -1484,8 +1484,8 @@ test("admits a boot catalog plugin without reading the configuration", async () 
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a namespace outside the boot catalog resolves from a fresh
-// configuration read, and the boot catalog keeps exactly what it had.
+// specs/plugin.md#live-catalog: a namespace outside the boot catalog resolves from a late
+// read, and the boot catalog keeps exactly what it had.
 test("runs a plugin registered after boot without changing the boot catalog", async () => {
   const fx = makePluginFixture();
   try {
@@ -1511,7 +1511,7 @@ test("runs a plugin registered after boot without changing the boot catalog", as
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: the late read is synchronous, so two requests for one
+// specs/plugin.md#live-catalog: the late read is synchronous, so two requests for one
 // namespace cannot overlap and the second reads nothing.
 test("serves two requests for one late namespace from a single read", async () => {
   const fx = makePluginFixture();
@@ -1541,8 +1541,8 @@ test("serves two requests for one late namespace from a single read", async () =
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a namespace no layer declares is reported with the late
-// read's diagnostics, which the diagnostic reporter receives as well.
+// specs/plugin-ui.md#plugin-admission, specs/plugin.md#live-catalog: a namespace no layer declares is
+// reported with the late read's diagnostics, which the diagnostic reporter receives as well.
 test("names the late read's diagnostics when no configuration layer declares the plugin", async () => {
   const fx = makePluginFixture();
   try {
@@ -1569,8 +1569,9 @@ test("names the late read's diagnostics when no configuration layer declares the
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: the not-found text carries no suffix when the read
-// produced no diagnostic, and every diagnostic of a resolving read is still reported.
+// specs/plugin-ui.md#plugin-admission, specs/plugin.md#live-catalog: the not-found text carries no
+// suffix when the read produced no diagnostic, and every diagnostic of a resolving read is still
+// reported.
 test("reports the diagnostics of a late read that resolves the plugin", async () => {
   const fx = makePluginFixture();
   try {
@@ -1642,7 +1643,7 @@ test("refuses a late plugin whose root differs and forgets it", async () => {
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a namespace no layer declares is not remembered, so the
+// specs/plugin.md#live-catalog: a namespace no layer declares is not remembered, so the
 // next request reads the fixed configuration and runs.
 test("does not remember a late read that found nothing", async () => {
   const fx = makePluginFixture();
@@ -1676,7 +1677,7 @@ test("does not remember a late read that found nothing", async () => {
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a thrown late read is reported and remembered as nothing.
+// specs/plugin.md#live-catalog: a thrown late read is reported and remembered as nothing.
 test("reports a late read that throws and retries on the next request", async () => {
   const fx = makePluginFixture();
   try {
@@ -1745,7 +1746,7 @@ test("names a thrown value's message or its string form when the late read throw
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a diagnostic reporter that throws neither escapes the
+// specs/plugin.md#live-catalog: a diagnostic reporter that throws neither escapes the
 // command nor stops the remaining diagnostics; the failure goes to stderr.
 test("reports the remaining diagnostics past a throwing diagnostic reporter", async () => {
   const fx = makePluginFixture();
@@ -1800,8 +1801,9 @@ test("reports the remaining diagnostics past a throwing diagnostic reporter", as
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a boot namespace with the wrong root is refused without a
-// read, and a namespace that is not a non-empty string never reaches the late read.
+// specs/plugin-ui.md#plugin-admission, specs/plugin.md#live-catalog: a boot namespace with the wrong
+// root is refused without a read, and a namespace that is not a non-empty string never reaches the
+// late read.
 test("refuses a boot root mismatch and an empty namespace without reading the configuration", async () => {
   const fx = makePluginFixture();
   try {
@@ -1827,7 +1829,7 @@ test("refuses a boot root mismatch and an empty namespace without reading the co
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: the late read is the boot read's own path — the layers
+// specs/plugin.md#live-catalog: the late read is the boot read's own path — the layers
 // fresh from disk, a layer-relative plugins path, and discovery — so a plugin added to a layer
 // after boot runs without a restart.
 test("runs a plugin a configuration layer declares after boot", async () => {
@@ -1868,7 +1870,7 @@ test("runs a plugin a configuration layer declares after boot", async () => {
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: the layers a late read consults are the boot directory's, not
+// specs/plugin.md#live-catalog: the layers a late read consults are the boot directory's, not
 // the invoking session's working directory.
 test("reads the late plugin's layers from the boot directory, not the session's", async () => {
   const env = makeEnvironmentRoot("pi-dent-plugin-ui-bootcwd-");

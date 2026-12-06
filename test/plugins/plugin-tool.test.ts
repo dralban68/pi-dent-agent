@@ -30,7 +30,7 @@ interface Fixture {
 function makeFixture(
   namespaces: string[],
   options?: {
-    /** The fresh configuration read (specs/plugin-ui.md#plugin-admission); none by default. */
+    /** The late configuration read (specs/plugin.md#live-catalog); none by default. */
     read?: (cwd: string) => FreshPluginCatalog;
     reportDiagnostic?: (diagnostic: Diagnostic) => void;
   },
@@ -142,7 +142,7 @@ test("reads a resource of a plugin a configuration layer declares after boot", a
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a namespace the boot catalog holds never reads the layers.
+// specs/plugin.md#live-catalog: a namespace the boot catalog holds never reads the layers.
 test("reads a boot catalog plugin without a configuration read", async () => {
   const counter = countingRead();
   const fixture = makeFixture(["alpha"], { read: counter.read });
@@ -157,7 +157,7 @@ test("reads a boot catalog plugin without a configuration read", async () => {
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a read that throws is reported as one warning and the
+// specs/plugin.md#live-catalog: a read that throws is reported as one warning and the
 // failure carries no plugin.
 test("unknown plugin: a failed configuration read reports one warning and no plugin", async () => {
   const reported: Diagnostic[] = [];

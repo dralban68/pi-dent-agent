@@ -996,12 +996,12 @@ test("a dispatch that fails after its registry ended settles the adopted row", a
 
 // --- specs/agent-tool.md#child-session: the child's warning channel ----------------------------------
 
-// specs/plugin-ui.md#plugin-admission: a child session's Plugin and Script tools share the
+// specs/plugin.md#live-catalog: a child session's Plugin and Script tools share the
 // extension instance's live catalog, so a plugin a layer declares after boot serves both, and the
 // one read reports its diagnostics once through the extension instance's reporter.
 test("a child's Plugin and Script tools resolve a plugin admitted after boot from one read", async () => {
   const { root, sessionFile } = newRoot();
-  // A project layer the fresh read finds: it admits `ghost` and carries one unknown root key, so the
+  // A project layer the late read finds: it admits `ghost` and carries one unknown root key, so the
   // read reports a diagnostic.
   const { home: configHome, pluginRoot } = writeConfigLayer(root, "ghost");
   mkdirSync(join(pluginRoot, "commands"), { recursive: true });

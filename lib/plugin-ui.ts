@@ -483,7 +483,7 @@ export class PluginUiController {
 
   /**
    * The plugin catalog a synchronous extension event answers with: the boot entries in plugin
-   * admission order, then the plugins one fresh read resolves for a namespace outside the boot
+   * admission order, then the plugins one late read resolves for a namespace outside the boot
    * catalog, sorted by namespace (specs/plugin-ui.md#extension-event-seam).
    */
   catalog(): PluginCatalogEntry[] {
@@ -492,8 +492,8 @@ export class PluginUiController {
 
   /**
    * The plugin a `run` request names: the boot entry when the catalog holds one, else a namespace
-   * resolved from a fresh configuration read and remembered for the life of this extension
-   * instance (specs/plugin-ui.md#plugin-admission).
+   * resolved from a late read and remembered for the life of this extension instance
+   * (specs/plugin.md#live-catalog).
    */
   private admitPlugin(namespace: string): PluginResolution {
     const resolution = this.live.resolve(namespace);

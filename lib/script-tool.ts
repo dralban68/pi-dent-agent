@@ -101,7 +101,7 @@ export function resolveScriptTimeout(
 }
 
 interface ScriptToolDeps {
-  /** The live catalog a `plugin` source resolves from (specs/plugin-ui.md#plugin-admission). */
+  /** The live catalog a `plugin` source resolves from (specs/plugin.md#live-catalog). */
   catalog: LivePluginCatalog;
   registry: () => TaskRegistry;
   hostProvider: () => HostSession | undefined;
