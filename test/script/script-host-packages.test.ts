@@ -192,6 +192,31 @@ test("hostPackages: a manifest that is not a JSON object refuses its entry and k
   }
 });
 
+// specs/script-tool.md#execution-model: the description follows an accepted specifier with its own
+// note; a package named after an `Object.prototype` key has none, and inherits none.
+test("Script: a host package named constructor or toString gets no inherited note", () => {
+  const p = makePackages();
+  const saved = process.env[ENV];
+  const names = ["constructor", "toString"];
+  for (const name of names) {
+    mkdirSync(join(p.root, name));
+    writeFileSync(join(p.root, name, "package.json"), JSON.stringify({ name }));
+    writeFileSync(join(p.root, name, "index.js"), "exports.value = 1;");
+  }
+  process.env[ENV] = JSON.stringify(
+    Object.fromEntries(names.map((name) => [name, join(p.root, name)])),
+  );
+  try {
+    const tool = makeTool(p.root);
+    assert.match(tool.description, /the host packages constructor, toString; any other package/);
+    assert.doesNotMatch(tool.description, /native code/);
+  } finally {
+    if (saved === undefined) delete process.env[ENV];
+    else process.env[ENV] = saved;
+    p.cleanup();
+  }
+});
+
 // specs/script-tool.md#execution-model: a `.` export target Node would refuse — one that is not a
 // `./` path, has a `..` segment, or resolves outside the package directory — refuses the entry,
 // even when a file is at the path it names.
