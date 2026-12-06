@@ -1273,6 +1273,20 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: late-read
+    label: late read
+    meaning: "A read of the configuration layers after boot, made to resolve a plugin namespace the plugin catalog does not hold"
+    owner: specs/plugin.md
+    group: Plugins
+    key: shared
+    status: active
+    reject:
+      - fresh read
+    distinguish:
+      - live-catalog
+    history:
+      - date: 2026-12-06
+        op: add
   - id: layer
     label: layer
     meaning: One of the configuration file positions merged into the configuration
@@ -1383,7 +1397,7 @@ terms:
   - id: live-catalog
     label: live catalog
     meaning: "The plugins one extension instance resolves: those the boot snapshot admitted and those a later read of the layers admitted after it"
-    owner: specs/plugin-ui.md
+    owner: specs/plugin.md
     group: Plugins
     key: shared
     status: active
@@ -1392,6 +1406,10 @@ terms:
     history:
       - date: 2026-12-06
         op: add
+      - date: 2026-12-06
+        op: reown
+        from: specs/plugin-ui.md
+        to: specs/plugin.md
   - id: live-session
     label: live session
     meaning: A session with a non-hidden record in the local session store whose owner process is not gone
