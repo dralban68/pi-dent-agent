@@ -11,7 +11,7 @@ import type { Diagnostic } from "../../lib/util.ts";
 import type { SkillEntry } from "../../lib/catalogs.ts";
 import { makePluginTool, makeSkillTool, pluginParameterSchema } from "../../lib/tools.ts";
 import { withConfigHome, writeConfigLayer } from "../support/config-layer.ts";
-import { livePluginCatalog } from "../support/plugin-catalog.ts";
+import { countingRead, livePluginCatalog } from "../support/plugin-catalog.ts";
 import { at, must } from "../support/must.ts";
 
 /**
@@ -30,7 +30,6 @@ interface Fixture {
 function makeFixture(
   namespaces: string[],
   options?: {
-    cwd?: string;
     /** The fresh configuration read (specs/plugin-ui.md#plugin-admission); none by default. */
     read?: (cwd: string) => FreshPluginCatalog;
     reportDiagnostic?: (diagnostic: Diagnostic) => void;
@@ -47,7 +46,7 @@ function makeFixture(
     tool: makePluginTool(
       livePluginCatalog({
         pluginIndex,
-        cwd: options?.cwd ?? root,
+        cwd: root,
         ...(options?.read === undefined ? {} : { read: options.read }),
         ...(options?.reportDiagnostic === undefined
           ? {}
@@ -145,19 +144,14 @@ test("reads a resource of a plugin a configuration layer declares after boot", a
 
 // specs/plugin-ui.md#plugin-admission: a namespace the boot catalog holds never reads the layers.
 test("reads a boot catalog plugin without a configuration read", async () => {
-  const reported: Diagnostic[] = [];
-  // A boot cwd no read can use: a read would throw and report, so a clean read proves none happened.
-  const fixture = makeFixture(["alpha"], {
-    read: readFreshPluginCatalog,
-    cwd: 42 as unknown as string,
-    reportDiagnostic: (diagnostic) => reported.push(diagnostic),
-  });
+  const counter = countingRead();
+  const fixture = makeFixture(["alpha"], { read: counter.read });
   try {
     writeFileSync(join(fixture.entry("alpha").root, "README.md"), "alpha readme");
     const result = await call(fixture, { plugin: "alpha", path: "README.md" });
     assert.equal(result.isError, undefined, textOf(result));
     assert.equal(textOf(result), "alpha readme");
-    assert.deepEqual(reported, []);
+    assert.equal(counter.reads, 0);
   } finally {
     fixture.cleanup();
   }
@@ -165,13 +159,12 @@ test("reads a boot catalog plugin without a configuration read", async () => {
 
 // specs/plugin-ui.md#plugin-admission: a read that throws is reported as one warning and the
 // failure carries no plugin.
-test("unknown plugin: a failed configuration read reports one warning and no hint", async () => {
+test("unknown plugin: a failed configuration read reports one warning and no plugin", async () => {
   const reported: Diagnostic[] = [];
-  // Every on-disk shape of a broken layer (a directory, an unreadable entry, a symlink loop) is a
-  // diagnostic of the layer read, not a throw; the catch guards a read it cannot perform at all.
   const fixture = makeFixture(["alpha"], {
-    read: readFreshPluginCatalog,
-    cwd: 42 as unknown as string,
+    read: () => {
+      throw new Error("no configuration could be read");
+    },
     reportDiagnostic: (diagnostic) => reported.push(diagnostic),
   });
   try {
@@ -181,15 +174,9 @@ test("unknown plugin: a failed configuration read reports one warning and no hin
     assert.equal(reported.length, 1);
     const warning = must(reported[0]);
     assert.equal(warning.level, "warning");
-    assert.ok(
-      warning.message.startsWith(
-        "plugin-ui: failed to read the configuration for the plugin lookup: ",
-      ),
+    assert.equal(
       warning.message,
-    );
-    assert.ok(
-      warning.message.length >
-        "plugin-ui: failed to read the configuration for the plugin lookup: ".length,
+      "plugin: failed to read the configuration for the plugin lookup: no configuration could be read",
     );
   } finally {
     fixture.cleanup();

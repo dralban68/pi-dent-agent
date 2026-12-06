@@ -2,6 +2,25 @@ import { LivePluginCatalog, type FreshPluginCatalog, type PluginEntry } from "..
 import type { Diagnostic } from "../../lib/util.ts";
 
 /**
+ * A fresh read that counts its calls and resolves nothing (specs/plugin-ui.md#plugin-admission): a
+ * surface that reads at all is the finding.
+ */
+export function countingRead(): {
+  read: (cwd: string) => FreshPluginCatalog;
+  /** How many times a surface asked for a fresh configuration read. */
+  reads: number;
+} {
+  const counter = {
+    reads: 0,
+    read: (): FreshPluginCatalog => {
+      counter.reads += 1;
+      return { byNamespace: new Map(), diagnostics: [] };
+    },
+  };
+  return counter;
+}
+
+/**
  * The live catalog a tool under test resolves plugin namespaces from
  * (specs/plugin-ui.md#plugin-admission): a boot catalog and, when given, the fresh read and the
  * diagnostic reporter of the extension instance.
