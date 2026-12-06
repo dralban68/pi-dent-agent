@@ -42,7 +42,8 @@ script execution and termination by [script-tool.md](script-tool.md).
   - `cwd` the invoking session's working directory,
   - `input` `{ "ui": <data> }`, with absent or `undefined` `data` taken as `null` (the agent
     imposes no payload cap on incoming `run` `data`),
-  - the bundled packages and host packages available ([script-tool.md, execution model](script-tool.md#execution-model)),
+  - the bundled packages and host packages available, host-package problems being diagnostics
+    instead of `stderr` lines ([script-tool.md, execution model](script-tool.md#execution-model)),
   - no time limit,
   - tool functions per [tool functions](#tool-functions), or the `tools` supplied by a run override ([extension event seam](#extension-event-seam)),
   - `dent.state` per [plugin-state.md, the `dent.state` binding](plugin-state.md#dent-state) (using the override's

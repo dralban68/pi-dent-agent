@@ -263,3 +263,31 @@ test("Script imports host packages and reports refused entries on stderr", async
     p.cleanup();
   }
 });
+
+// specs/script-tool.md#execution-model: a Script call writes its problems on every call.
+test("Script writes a host-package problem to stderr on every call", async () => {
+  const p = makePackages();
+  const saved = process.env[ENV];
+  process.env[ENV] = JSON.stringify({ relative: "hostpkg" });
+  try {
+    const tool = makeTool(p.root);
+    for (const id of ["call-1", "call-2"]) {
+      const r: ToolResult = await tool.execute(
+        id,
+        { cwd: p.root, code: "export default 1;" } as never,
+        undefined,
+        undefined,
+        undefined as unknown as ExtensionToolContext,
+      );
+      assert.equal(r.details.exitReason, "ok", JSON.stringify(r.content));
+      assert.match(
+        String(r.details.stderr),
+        /^PI_DENT_SCRIPT_PACKAGES: relative: "hostpkg" is not an absolute path/,
+      );
+    }
+  } finally {
+    if (saved === undefined) delete process.env[ENV];
+    else process.env[ENV] = saved;
+    p.cleanup();
+  }
+});

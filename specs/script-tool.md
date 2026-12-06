@@ -135,8 +135,8 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   | A `.` export names no file                                                   | `<key>: its "." export <path> is not a file`                                                 |
   | The path of a `/<subpath>` key is not an existing file                       | `<key>: <path> is not a file`                                                                |
 
-  A plugin UI call ([plugin-ui.md, `run`](plugin-ui.md#run)) imports the host packages of the same
-  value, and its problems are `warning` diagnostics ([config-file.md, diagnostics](config-file.md#diagnostics)),
+  A plugin UI call ([plugin-ui.md, `run`](plugin-ui.md#run)) imports the host packages of
+  `PI_DENT_SCRIPT_PACKAGES` as read at that call, and its problems are `warning` diagnostics ([config-file.md, diagnostics](config-file.md#diagnostics)),
   not `stderr` lines: the call MUST report each distinct problem line
   `PI_DENT_SCRIPT_PACKAGES: <problem>` as one diagnostic whose message is exactly that line, in
   production order, and MUST NOT report a problem line that it or an earlier plugin UI call of the
