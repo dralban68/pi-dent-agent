@@ -1076,7 +1076,7 @@ export default function (pi: ExtensionAPI) {
   registerOwnedTool(
     makeTaskTool({ registry: () => engine.registry, ledger: () => ledgerHolder.ledger }),
   );
-  registerOwnedTool(makePluginTool(boot));
+  registerOwnedTool(makePluginTool(boot, reportDiagnostic));
   registerOwnedTool(makeFleetTool({ fleet, hostProvider: () => currentHost }));
   registerOwnedTool(
     makeSessionTool({
@@ -1112,6 +1112,8 @@ export default function (pi: ExtensionAPI) {
       agentDir: agentDirForHost,
       // specs/script-tool.md#configuration; its diagnostics are boot diagnostics.
       toolsAllow: () => scriptToolsAllow,
+      // specs/script-tool.md#validation: the diagnostics of the read behind the unknown-plugin hint.
+      reportDiagnostic,
     }),
   );
   registerOwnedTool(

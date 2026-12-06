@@ -703,6 +703,32 @@ export function readFreshPluginCatalog(cwd: string): FreshPluginCatalog {
 }
 
 /**
+ * The tail an unknown-plugin error gains when a configuration read fresh from disk declares the
+ * namespace (specs/script-tool.md#validation, specs/plugin-tool.md#execution-contract): the read
+ * reported through `reportDiagnostic`, and the hint when its catalog admits `namespace`.
+ */
+export function freshNamespaceHint(
+  boot: { cwd: string },
+  namespace: string,
+  reportDiagnostic: (diagnostic: Diagnostic) => void,
+): string {
+  let read: FreshPluginCatalog;
+  try {
+    read = readFreshPluginCatalog(boot.cwd);
+  } catch (error) {
+    reportDiagnostic({
+      level: "warning",
+      message: `plugin-ui: failed to read the configuration for the plugin hint: ${errorMessage(error)}`,
+    });
+    return "";
+  }
+  for (const diagnostic of read.diagnostics) reportDiagnostic(diagnostic);
+  return read.byNamespace.has(namespace)
+    ? "; the configuration registers it — reload the agent to admit it"
+    : "";
+}
+
+/**
  * Tokenize a command argument string: its maximal runs of non-whitespace
  * characters, with no quoting and no escapes (specs/plugin.md#argument-substitution).
  */

@@ -158,7 +158,7 @@ test("tool functions: a nested call resolves to a frozen ToolResult", async () =
         };`,
     });
     assert.deepEqual(returnValue(result), {
-      keys: ["echo", "mcp__web__fetch"],
+      keys: ["echo", "mcp__web__fetch", "Script"],
       frozen: true,
       text: "line 1\nline 2",
       content: [
@@ -199,7 +199,7 @@ test("tool functions: script.tools.allow limits the bound tools", async () => {
   const f = makeFixture([objectTool("echo"), objectTool("mcp__a__x")], () => ok(""), ["mcp__*"]);
   try {
     const result = await f.run({ code: "Object.keys(tools)" });
-    assert.deepEqual(returnValue(result), ["mcp__a__x"]);
+    assert.deepEqual(returnValue(result), ["mcp__a__x", "Script"]);
   } finally {
     f.cleanup();
   }
@@ -247,6 +247,38 @@ test("tool functions: args that are not a JSON-compatible object reject with no 
       Array.from({ length: 7 }, () => expected),
     );
     assert.equal(f.calls.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/script-tool.md#bound-tools: an own enumerable property, last, that rejects without a
+// nested call, and no member of dent.toolTypes().
+test("tool functions: tools.Script rejects with the bound-tools message and is no declaration", async () => {
+  const f = makeFixture([objectTool("echo")], () => ok(""));
+  try {
+    const result = await f.run({
+      code: `
+        const error = await tools.Script({}).then(
+          () => "resolved",
+          (e) => ({ name: e.name, message: e.message, isError: e instanceof Error }),
+        );
+        export default {
+          keys: Object.keys(tools),
+          error,
+          declared: dent.toolTypes().includes("Script"),
+        };`,
+    });
+    assert.deepEqual(returnValue(result), {
+      keys: ["echo", "Script"],
+      error: {
+        name: "Error",
+        message: "tools.Script is not callable from a script; invoke the Script tool directly",
+        isError: true,
+      },
+      declared: false,
+    });
+    assert.equal(f.calls.length, 0, "no nested call");
   } finally {
     f.cleanup();
   }

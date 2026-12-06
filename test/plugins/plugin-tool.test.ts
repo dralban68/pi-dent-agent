@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { PluginEntry } from "../../lib/plugins.ts";
+import type { Diagnostic } from "../../lib/util.ts";
 import type { SkillEntry } from "../../lib/catalogs.ts";
 import { makePluginTool, makeSkillTool, pluginParameterSchema } from "../../lib/tools.ts";
 import { at, must } from "../support/must.ts";
@@ -23,7 +24,13 @@ interface Fixture {
   cleanup: () => void;
 }
 
-function makeFixture(namespaces: string[]): Fixture {
+function makeFixture(
+  namespaces: string[],
+  options?: {
+    cwd?: string;
+    reportDiagnostic?: (diagnostic: Diagnostic) => void;
+  },
+): Fixture {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-tool-"));
   const pluginIndex = new Map<string, PluginEntry>();
   for (const name of namespaces) {
@@ -31,9 +38,9 @@ function makeFixture(namespaces: string[]): Fixture {
     mkdirSync(pluginRoot);
     pluginIndex.set(name, { name, root: pluginRoot, commands: [] });
   }
-  const boot = { pluginIndex } as unknown as BootSnapshot;
+  const boot = { pluginIndex, cwd: options?.cwd ?? root } as unknown as BootSnapshot;
   return {
-    tool: makePluginTool(boot),
+    tool: makePluginTool(boot, options?.reportDiagnostic),
     root,
     entry: (name) => must(pluginIndex.get(name)),
     cleanup: () => rmSync(root, { recursive: true, force: true }),
@@ -88,6 +95,82 @@ test("unknown plugin with an empty catalog fails with (none)", async () => {
     const result = await call(fixture, { plugin: "zulu", path: "commands/a.md" });
     assert.equal(result.isError, true);
     assert.equal(textOf(result), 'unknown plugin "zulu". Known namespaces: (none)');
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+/**
+ * The environment a configuration read consults (lib/config.ts): the layers' home, the bundled
+ * layer, and the two liveness overrides, so a read inside a test sees its own layers only.
+ */
+const CONFIG_ENV_KEYS = [
+  "HOME",
+  "PI_DENT_BUNDLED_CONF",
+  "PI_DENT_AGENT_IDLE_TIMEOUT_MS",
+  "PI_DENT_AGENT_ABSOLUTE_TIMEOUT_MS",
+] as const;
+
+/** Runs `fn` with `home` as the configuration read's home and no override, restoring it afterwards. */
+async function withConfigHome<T>(home: string, fn: () => Promise<T>): Promise<T> {
+  const saved = CONFIG_ENV_KEYS.map((key) => [key, process.env[key]] as const);
+  process.env.HOME = home;
+  for (const key of CONFIG_ENV_KEYS) {
+    if (key !== "HOME") delete process.env[key];
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+/**
+ * A private home and a project layer under `root` declaring `namespace`, with one unknown root key
+ * so the read produces a diagnostic.
+ */
+function writeConfigLayer(root: string, namespace: string): string {
+  const home = join(root, "home");
+  mkdirSync(join(home, ".pi", "pi-dent"), { recursive: true });
+  const layerDir = join(root, ".pi", "pi-dent");
+  mkdirSync(layerDir, { recursive: true });
+  writeFileSync(
+    join(layerDir, "pi-dent.conf"),
+    JSON.stringify({ plugins: { [namespace]: { path: `../../${namespace}-plugin` } }, lateKey: 1 }),
+  );
+  const pluginRoot = join(root, `${namespace}-plugin`);
+  mkdirSync(pluginRoot, { recursive: true });
+  writeFileSync(join(pluginRoot, "plugin.json"), JSON.stringify({ name: namespace }));
+  return home;
+}
+
+// specs/plugin-tool.md#execution-contract: an unknown namespace a fresh configuration read
+// declares is hinted, and the read's diagnostics are reported.
+test("unknown plugin: a namespace a configuration layer declares gains the reload hint", async () => {
+  const reported: Diagnostic[] = [];
+  const fixture = makeFixture(["alpha"], {
+    reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+  });
+  try {
+    const home = writeConfigLayer(fixture.root, "late");
+    await withConfigHome(home, async () => {
+      const hinted = await call(fixture, { plugin: "late", path: "commands/a.md" });
+      assert.equal(hinted.isError, true);
+      assert.equal(
+        textOf(hinted),
+        'unknown plugin "late". Known namespaces: alpha; the configuration registers it — reload the agent to admit it',
+      );
+      assert.ok(
+        reported.some((diagnostic) => diagnostic.message.includes("lateKey")),
+        `the read's diagnostics are reported: ${JSON.stringify(reported)}`,
+      );
+      // A namespace in no layer gains no hint, though the read still happens.
+      const plain = await call(fixture, { plugin: "ghost", path: "commands/a.md" });
+      assert.equal(textOf(plain), 'unknown plugin "ghost". Known namespaces: alpha');
+    });
   } finally {
     fixture.cleanup();
   }

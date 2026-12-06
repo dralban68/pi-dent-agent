@@ -16,6 +16,7 @@ import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { HostSession } from "../../lib/host.ts";
 import type { PluginEntry } from "../../lib/plugins.ts";
+import type { Diagnostic } from "../../lib/util.ts";
 import { TaskRegistry, ScriptTaskRow } from "../../lib/registry.ts";
 import {
   makeScriptTool,
@@ -46,6 +47,7 @@ function makeFixture(
     extraEnv?: () => Record<string, string> | undefined;
     hostProvider?: () => HostSession | undefined;
     agentDir?: (host: HostSession) => string;
+    reportDiagnostic?: (diagnostic: Diagnostic) => void;
   },
   sessionId = "sess-test",
 ): Fixture {
@@ -57,7 +59,7 @@ function makeFixture(
     `export default input === undefined ? { help: true } : { echoed: input };`,
   );
   const plugin: PluginEntry = { name: "plug", root: pluginRoot, commands: [] };
-  const boot = { pluginIndex: new Map([["plug", plugin]]) } as unknown as BootSnapshot;
+  const boot = { pluginIndex: new Map([["plug", plugin]]), cwd: root } as unknown as BootSnapshot;
   const host: HostSession = {
     cwd: () => root,
     sessionId: () => sessionId,
@@ -317,6 +319,95 @@ test("source resolution: unknown plugin lists known namespaces", async () => {
   }
 });
 
+/**
+ * The environment a configuration read consults (lib/config.ts): the layers' home, the bundled
+ * layer, and the two liveness overrides, so a read inside a test sees its own layers only.
+ */
+const CONFIG_ENV_KEYS = [
+  "HOME",
+  "PI_DENT_BUNDLED_CONF",
+  "PI_DENT_AGENT_IDLE_TIMEOUT_MS",
+  "PI_DENT_AGENT_ABSOLUTE_TIMEOUT_MS",
+] as const;
+
+/** Runs `fn` with `home` as the configuration read's home and no override, restoring it afterwards. */
+async function withConfigHome<T>(home: string, fn: () => Promise<T>): Promise<T> {
+  const saved = CONFIG_ENV_KEYS.map((key) => [key, process.env[key]] as const);
+  process.env.HOME = home;
+  for (const key of CONFIG_ENV_KEYS) {
+    if (key !== "HOME") delete process.env[key];
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+/** A private home and a project layer declaring `namespace`, under the fixture's root. */
+function writeConfigLayer(root: string, namespace: string): { home: string } {
+  const home = join(root, "home");
+  mkdirSync(join(home, ".pi", "pi-dent"), { recursive: true });
+  const layerDir = join(root, ".pi", "pi-dent");
+  mkdirSync(layerDir, { recursive: true });
+  writeFileSync(
+    join(layerDir, "pi-dent.conf"),
+    JSON.stringify({ plugins: { [namespace]: { path: `../../${namespace}-plugin` } }, lateKey: 1 }),
+  );
+  const pluginRoot = join(root, `${namespace}-plugin`);
+  mkdirSync(join(pluginRoot, "scripts"), { recursive: true });
+  writeFileSync(join(pluginRoot, "plugin.json"), JSON.stringify({ name: namespace }));
+  return { home };
+}
+
+// specs/script-tool.md#validation: a namespace in no boot entry that a fresh configuration read
+// declares is hinted, and the read's diagnostics are reported.
+test("source resolution: an unknown plugin the configuration declares gains the reload hint", async () => {
+  const reported: Diagnostic[] = [];
+  const f = makeFixture({ reportDiagnostic: (diagnostic) => reported.push(diagnostic) });
+  try {
+    const { home } = writeConfigLayer(f.root, "late");
+    await withConfigHome(home, async () => {
+      const r = await call(f, { plugin: "late", path: "scripts/x.ts" });
+      assert.equal(r.isError, true);
+      assert.ok(
+        textOf(r).endsWith("; the configuration registers it — reload the agent to admit it"),
+        textOf(r),
+      );
+      assert.match(textOf(r), /^unknown plugin "late"\. Known namespaces: plug/);
+      assert.ok(
+        reported.some((diagnostic) => diagnostic.message.includes("lateKey")),
+        `the read's diagnostics are reported: ${JSON.stringify(reported)}`,
+      );
+    });
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/script-tool.md#validation: no layer declares the namespace, so the failure carries no hint.
+test("source resolution: an unknown plugin no configuration layer declares gains no hint", async () => {
+  const reported: Diagnostic[] = [];
+  const f = makeFixture({ reportDiagnostic: (diagnostic) => reported.push(diagnostic) });
+  try {
+    const { home } = writeConfigLayer(f.root, "late");
+    await withConfigHome(home, async () => {
+      const r = await call(f, { plugin: "ghost", path: "scripts/x.ts" });
+      assert.equal(r.isError, true);
+      assert.equal(textOf(r), 'unknown plugin "ghost". Known namespaces: plug');
+      assert.ok(
+        reported.some((diagnostic) => diagnostic.message.includes("lateKey")),
+        `the read still happens and reports: ${JSON.stringify(reported)}`,
+      );
+    });
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("source resolution: bad path shape rejected", async () => {
   const f = makeFixture();
   try {
@@ -414,6 +505,27 @@ test("execution: a script that fails to parse settles threw with a SyntaxError a
         code,
       );
     }
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("execution: a top-level return names the module contract's note", async () => {
+  // specs/script-tool.md#module-contract
+  const f = makeFixture();
+  try {
+    const r = await call(f, { code: "console.log('x');\nreturn 'y';" });
+    assert.equal(r.isError, true);
+    assert.equal(r.details.exitReason, "threw");
+    assert.equal(r.details.stdout, "", "never ran");
+    const first = String(r.details.stderr).split("\n")[0] ?? "";
+    assert.match(first, /^SyntaxError: .+\(.*__pi_dent_script__\.ts:2:\d+\)/, first);
+    assert.ok(
+      first.endsWith(
+        " — a script is an ES module: use export default instead of a top-level return",
+      ),
+      first,
+    );
   } finally {
     f.cleanup();
   }

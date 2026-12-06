@@ -20,8 +20,16 @@ import {
   type SessionUsageReport,
 } from "./task-ledger-wiring.ts";
 import { type SkillEntry, catalogLine } from "./catalogs.ts";
-import { errorCode, errorMessage, firstLine, isPlainObject, shortenSessionDir } from "./util.ts";
 import {
+  errorCode,
+  errorMessage,
+  firstLine,
+  isPlainObject,
+  shortenSessionDir,
+  type Diagnostic,
+} from "./util.ts";
+import {
+  freshNamespaceHint,
   relativeSegments,
   resolveContainedPath,
   resolvePluginResourcePath,
@@ -905,7 +913,10 @@ export function makeSkillTool(boot: BootSnapshot) {
   });
 }
 
-export function makePluginTool(boot: BootSnapshot) {
+export function makePluginTool(
+  boot: BootSnapshot,
+  reportDiagnostic?: (diagnostic: Diagnostic) => void,
+) {
   return defineTool({
     name: "Plugin",
     label: "Plugin",
@@ -920,9 +931,10 @@ export function makePluginTool(boot: BootSnapshot) {
       const plugin = boot.pluginIndex.get(name);
       if (!plugin) {
         const namespaces = [...boot.pluginIndex.keys()].toSorted();
-        return textError(
-          `unknown plugin "${name}". Known namespaces: ${namespaces.length > 0 ? namespaces.join(", ") : "(none)"}`,
-        );
+        const known = namespaces.length > 0 ? namespaces.join(", ") : "(none)";
+        const hint =
+          reportDiagnostic === undefined ? "" : freshNamespaceHint(boot, name, reportDiagnostic);
+        return textError(`unknown plugin "${name}". Known namespaces: ${known}${hint}`);
       }
       const path = params.path;
       if (path.trim() === "") {
