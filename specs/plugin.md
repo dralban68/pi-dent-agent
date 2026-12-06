@@ -295,7 +295,7 @@ A plugin README is the text of its root `README.md` file. It is documentation re
 no boot reads it, and it enters no boot snapshot, no system prompt and no catalog.
 
 - Only an admitted plugin ([plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery)) has a README.
-- The file is read as a contained path of the plugin root ([contained paths](#contained-paths)),
+- The inventory reads the file as a contained path of the plugin root ([contained paths](#contained-paths)),
   as [plugin context](#plugin-context) reads `context.md`: the same decoding, the same
   normalization, and the same outcomes and diagnostics, except that an empty one has neither;
   each names `README.md` in place of `context.md`. There is no size limit.
