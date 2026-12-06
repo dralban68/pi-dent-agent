@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
+import { ModelRuntime, type InlineExtension } from "@earendil-works/pi-coding-agent";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { getApiProvider, registerFauxProvider } from "@earendil-works/pi-ai/compat";
 import { readConfig } from "../../lib/config.ts";
+import { DispatchEngine, type BootSnapshot } from "../../lib/engine.ts";
+import type { HostSession } from "../../lib/host.ts";
 import { readPluginInventory } from "../../lib/plugin-inventory.ts";
 import {
   createPluginMcpRegistrar,
@@ -13,6 +18,8 @@ import {
 } from "../../lib/plugin-mcp.ts";
 import { discoverPlugins, type PluginEntry } from "../../lib/plugins.ts";
 import type { Diagnostic } from "../../lib/util.ts";
+import { engineDeps } from "../support/engine-deps.ts";
+import { at, must } from "../support/must.ts";
 
 /**
  * Plugin-declared HTTPS MCP servers per specs/plugin.md#plugin-manifest, specs/plugin.md#shape, and specs/plugin.md#mcp-servers.
@@ -496,4 +503,215 @@ test("specs/plugin.md#mcp-servers: the extension registers at session_start and 
 
   for (const handler of handlers.get("session_shutdown") ?? []) await handler();
   assert.deepEqual(unregistered, ["alpha-docs"]);
+});
+
+/**
+ * The sessions that differ (specs/plugin.md#mcp-servers) run here as real child sessions on a
+ * scripted faux provider: an injected probe records, per child session, whether the child loaded
+ * `builtin:mcp` and which MCP servers its session holds before its first run.
+ */
+
+// The children run in an isolated pi agent dir whose auth holds a key for the faux provider.
+const childrenAgentDir = mkdtempSync(join(tmpdir(), "pi-dent-plugin-mcp-children-"));
+writeFileSync(
+  join(childrenAgentDir, "auth.json"),
+  JSON.stringify({ faux: { type: "api_key", key: "k" } }),
+);
+process.env.PI_CODING_AGENT_DIR = childrenAgentDir;
+after(() => rmSync(childrenAgentDir, { recursive: true, force: true }));
+
+const faux = registerFauxProvider({ models: [{ id: "m" }], tokensPerSecond: 60 });
+after(() => faux.unregister());
+const realCreate = ModelRuntime.create.bind(ModelRuntime);
+ModelRuntime.create = async (options) => {
+  const runtime = await realCreate(options);
+  runtime.registerProvider(faux.models[0].provider, {
+    apiKey: "k",
+    baseUrl: "http://faux.invalid",
+    api: faux.api as never,
+    streamSimple: must(getApiProvider(faux.api as never)).streamSimple as never,
+    models: [
+      {
+        id: "m",
+        name: "m",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 100000,
+        maxTokens: 4096,
+      },
+    ],
+  });
+  return runtime;
+};
+const fauxModel = faux.getModel();
+
+/**
+ * The audit extensions: the probe is no built-in, so every child session loads it, the Fleet query
+ * child included, and records what that child registered; the built-in `mcp` entry loads only
+ * where a source names `builtin:mcp`.
+ */
+function childProbes(loaded: string[], servers: string[][]): InlineExtension[] {
+  return [
+    {
+      name: "mcp-probe",
+      factory: (pi) => {
+        pi.on("before_agent_start", () => {
+          servers.push(pi.getMcpServers().map((server) => server.name));
+        });
+      },
+    },
+    {
+      name: "mcp",
+      builtin: true,
+      replaceable: true,
+      factory: () => {
+        loaded.push("builtin:mcp");
+      },
+    },
+  ];
+}
+
+/** An admitted plugin whose single HTTPS server an `Agent` child registers. */
+function mcpPlugin(root: string): PluginEntry {
+  return {
+    name: "acme",
+    root: join(root, "acme"),
+    commands: [],
+    mcpServers: [{ name: "docs", url: "https://docs.example/mcp" }],
+  };
+}
+
+function bootWithPlugins(root: string, plugins: PluginEntry[]): BootSnapshot {
+  return {
+    cwd: root,
+    config: {
+      merged: {},
+      layers: {},
+      projectRoot: root,
+      diagnostics: [],
+      liveness: { idleTimeoutMs: 0, absoluteTimeoutMs: 0 },
+    },
+    agents: [],
+    agentIndex: new Map(),
+    skills: [],
+    skillIndex: new Map(),
+    plugins,
+    pluginIndex: new Map(plugins.map((plugin) => [plugin.name, plugin])),
+    diagnostics: [],
+    maxRecoveryRetries: 0,
+    sessionTtlDays: 30,
+  } as unknown as BootSnapshot;
+}
+
+function hostIn(root: string): HostSession {
+  return {
+    cwd: () => root,
+    sessionId: () => `sess-${Math.random().toString(36).slice(2)}`,
+    sessionFile: () => undefined,
+    sessionDir: () => root,
+    model: () => ({ provider: fauxModel.provider, id: fauxModel.id }),
+    thinking: () => undefined,
+    activeTools: () => ["Agent"],
+    inventory: () => [fauxModel as never],
+    configuredModels: () => [fauxModel as never],
+    contextWindow: () => undefined,
+    compaction: () => undefined,
+    notify: () => {},
+  };
+}
+
+const textOf = (result: { content: { type: string; text?: string }[] }) =>
+  result.content[0]?.text ?? "";
+
+/** One `Agent` child session of a fresh engine, answering "done". */
+function agentChild(engine: DispatchEngine, root: string) {
+  faux.setResponses(Array.from({ length: 8 }, () => () => fauxAssistantMessage("done")));
+  return engine.dispatch({
+    toolCallId: "call-1",
+    params: { prompt: "OUTER", task: "go", background: false },
+    host: hostIn(root),
+    cohortId: "cohort-1",
+  });
+}
+
+// specs/plugin.md#mcp-servers: a Fleet query child registers none of the plugin servers an `Agent`
+// child registers, so it also loads no `builtin:mcp` on their behalf.
+test("specs/plugin.md#mcp-servers: an Agent child registers the plugin server and loads builtin:mcp, a Fleet query child neither", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-dent-plugin-mcp-agents-"));
+  const loaded: string[] = [];
+  const servers: string[][] = [];
+  const engine = new DispatchEngine(
+    bootWithPlugins(root, [mcpPlugin(root)]),
+    () => undefined,
+    undefined,
+    undefined,
+    undefined,
+    engineDeps({ builtinExtensions: childProbes(loaded, servers) }),
+  );
+  try {
+    const agent = await agentChild(engine, root);
+    assert.equal(agent.isError, undefined, textOf(agent));
+    assert.deepEqual(loaded, ["builtin:mcp"], "the Agent child loads builtin:mcp for the server");
+    assert.deepEqual(servers, [["acme-docs"]], "the Agent child registers the plugin's server");
+
+    const query = await engine.runIsolatedQuery(hostIn(root), {
+      correlationId: "corr-1",
+      senderSessionId: "sender-sess",
+      body: "What branch are you on?",
+    });
+    assert.equal(query.isError, false, query.text);
+    assert.deepEqual(loaded, ["builtin:mcp"], "the query child loads no builtin:mcp for a server");
+    assert.deepEqual(
+      servers,
+      [["acme-docs"], []],
+      "the query child ran and registered no plugin server",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// specs/plugin.md#mcp-servers: the settings that disable the built-in MCP support make an `Agent`
+// child skip the plugin servers with one warning; a Fleet query child reports none.
+test("specs/plugin.md#mcp-servers: a Fleet query child reports no -builtin:mcp warning naming it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-dent-plugin-mcp-disabled-"));
+  mkdirSync(join(root, ".pi"), { recursive: true });
+  writeFileSync(
+    join(root, ".pi", "settings.json"),
+    JSON.stringify({ extensions: ["-builtin:mcp"] }),
+    "utf8",
+  );
+  const loaded: string[] = [];
+  const servers: string[][] = [];
+  const warnings: string[] = [];
+  const engine = new DispatchEngine(
+    bootWithPlugins(root, [mcpPlugin(root)]),
+    () => undefined,
+    undefined,
+    undefined,
+    undefined,
+    engineDeps({
+      builtinExtensions: childProbes(loaded, servers),
+      reportWarning: (message) => warnings.push(message),
+    }),
+  );
+  try {
+    const agent = await agentChild(engine, root);
+    assert.equal(agent.isError, undefined, textOf(agent));
+    assert.deepEqual(servers, [[]], "the Agent child registers nothing while the setting holds");
+    assert.equal(warnings.length, 1, `expected one warning, got: ${warnings.join(" | ")}`);
+    assert.match(at(warnings, 0), /-builtin:mcp/);
+
+    const query = await engine.runIsolatedQuery(hostIn(root), {
+      correlationId: "corr-2",
+      senderSessionId: "sender-sess",
+      body: "What branch are you on?",
+    });
+    assert.equal(query.isError, false, query.text);
+    assert.deepEqual(servers, [[], []], "the query child ran and registered no plugin server");
+    assert.equal(warnings.length, 1, "the query child reports no -builtin:mcp warning");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

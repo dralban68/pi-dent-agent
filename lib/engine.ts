@@ -2523,13 +2523,18 @@ export class DispatchEngine {
       const settingsManager = SettingsManager.create(plan.cwd, getAgentDir());
       // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers): the child loads the
       // host's MCP extension even when no server connected in the parent yet, and registers
-      // nothing when settings disable it.
-      const pluginMcpPlan = planPluginMcpSession(
-        this.boot.plugins,
-        snapshot.extensions.sources,
-        settingsManager.getExtensionPaths(),
-        (message) => this.deps.reportWarning?.(message),
-      );
+      // nothing when settings disable it. A Fleet query child registers none, so it plans no
+      // plugin MCP session at all: no `builtin:mcp` for plugin servers, no registration, and
+      // no `-builtin:mcp` warning.
+      const pluginMcpPlan =
+        opts.fleetQuery === true
+          ? { sources: snapshot.extensions.sources, register: false }
+          : planPluginMcpSession(
+              this.boot.plugins,
+              snapshot.extensions.sources,
+              settingsManager.getExtensionPaths(),
+              (message) => this.deps.reportWarning?.(message),
+            );
       const childGuidanceText = await dispatchChildGuidance(
         this.billing,
         this.boot.config,
