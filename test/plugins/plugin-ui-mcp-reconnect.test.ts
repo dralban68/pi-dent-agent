@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import { PluginUiToolProxy } from "../../lib/plugin-ui-proxy.ts";
 import { mcpRegistrationDeadline } from "../../lib/plugin-ui/registration.ts";
 import { PLUGIN_UI_WIDGET_KEY, PluginUiController } from "../../lib/plugin-ui.ts";
@@ -95,7 +96,11 @@ async function serveMcp(t: TestContext, state: 200 | 401 | 501, holdAt = 0) {
   };
 }
 
-function makeProxy(t: TestContext, servers: Record<string, { url: string }>) {
+function makeProxy(
+  t: TestContext,
+  servers: Record<string, { url: string }>,
+  builtinExtensions?: readonly InlineExtension[],
+) {
   const dir = mkdtempSync(join(tmpdir(), "pi-dent-ui-mcp-reconnect-"));
   const agentDir = join(dir, "agent");
   mkdirSync(agentDir);
@@ -105,6 +110,7 @@ function makeProxy(t: TestContext, servers: Record<string, { url: string }>) {
     cwd: dir,
     isProjectTrusted: true,
     extensions: { sources: ["builtin:mcp"], tools: [] },
+    ...(builtinExtensions === undefined ? {} : { builtinExtensions: [...builtinExtensions] }),
   });
   t.after(async () => {
     try {
@@ -189,9 +195,179 @@ function controlDeadline(t: TestContext) {
   };
 }
 
+/**
+ * A stand-in for the host's `builtin:mcp` extension: its `/mcp` command reports the status the
+ * reconnection logic reads and answers each `reconnect <server>` with a failure notice of the
+ * test's choosing, so every reason the spec lists is reachable without a server that makes it.
+ */
+function fakeMcp(options: {
+  servers?: readonly { label: string; description: string }[];
+  reconnectMessage?: string;
+  statusUnreadable?: boolean;
+  /** How many status reads prove every decision point this test waits for has passed. */
+  readsNeeded?: number;
+}) {
+  const reconnects: string[] = [];
+  const reconnected = deferred<void>();
+  const decided = deferred<void>();
+  const needed = options.readsNeeded ?? 3;
+  let reads = 0;
+  const extension: InlineExtension = {
+    name: "mcp",
+    builtin: true,
+    factory: (pi) => {
+      pi.registerCommand("mcp", {
+        description: "Stand-in MCP manager",
+        getArgumentCompletions: (prefix) => {
+          reads += 1;
+          if (reads >= needed) decided.resolve();
+          if (options.statusUnreadable === true) {
+            throw new Error("the status of the proxy's MCP servers is unavailable");
+          }
+          if (!prefix.startsWith("reconnect ")) return null;
+          return (options.servers ?? []).map((server) => ({
+            value: `reconnect ${server.label}`,
+            label: server.label,
+            description: server.description,
+          }));
+        },
+        handler: async (args, ctx) => {
+          if (args === "") return;
+          reconnects.push(args);
+          ctx.ui.notify(options.reconnectMessage ?? "reconnected", "error");
+          reconnected.resolve();
+        },
+      });
+    },
+  };
+  return { extension, reconnects, decided: decided.promise, reconnected: reconnected.promise };
+}
+
+/** The error a call rejected with; fails the test when the call settles some other way. */
+function rejection(pending: Promise<unknown>): Promise<Error> {
+  return pending.then(
+    (outcome) => {
+      assert.fail(`the call must reject, it settled with ${JSON.stringify(outcome)}`);
+    },
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      return error;
+    },
+  );
+}
+
+const SECRET = "https://private.example/mcp (Authorization: Bearer s3cret)";
+const RECONNECT_FAILURES = [
+  {
+    reported: `MCP HTTP request failed with status 503 for ${SECRET}`,
+    reason: "server returned HTTP 503",
+  },
+  { reported: `MCP server "east" requires sign-in: ${SECRET}`, reason: "server requires sign-in" },
+  { reported: `MCP request to ${SECRET} timed out after 30000 ms`, reason: "connection timed out" },
+  { reported: `TypeError: fetch failed for ${SECRET}`, reason: "network connection failed" },
+  { reported: `Unexpected end of JSON input from ${SECRET}`, reason: "server connection failed" },
+];
+
+for (const { reported, reason } of RECONNECT_FAILURES) {
+  // specs/plugin-ui.md#tool-proxy
+  test(`a reconnect that fails reports "${reason}" without the server's own text`, async (t) => {
+    const fake = fakeMcp({
+      servers: [{ label: "local-server", description: "failed: unreachable" }],
+      reconnectMessage: reported,
+    });
+    const { proxy } = makeProxy(t, {}, [fake.extension]);
+    const deadline = controlDeadline(t);
+    const pending = rejection(
+      proxy.call(TOOL, {}, new AbortController().signal, deadline.deadline, undefined),
+    );
+
+    await fake.reconnected;
+    await deadline.expire();
+
+    const error = await pending;
+    assert.match(error.message, TIMED_OUT);
+    assert.ok(error.message.endsWith(` Reconnect failed: ${reason}.`), error.message);
+    assert.doesNotMatch(error.message, /private\.example|s3cret|Bearer/);
+  });
+}
+
+// specs/plugin-ui.md#tool-proxy
+test("an unreadable proxy MCP status is reported as one of the sanitized reasons", async (t) => {
+  const fake = fakeMcp({ statusUnreadable: true, readsNeeded: 2 });
+  const { proxy } = makeProxy(t, {}, [fake.extension]);
+  const deadline = controlDeadline(t);
+  const pending = rejection(
+    proxy.call(TOOL, {}, new AbortController().signal, deadline.deadline, undefined),
+  );
+
+  await fake.decided;
+  await deadline.expire();
+
+  const error = await pending;
+  assert.match(error.message, TIMED_OUT);
+  assert.ok(
+    error.message.endsWith(" Reconnect failed: could not read the proxy MCP server status."),
+    error.message,
+  );
+  assert.doesNotMatch(error.message, /unavailable/);
+  assert.deepEqual(fake.reconnects, []);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a proxied tool whose source reports no MCP server is never reconnected", async (t) => {
+  const fake = fakeMcp({ servers: [{ label: "local-server", description: "failed: unreachable" }] });
+  const { proxy } = makeProxy(t, {}, [fake.extension]);
+  // No owner means no status read and no reconnect at all, so the call only waits out its window.
+  const error = await rejection(
+    proxy.call(TOOL, {}, new AbortController().signal, performance.now() + 500, null),
+  );
+
+  assert.match(error.message, TIMED_OUT);
+  assert.doesNotMatch(error.message, /Reconnect failed/);
+  assert.deepEqual(fake.reconnects, []);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("an MCP name its servers match ambiguously is never reconnected", async (t) => {
+  const fake = fakeMcp({
+    servers: [
+      { label: "docs", description: "failed: unreachable" },
+      { label: "docs__api", description: "failed: unreachable" },
+    ],
+  });
+  const { proxy } = makeProxy(t, {}, [fake.extension]);
+  const error = await rejection(
+    proxy.call(
+      "mcp__docs__api__ping",
+      {},
+      new AbortController().signal,
+      performance.now() + 500,
+      undefined,
+    ),
+  );
+
+  assert.match(error.message, TIMED_OUT);
+  assert.doesNotMatch(error.message, /Reconnect failed/);
+  assert.deepEqual(fake.reconnects, []);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("an unattributed shortened MCP name names no server and is never reconnected", async (t) => {
+  const tool = `mcp__docs__${"x".repeat(44)}_e01d837e`;
+  assert.equal(tool.length, 64);
+  const fake = fakeMcp({ servers: [{ label: "docs", description: "failed: unreachable" }] });
+  const { proxy } = makeProxy(t, {}, [fake.extension]);
+  const error = await rejection(
+    proxy.call(tool, {}, new AbortController().signal, performance.now() + 500, undefined),
+  );
+
+  assert.match(error.message, TIMED_OUT);
+  assert.doesNotMatch(error.message, /Reconnect failed/);
+  assert.deepEqual(fake.reconnects, []);
+});
+
 const TOOL = "mcp__local_server__ping";
-const PONG = [{ type: "text", text: "pong after reconnect" }];
-const TIMED_OUT = /was not registered in the plugin UI proxy session within 12000 ms/;
+const PONG = [{ type: "text", text: "pong after reconnect" }];const TIMED_OUT = /was not registered in the plugin UI proxy session within 12000 ms/;
 
 // specs/plugin-ui.md#tool-proxy
 test("the proxy uses OAuth credentials saved after its startup without requiring a turn", async (t) => {
