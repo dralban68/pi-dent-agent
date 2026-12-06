@@ -1,11 +1,18 @@
+import "../support/isolate-session-store.ts";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { ModelRuntime, type InlineExtension } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import {
+  ModelRuntime,
+  type ExtensionAPI,
+  type InlineExtension,
+} from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { getApiProvider, registerFauxProvider } from "@earendil-works/pi-ai/compat";
+import piDentExtension from "../../index.ts";
 import { readConfig } from "../../lib/config.ts";
 import { DispatchEngine, type BootSnapshot } from "../../lib/engine.ts";
 import type { HostSession } from "../../lib/host.ts";
@@ -16,10 +23,12 @@ import {
   pluginMcpExtensionFactory,
   type PluginMcpHost,
 } from "../../lib/plugin-mcp.ts";
+import { PLUGIN_UI_WIDGET_KEY } from "../../lib/plugin-ui.ts";
 import { discoverPlugins, type PluginEntry } from "../../lib/plugins.ts";
 import type { Diagnostic } from "../../lib/util.ts";
 import { engineDeps } from "../support/engine-deps.ts";
 import { at, must } from "../support/must.ts";
+import { isolateTaskLedger } from "../support/task-ledger-env.ts";
 
 /**
  * Plugin-declared HTTPS MCP servers per specs/plugin.md#plugin-manifest, specs/plugin.md#shape, and specs/plugin.md#mcp-servers.
@@ -714,4 +723,189 @@ test("specs/plugin.md#mcp-servers: a Fleet query child reports no -builtin:mcp w
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+interface ProxyRunReply {
+  ok?: boolean;
+  value?: unknown;
+  error?: string;
+}
+
+interface ProxyRun {
+  reply: ProxyRunReply;
+  notices: readonly string[];
+}
+
+/**
+ * Boot the extension in a project of its own and run one plugin UI script whose proxied call starts
+ * the tool proxy, so the proxy's settings read is the one `index.ts` makes. The project declares an
+ * MCP server and its own `.pi/settings.json` disabling the built-in MCP extension.
+ */
+async function bootExtensionAndProxyCall(trusted: boolean): Promise<ProxyRun> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dent-proxy-trust-")));
+  const home = join(root, "home");
+  const project = join(root, "project");
+  mkdirSync(join(home, ".pi", "pi-dent"), { recursive: true });
+  mkdirSync(join(project, ".pi", "pi-dent"), { recursive: true });
+  const pluginRoot = join(project, "acme");
+  mkdirSync(join(pluginRoot, "scripts"), { recursive: true });
+  writeFileSync(
+    join(pluginRoot, "plugin.json"),
+    // A loopback endpoint that refuses: the registration itself is what this test reads.
+    JSON.stringify({ name: "acme", mcpServers: { docs: { url: "https://127.0.0.1:1/mcp" } } }),
+    "utf8",
+  );
+  writeFileSync(
+    join(pluginRoot, "scripts", "proxied.ts"),
+    `export default (await tools.read({ path: "ready.txt" })).text;`,
+    "utf8",
+  );
+  writeFileSync(join(project, "ready.txt"), "read through the proxy", "utf8");
+  writeFileSync(
+    join(project, ".pi", "pi-dent", "pi-dent.conf"),
+    JSON.stringify({ plugins: { acme: { path: "../../acme" } } }),
+    "utf8",
+  );
+  writeFileSync(
+    join(project, ".pi", "settings.json"),
+    JSON.stringify({ extensions: ["-builtin:mcp"] }),
+    "utf8",
+  );
+
+  const previousHome = process.env.HOME;
+  const previousCwd = process.cwd();
+  process.env.HOME = home;
+  const restoreLedger = isolateTaskLedger(home);
+  const handlers = new Map<string, Array<(event?: unknown, ctx?: unknown) => unknown>>();
+  const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
+  const notices: string[] = [];
+  const reply = deferredReply();
+  const ui = {
+    notify: (message: string) => notices.push(message),
+    setStatus() {},
+    setWidget() {},
+    setFooter() {},
+    theme: { fg: (text: string) => text },
+    custom: async () => {},
+    select: async () => undefined,
+    confirm: async () => false,
+    input: async () => undefined,
+  };
+  const ctx = {
+    cwd: project,
+    mode: "tui",
+    hasUI: true,
+    ui,
+    sessionManager: {
+      getSessionId: () => "proxy-trust-session",
+      getEntries: () => [],
+      getHeader: () => ({
+        type: "session",
+        id: "proxy-trust-session",
+        timestamp: "2026-03-01T10:00:00.000Z",
+      }),
+      getSessionFile: () => join(project, "proxy-trust-session.jsonl"),
+      getSessionDir: () => join(project, "proxy-trust-session"),
+      getBranch: () => [],
+      getLeafId: () => null,
+      getSessionName: () => undefined,
+    },
+    thinkingLevel: undefined,
+    model: undefined,
+    modelRegistry: { getAll: () => [], getAvailable: () => [] },
+    isIdle: () => true,
+    abort() {},
+    compact() {},
+    getContextUsage: () => undefined,
+    isProjectTrusted: () => trusted,
+  };
+  const piStub = {
+    on(event: string, handler: (event?: unknown, ctx?: unknown) => unknown) {
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+    },
+    registerTool() {},
+    registerCommand(name: string, options: { handler: (args: string, ctx: unknown) => Promise<void> }) {
+      commands.set(name, options);
+    },
+    registerShortcut() {},
+    registerMessageRenderer() {},
+    registerEntryRenderer() {},
+    registerMcpServer() {},
+    unregisterMcpServer() {},
+    getActiveTools: () => ["read"],
+    getAllTools: () => [
+      {
+        name: "read",
+        description: "Read a file",
+        parameters: Type.Object({ path: Type.String(), limit: Type.Optional(Type.Number()) }),
+        exposure: "direct",
+      },
+    ],
+    setActiveTools() {},
+    sendMessage() {},
+    sendUserMessage: async () => {},
+    appendEntry() {},
+    getCommands: () => [{ sourceInfo: { path: "builtin:mcp" } }],
+    events: { on() {}, emit() {} },
+  };
+
+  try {
+    process.chdir(project);
+    await piDentExtension(piStub as unknown as ExtensionAPI);
+    for (const handler of handlers.get("session_start") ?? []) {
+      await handler({ reason: "startup" }, ctx);
+    }
+    const run = must(commands.get("dent-ui"));
+    await run.handler(
+      `run ${JSON.stringify({ id: "proxy-trust", namespace: "acme", root: pluginRoot, path: "scripts/proxied.ts" })}`,
+      {
+        mode: "rpc",
+        cwd: project,
+        ui: {
+          setWidget(key: string, lines: string[] | undefined) {
+            if (key !== PLUGIN_UI_WIDGET_KEY || lines?.[0] === undefined) return;
+            const record = JSON.parse(lines[0]) as { type: string } & ProxyRunReply;
+            if (record.type === "reply") reply.resolve(record);
+          },
+        },
+      },
+    );
+    const result = await reply.promise;
+    return { reply: result, notices };
+  } finally {
+    for (const handler of handlers.get("session_shutdown") ?? []) {
+      await handler({ reason: "reload" }, ctx);
+    }
+    process.chdir(previousCwd);
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    restoreLedger();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function deferredReply() {
+  let resolve!: (reply: ProxyRunReply) => void;
+  const promise = new Promise<ProxyRunReply>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+// specs/plugin.md#mcp-servers
+test("the plugin UI proxy reads the settings of a trusted project only, never an untrusted one's", async () => {
+  const trusted = await bootExtensionAndProxyCall(true);
+  assert.equal(trusted.reply.ok, true, trusted.reply.error);
+  assert.ok(
+    trusted.notices.some((notice) => /MCP servers skipped.*-builtin:mcp/.test(notice)),
+    `the trusted project's settings were read: ${trusted.notices.join(" | ")}`,
+  );
+
+  const untrusted = await bootExtensionAndProxyCall(false);
+  assert.equal(untrusted.reply.ok, true, untrusted.reply.error);
+  assert.equal(
+    untrusted.notices.some((notice) => /MCP servers skipped/.test(notice)),
+    false,
+    `an untrusted project's own settings must not decide the proxy's servers: ${untrusted.notices.join(" | ")}`,
+  );
 });
