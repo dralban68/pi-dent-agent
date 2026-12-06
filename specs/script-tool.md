@@ -114,24 +114,25 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   call has no host packages; otherwise a call imports the host packages of the entries not refused.
   Each problem is one line `PI_DENT_SCRIPT_PACKAGES: <problem>` written to the call's `stderr`
   before the script's output. `<problem>` is one of these, `<key>` the entry's key as written,
-  `<path>` the value's path, `<manifest>` the directory's `package.json`, and `<message>` the first
+  `<path>` the value's path, `<name>` the manifest's `name` in its JSON form (`undefined` when
+  absent), `<manifest>` the directory's `package.json`, and `<message>` the first
   line of the error the system or the JSON parser raised, which is not pi-dent's text:
 
-  | Case                                                                         | `<problem>`                                                        |
-  | ---------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-  | The value does not parse as JSON                                             | `not JSON: <message>`                                              |
-  | The value parses to anything but a JSON object, `null` and an array included | `not a JSON object`                                                |
-  | An entry's value has a field other than `path` and `note`                    | `<key>: unknown field "<field>"`, several fields separated by `, ` |
-  | An entry's `note` is not a string                                            | `<key>: note is not a string`                                      |
-  | The key is neither a package name nor a package name with `/<subpath>`       | `"<key>": not a package name or subpath`                           |
-  | The key's package name is a Node builtin                                     | `<key>: a Node builtin; the builtin stays`                         |
-  | The key's package name is a bundled package                                  | `<key>: a bundled package; the bundled one stays`                  |
-  | The path is not a string holding an absolute path                            | `<key>: <path in its JSON form> is not an absolute path`           |
-  | `<manifest>` cannot be read or parsed                                        | `<key>: cannot read <manifest>: <message>`                         |
-  | `<manifest>` names another package                                           | `<key>: <manifest> names "<name>"`                                 |
-  | `<manifest>` exports no `.`                                                  | `<key>: <manifest> exports no "." entry`                           |
-  | A `.` export names no file                                                   | `<key>: its "." export <path> is not a file`                       |
-  | The path of a `/<subpath>` key is not an existing file                       | `<key>: <path> is not a file`                                      |
+  | Case                                                                         | `<problem>`                                                                                  |
+  | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+  | The value does not parse as JSON                                             | `not JSON: <message>`                                                                        |
+  | The value parses to anything but a JSON object, `null` and an array included | `not a JSON object`                                                                          |
+  | An entry's value has a field other than `path` and `note`                    | `<key>: unknown field "<field>"`, several fields separated by `, `                           |
+  | An entry's `note` is not a string                                            | `<key>: note is not a string`                                                                |
+  | The key is neither a package name nor a package name with `/<subpath>`       | `"<key>": not a package name or subpath`                                                     |
+  | The key's package name is a Node builtin                                     | `<key>: a Node builtin; the builtin stays`                                                   |
+  | The key's package name is a bundled package                                  | `<key>: a bundled package; the bundled one stays`                                            |
+  | The path is not a string holding an absolute path                            | `<key>: <path in its JSON form> is not an absolute path`, an absent path written `undefined` |
+  | `<manifest>` cannot be read or parsed                                        | `<key>: cannot read <manifest>: <message>`                                                   |
+  | `<manifest>` names another package                                           | `<key>: <manifest> names <name>`                                                             |
+  | `<manifest>` exports no `.`                                                  | `<key>: <manifest> exports no "." entry`                                                     |
+  | A `.` export names no file                                                   | `<key>: its "." export <path> is not a file`                                                 |
+  | The path of a `/<subpath>` key is not an existing file                       | `<key>: <path> is not a file`                                                                |
 
   A plugin UI call ([plugin-ui.md](plugin-ui.md)) imports the same host packages; its problems
   are reported by `Script` calls.
