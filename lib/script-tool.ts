@@ -360,9 +360,11 @@ export function scriptDescription(
   hostSpecifiers: string[],
   notes: Record<string, string> = {},
 ): string {
-  const named = hostSpecifiers.map((specifier) =>
-    notes[specifier] === undefined ? specifier : `${specifier} (${notes[specifier]})`,
-  );
+  const named = hostSpecifiers.map((specifier) => {
+    // A specifier may be an Object.prototype key, such as `constructor`: only an own note counts.
+    const note = Object.hasOwn(notes, specifier) ? notes[specifier] : undefined;
+    return note === undefined ? specifier : `${specifier} (${note})`;
+  });
   const host = named.length > 0 ? `; the host packages ${named.join(", ")}` : "";
   return (
     "Run one JavaScript or TypeScript program in a fresh worker thread with the caller's privileges and full Node capabilities: ESM, TypeScript syntax, top-level await, no build step, no state kept between calls. " +
