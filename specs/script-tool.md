@@ -101,7 +101,7 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   3. its key's package name is a Node builtin or a bundled package (the builtin or bundled package
      stays);
   4. its path is not a string holding an absolute path;
-  5. its key is a package name and its directory holds no `package.json` that is read and parsed,
+  5. its key is a package name and its directory holds no `package.json` that is read and parsed as a JSON object,
      its `package.json` does not have the key as its `name`, its `exports` has no `.` entry, or the
      file its `.` export names is not a file;
   6. its key is a package name followed by `/<subpath>` and its path is not an existing file.
@@ -129,7 +129,7 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   | The key's package name is a Node builtin                                     | `<key>: a Node builtin; the builtin stays`                                                   |
   | The key's package name is a bundled package                                  | `<key>: a bundled package; the bundled one stays`                                            |
   | The path is not a string holding an absolute path                            | `<key>: <path in its JSON form> is not an absolute path`, an absent path written `undefined` |
-  | `<manifest>` cannot be read or parsed                                        | `<key>: cannot read <manifest>: <message>`                                                   |
+  | `<manifest>` cannot be read or parsed, or is not a JSON object               | `<key>: cannot read <manifest>: <message>`                                                   |
   | `<manifest>` names another package                                           | `<key>: <manifest> names <name>`                                                             |
   | `<manifest>` exports no `.`                                                  | `<key>: <manifest> exports no "." entry`                                                     |
   | A `.` export names no file                                                   | `<key>: its "." export <path> is not a file`                                                 |
