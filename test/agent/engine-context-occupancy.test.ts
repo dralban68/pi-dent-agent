@@ -265,7 +265,7 @@ test("a successful compaction hides the context until the next message measures 
   assert.equal(at(seen, 5), "agent · fg · T · faux/m · go");
 });
 
-test("a message whose provider reports no token total is measured by its token counts", () => {
+test("a message whose provider reports no positive token total is measured by its token counts", () => {
   const usage = {
     input: 1000,
     output: 20,
@@ -280,6 +280,14 @@ test("a message whose provider reports no token total is measured by its token c
     used: 0,
     capacity: 128_000,
   });
+  // A negative total is not positive, so the token counts are the measurement.
+  assert.deepEqual(
+    contextOccupancy(
+      { stopReason: "stop", usage: { ...usage, totalTokens: -1 } } as never,
+      128_000,
+    ),
+    { used: 6320, capacity: 128_000 },
+  );
   // An aborted message measures nothing, as a failed one does not.
   assert.equal(contextOccupancy({ stopReason: "aborted", usage } as never, 128_000).used, 0);
 });
