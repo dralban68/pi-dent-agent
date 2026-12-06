@@ -56,6 +56,13 @@ The remaining checks the schema cannot express MUST reject the call as a pre-sta
   `pi-dent: no live host session for the Script call`.
 - The `cwd` check of [task.md, the `cwd` parameter](task.md#cwd-parameter).
 - A `plugin` that the plugin catalog does not have ([plugin.md, plugin catalog](plugin.md#plugin-catalog)).
+  When the namespace is in no entry of the boot-snapshot plugin catalog but a configuration read
+  fresh from disk ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission) states the read)
+  declares it, the failure text MUST end with
+  `; the configuration registers it — reload the agent to admit it`, and every diagnostic that
+  read produced MUST be reported through the extension's diagnostic reporter
+  ([config-file.md, diagnostics](config-file.md#diagnostics)); when the read throws, the read
+  failure is reported as one `warning` diagnostic and the failure text carries no hint.
 - With a plugin source, a `path` that does not match the plugin script path pattern of
   [plugin.md, plugin layout](plugin.md#plugin-layout), or that does not resolve to a contained path
   ([plugin.md, contained paths](plugin.md#contained-paths); root: the plugin root).
@@ -151,7 +158,9 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
 - A script declares its return value with a top-level default export (`export default <expr>`).
 - A script that fails to parse as a module, a top-level `return` included, MUST NOT run: the run
   settles with `exitReason: "threw"`, the error's `name` `SyntaxError` and its `message` naming
-  the file, line, and column.
+  the file, line, and column. When the parse failure is a top-level `return`, the `message` MUST
+  end with, after the file, line, and column, a space and the text
+  `— a script is an ES module: use export default instead of a top-level return`.
 - Without a default export, the return value is the module body's completion value; it is
   `undefined` when the body contains top-level `await` or does not end with an expression
   statement. Top-level `await` is an `await` expression or a `for await` statement outside every
@@ -386,6 +395,10 @@ call made that way is a nested call.
     the `*`, so the entry `*` matches every name;
   - a tool whose `parameters` is not an object with `type` equal to `"object"` (an unbindable
     tool).
+- The `tools` binding holds an own enumerable property `Script` whose value is a function that
+  always rejects with an `Error` whose message is exactly
+  `tools.Script is not callable from a script; invoke the Script tool directly`; a plugin UI call
+  binds `tools.Script` as [plugin-ui.md, tool functions](plugin-ui.md#tool-functions) says instead.
 - The tool registration MUST set the host's `reachesTools` field so that every `Script` call is
   reported as reaching all tools.
 
@@ -479,16 +492,18 @@ not an object, an array included, counts as absent.
 
 The tool declarations are a reference for whoever writes the script: the tool MUST NOT
 type-check a script against them, and a script that misuses a tool function fails at run time
-([calling a tool](#calling-tool)).
+([calling a tool](#calling-tool)). `tools.Script` gets no member there: it is not a bound tool
+([bound tools](#bound-tools)).
 
 > Note (non-normative): the declarations can be narrower or wider than the schema where a marker
 > says so; the host's validation of the arguments at call time ([calling a tool](#calling-tool)) is what holds.
 
 ### 8.3 Calling a tool {#calling-tool}
 
-- `tools` is a frozen object whose own enumerable properties are the bound tools' names, in the
-  order of the tool declarations, each a tool function. A tool function takes one argument,
-  `args`, and returns a promise.
+- `tools` is a frozen object: an own enumerable property for each bound tool, named and in the
+  order of the tool declarations, holding its tool function, and then, last, `Script`, holding
+  the function of [bound tools](#bound-tools). A tool function takes one argument, `args`, and
+  returns a promise.
 - A tool function settles by the first of these steps that applies, in foreground and
   background delivery alike:
   1. When `args` is not a plain object that is JSON-compatible ([result contract](#result-contract)), it rejects with an
@@ -577,7 +592,7 @@ followed by the sentence
 
 The tool's `description` MUST also contain the sentence
 ``Inline `code` is an ES module, not a function body: a top-level `return` is a syntax error; deliver the result with `export default <expr>` or a final top-level expression.``
-([module contract](#module-contract)), and the sentence `` `tools` never contains `Script` itself: a script cannot call Script.`` ([bound tools](#bound-tools)).
+([module contract](#module-contract)), and the sentence `` `tools.Script` is not callable from a script; invoke the Script tool directly.`` ([bound tools](#bound-tools)).
 
 The `promptSnippet` MUST be
 `Run a JavaScript or TypeScript program in-process, instead of a python or node one-liner or a long shell pipeline`.
