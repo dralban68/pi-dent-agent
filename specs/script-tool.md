@@ -55,15 +55,18 @@ The remaining checks the schema cannot express MUST reject the call as a pre-sta
 - The host session that invoked the call; the failure text is verbatim
   `pi-dent: no live host session for the Script call`.
 - The `cwd` check of [task.md, the `cwd` parameter](task.md#cwd-parameter).
-- A `plugin` the live catalog ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission)) does
-  not resolve; the failure text is the unknown-plugin message of
+- A `plugin` the live catalog ([plugin.md, live catalog](plugin.md#live-catalog)) does not
+  resolve, a late read that throws included; the failure text is the unknown-plugin message of
   [plugin.md, plugin catalog](plugin.md#plugin-catalog). A plugin the live catalog resolves from a
-  fresh read is used, with `path` resolved against the resolved plugin's root.
+  late read is used, with `path` resolved against the resolved plugin's root.
 - With a plugin source, a `path` that does not match the plugin script path pattern of
   [plugin.md, plugin layout](plugin.md#plugin-layout), or that does not resolve to a contained path
   ([plugin.md, contained paths](plugin.md#contained-paths); root: the plugin root).
 - A plugin script file that is missing at call time ([plugin.md, contained paths](plugin.md#contained-paths)); the
-  failure MUST name the resolved path.
+  failure text is `plugin "<plugin>": missing script <path>`, `<path>` the resolved path.
+- A plugin script file that exists but cannot be read; the failure text is
+  `plugin "<plugin>": failed to read <path>: <error>`, `<path>` the resolved path and `<error>` the
+  error's system error code when it has one, else its message.
 
 The plugin script file MUST be read fresh at call time per [plugin.md, plugin catalog](plugin.md#plugin-catalog).
 
@@ -81,24 +84,58 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   auto-installed: any other bare specifier resolves by Node resolution from the script's file name
   (the plugin script, or `<cwd>/__pi_dent_script__.ts` for inline `code`).
 - The host packages come from the environment variable `PI_DENT_SCRIPT_PACKAGES`, read from the
-  host process environment at each call: unset or empty, there are none. Its value MUST be a JSON
+  host process environment at each call: unset or empty, there are none. Its value is a JSON
   object mapping an import specifier to an absolute path, or to an object with the string field
   `path`, that path, and the optional string field `note`. A key that is a package name (`xlsx`,
-  `@scope/name`) maps to the installed package directory, which MUST hold a `package.json` whose
-  `name` is the key; the name imports the file of the package's `.` export under the conditions
+  `@scope/name`) maps to the installed package directory, whose `package.json` has the key as its
+  `name`; the name imports the file of the package's `.` export under the conditions
   `node`, `import`, `default`, `require` when it has `exports`, else the directory through `main`
   or `index.js`. Any other `<name>/<rest>` without its own key imports the path `<rest>` under the
-  directory when the package has no `exports`, and does not resolve when it has. A key that is a package name followed by `/<subpath>`, whose
-  segments are neither empty, `.` nor `..`, maps to an existing file, which that specifier
-  imports. An entry is refused when its key is neither form, names a Node builtin or a bundled
-  package (the builtin or bundled package stays), its value is an object with a field other than
-  `path` and `note` or a `note` that is not a string, or its path is not an absolute path meeting
-  the above.
-- Each refused entry, and a value that is not a JSON object, is a problem: a call imports the
-  host packages of the entries not refused, and each problem is one line
-  `PI_DENT_SCRIPT_PACKAGES: <problem>` written to the call's `stderr` before the script's output.
+  directory when the package has no `exports`, and does not resolve when it has. A key that is a
+  package name followed by `/<subpath>`, whose segments are neither empty, `.` nor `..`, maps to
+  an existing file, which that specifier imports. An entry is refused when:
+
+  1. its value is an object with a field other than `path` and `note`, or a `note` that is not a
+     string;
+  2. its key is neither form above;
+  3. its key's package name is a Node builtin or a bundled package (the builtin or bundled package
+     stays);
+  4. its path is not a string holding an absolute path;
+  5. its key is a package name and its directory holds no `package.json` that is read and parsed,
+     its `package.json` does not have the key as its `name`, its `exports` has no `.` entry, or the
+     file its `.` export names is not a file;
+  6. its key is a package name followed by `/<subpath>` and its path is not an existing file.
+
+  Of an entry's several problems, the tool reports the first of them in that order.
+
+- Each refused entry, a value that does not parse as JSON, and a value that parses to anything but
+  a JSON object, is a problem; a value that does not parse as JSON is a problem of its own, never a
+  value that is not a JSON object. A value that is not a JSON object is read for no entry, so its
+  call has no host packages; otherwise a call imports the host packages of the entries not refused.
+  Each problem is one line `PI_DENT_SCRIPT_PACKAGES: <problem>` written to the call's `stderr`
+  before the script's output. `<problem>` is one of these, `<key>` the entry's key as written,
+  `<path>` the value's path, `<manifest>` the directory's `package.json`, and `<message>` the first
+  line of the error the system or the JSON parser raised, which is not pi-dent's text:
+
+  | Case                                                                         | `<problem>`                                                        |
+  | ---------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+  | The value does not parse as JSON                                             | `not JSON: <message>`                                              |
+  | The value parses to anything but a JSON object, `null` and an array included | `not a JSON object`                                                |
+  | An entry's value has a field other than `path` and `note`                    | `<key>: unknown field "<field>"`, several fields separated by `, ` |
+  | An entry's `note` is not a string                                            | `<key>: note is not a string`                                      |
+  | The key is neither a package name nor a package name with `/<subpath>`       | `"<key>": not a package name or subpath`                           |
+  | The key's package name is a Node builtin                                     | `<key>: a Node builtin; the builtin stays`                         |
+  | The key's package name is a bundled package                                  | `<key>: a bundled package; the bundled one stays`                  |
+  | The path is not a string holding an absolute path                            | `<key>: <path in its JSON form> is not an absolute path`           |
+  | `<manifest>` cannot be read or parsed                                        | `<key>: cannot read <manifest>: <message>`                         |
+  | `<manifest>` names another package                                           | `<key>: <manifest> names "<name>"`                                 |
+  | `<manifest>` exports no `.`                                                  | `<key>: <manifest> exports no "." entry`                           |
+  | A `.` export names no file                                                   | `<key>: its "." export <path> is not a file`                       |
+  | The path of a `/<subpath>` key is not an existing file                       | `<key>: <path> is not a file`                                      |
+
   A plugin UI call ([plugin-ui.md](plugin-ui.md)) imports the same host packages; its problems
   are reported by `Script` calls.
+
 - The tool description lists the bundled packages, and, by specifier, the host packages of the
   entries not refused when the tool is registered, each followed by its trimmed `note` in
   parentheses when that is not empty.
@@ -153,10 +190,12 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
 
 - A script declares its return value with a top-level default export (`export default <expr>`).
 - A script that fails to parse as a module, a top-level `return` included, MUST NOT run: the run
-  settles with `exitReason: "threw"`, the error's `name` `SyntaxError` and its `message` naming
-  the file, line, and column. When the parse failure is a top-level `return`, the `message` MUST
-  end with, after the file, line, and column, a space and the text
-  `— a script is an ES module: use export default instead of a top-level return`.
+  settles with `exitReason: "threw"`, the error's `name` `SyntaxError` and its `message` the
+  parser's text followed by ` (<file>:<line>:<column>)`, `<file>` the script's file — the plugin
+  script's resolved path, or `<cwd>/__pi_dent_script__.ts` for inline `code` — `<line>` counting
+  from 1. When the parse failure is a top-level `return`, the `message` MUST end with, after the
+  location, the text
+  ` — a script is an ES module: use export default instead of a top-level return`.
 - Without a default export, the return value is the module body's completion value; it is
   `undefined` when the body contains top-level `await` or does not end with an expression
   statement. Top-level `await` is an `await` expression or a `for await` statement outside every
@@ -626,6 +665,10 @@ Keep `Bash` for running existing programs (builds, tests, git, CLIs); run JavaSc
   pre-start rejection, are unspecified.
 - A body whose top level uses the identifier `arguments` can have the completion value
   `undefined` ([module contract](#module-contract)); which such bodies do is unspecified.
+- The text of a parse error before its location, and its column numbering, are the parser's
+  ([module contract](#module-contract)); only the `(<file>:<line>:<column>)` form is specified.
+- Whether a plugin UI call reports its own host-package problems ([execution model](#execution-model)),
+  rather than leaving them to a `Script` call, is unspecified.
 - The grace periods of [timeout and delivery](#timeout-delivery) use host timers; delays in servicing those timers, and in
   starting worker termination after draining, have no specified upper bound.
 - Windows: the termination of a script's spawned process tree ([timeout and delivery](#timeout-delivery)) is unverified, the
