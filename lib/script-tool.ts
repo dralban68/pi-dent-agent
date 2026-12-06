@@ -164,7 +164,7 @@ function resolveScriptSource(
   if (resolution.kind === "failed") {
     catalog.report({
       level: "warning",
-      message: `plugin-ui: failed to read the configuration for the plugin lookup: ${resolution.error}`,
+      message: `plugin: failed to read the configuration for the plugin lookup: ${resolution.error}`,
     });
   }
   if (resolution.kind !== "resolved") {

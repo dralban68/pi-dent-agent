@@ -1,6 +1,14 @@
 import "../support/isolate-session-store.ts";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -30,6 +38,7 @@ import {
 import type { Diagnostic } from "../../lib/util.ts";
 import { runScript } from "../../lib/script-runner.ts";
 import { livePluginCatalog } from "../support/plugin-catalog.ts";
+import { must } from "../support/must.ts";
 import piDentExtension from "../../index.ts";
 
 interface WidgetEvent {
@@ -188,7 +197,11 @@ function makeEnvironmentRoot(prefix: string): { root: string; home: string; proj
 
 // The boot window the file's first extension-level test opens serves the later extension-level
 // tests, so its project is removed by this file-level hook, not when that test ends.
-const bootWindowRootHolder: { root: string | undefined } = { root: undefined };
+const bootWindowRootHolder: {
+  root: string | undefined;
+  home: string | undefined;
+  project: string | undefined;
+} = { root: undefined, home: undefined, project: undefined };
 after(() => {
   if (bootWindowRootHolder.root !== undefined) {
     rmSync(bootWindowRootHolder.root, { recursive: true, force: true });
@@ -243,6 +256,8 @@ function makeLateRead(
 test("lists a plugin a configuration layer declares after boot on the catalog event", async () => {
   const env = makeEnvironmentRoot("pi-dent-plugin-catalog-late-");
   bootWindowRootHolder.root = env.root;
+  bootWindowRootHolder.home = env.home;
+  bootWindowRootHolder.project = env.project;
   await withConfigEnvironment(env.home, () =>
     withProjectDirectory(env.project, async () => {
       const listeners = new Map<string, Array<(data: unknown) => void>>();
@@ -285,6 +300,156 @@ test("lists a plugin a configuration layer declares after boot on the catalog ev
       const payload: PluginCatalogEventPayload = {};
       piStub.events.emit(PLUGIN_CATALOG_EVENT, payload);
       assert.deepEqual(payload.plugins, [{ namespace: "late", root: late.root }]);
+    }),
+  );
+});
+
+/**
+ * The extension context a booted extension's `session_start` receives, so its Script tool has a live
+ * host session (lib/engine.ts `hostFromContext`).
+ */
+function makeExtensionContext(cwd: string): unknown {
+  const sessionId = "live-catalog-session";
+  return {
+    cwd,
+    mode: "tui",
+    hasUI: true,
+    ui: {
+      notify() {},
+      setStatus() {},
+      setWidget() {},
+      setFooter() {},
+      theme: { fg: (text: string) => text },
+      custom: async () => {},
+      select: async () => undefined,
+      confirm: async () => false,
+      input: async () => undefined,
+    },
+    sessionManager: {
+      getSessionId: () => sessionId,
+      getEntries: () => [],
+      getHeader: () => ({ type: "session", id: sessionId, timestamp: "2026-03-01T10:00:00.000Z" }),
+      getSessionFile: () => join(cwd, `${sessionId}.jsonl`),
+      getSessionDir: () => join(cwd, sessionId),
+      getBranch: () => [],
+      getLeafId: () => null,
+      getSessionName: () => undefined,
+    },
+    thinkingLevel: undefined,
+    model: undefined,
+    modelRegistry: { getAll: () => [], getAvailable: () => [] },
+    isIdle: () => true,
+    abort() {},
+    compact() {},
+    getContextUsage: () => undefined,
+    isProjectTrusted: () => false,
+  };
+}
+
+// specs/plugin-ui.md#plugin-admission: index.ts wires one live catalog into every plugin surface of
+// an extension instance, so a plugin a layer declares after boot is served by its Script tool, its
+// catalog event and its `run`, through the real constructor call sites.
+test("one live catalog serves Script, the catalog event and run of one extension instance", async () => {
+  // The boot window is process-wide (specs/config-file.md#snapshot): the project this file's first
+  // extension-level test booted in when it ran, else this test's own, which it then boots in.
+  const env = makeEnvironmentRoot("pi-dent-plugin-catalog-wiring-");
+  const bootProject = bootWindowRootHolder.project ?? env.project;
+  if (bootWindowRootHolder.project === undefined) bootWindowRootHolder.root = env.root;
+  const handlers = new Map<string, Array<(event?: unknown, ctx?: unknown) => unknown>>();
+  const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
+  const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
+  const listeners = new Map<string, Array<(data: unknown) => void>>();
+  const piStub = {
+    on(event: string, handler: (event?: unknown, ctx?: unknown) => unknown) {
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+    },
+    registerTool(tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) {
+      tools.set(tool.name, tool);
+    },
+    registerCommand(
+      name: string,
+      options: { handler: (args: string, ctx: unknown) => Promise<void> },
+    ) {
+      commands.set(name, options);
+    },
+    events: {
+      on(channel: string, fn: (data: unknown) => void) {
+        listeners.set(channel, [...(listeners.get(channel) ?? []), fn]);
+      },
+      emit(channel: string, data: unknown) {
+        for (const fn of listeners.get(channel) ?? []) fn(data);
+      },
+    },
+    registerShortcut() {},
+    registerMessageRenderer() {},
+    registerEntryRenderer() {},
+    getActiveTools: () => [],
+    getAllTools: () => [],
+    setActiveTools() {},
+    sendMessage() {},
+    sendUserMessage() {},
+    appendEntry() {},
+  };
+
+  await withConfigEnvironment(env.home, () =>
+    withProjectDirectory(bootProject, async () => {
+      piDentExtension(piStub as never);
+      const ctx = makeExtensionContext(bootProject);
+      for (const handler of handlers.get("session_start") ?? []) {
+        await handler({ reason: "startup" }, ctx);
+      }
+
+      // A layer declares the plugin after boot, with a script of its own, beside what it declared
+      // already.
+      const plugin = makePluginDir(bootProject, "live-plugin", "live");
+      writeFileSync(join(plugin.root, "scripts", "run.ts"), `export default "live";`);
+      const layerDir = join(bootProject, ".pi", "pi-dent");
+      mkdirSync(layerDir, { recursive: true });
+      const existing = existsSync(join(layerDir, "pi-dent.conf"))
+        ? (JSON.parse(readFileSync(join(layerDir, "pi-dent.conf"), "utf8")) as {
+            plugins?: Record<string, unknown>;
+          })
+        : {};
+      writeFileSync(
+        join(layerDir, "pi-dent.conf"),
+        JSON.stringify({
+          ...existing,
+          plugins: { ...existing.plugins, live: { path: "../../live-plugin" } },
+        }),
+      );
+
+      // Script resolves it from a fresh read and runs the script.
+      const script = (await must(tools.get("Script")).execute(
+        "call-1",
+        { plugin: "live", path: "scripts/run.ts" },
+        undefined,
+        undefined,
+        ctx,
+      )) as {
+        isError?: boolean;
+        content: Array<{ text?: string }>;
+        details?: { returnValue?: unknown };
+      };
+      assert.equal(script.isError, undefined, script.content[0]?.text);
+      assert.equal(script.details?.returnValue, "live");
+
+      // The catalog event lists the same plugin.
+      const payload: PluginCatalogEventPayload = {};
+      piStub.events.emit(PLUGIN_CATALOG_EVENT, payload);
+      assert.ok(
+        payload.plugins?.some((entry) => entry.namespace === "live" && entry.root === plugin.root),
+        JSON.stringify(payload.plugins),
+      );
+
+      // `run` resolves it through the same store.
+      const feed = makeFeedCollector();
+      await must(commands.get("dent-ui")).handler(
+        `run ${JSON.stringify({ id: "w1", namespace: "live", root: plugin.root, path: "scripts/run.ts" })}`,
+        { mode: "rpc", cwd: bootProject, ui: { setWidget: feed.setWidget } },
+      );
+      const reply = await feed.waitForReply("w1");
+      assert.equal(reply.ok, true, reply.error);
+      assert.equal(reply.value, "live");
     }),
   );
 });
