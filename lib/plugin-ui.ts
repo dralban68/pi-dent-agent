@@ -262,8 +262,17 @@ export class PluginUiController {
     events?: PluginUiEventEmitter,
     live?: LivePluginCatalog,
   ) {
-    // A controller its instance wired to no live catalog answers from the boot catalog alone.
-    this.live = live ?? new LivePluginCatalog({ pluginIndex, cwd: "" });
+    // A controller its instance wired to no live catalog answers from the boot catalog alone; its
+    // diagnostics go to stderr, so none is dropped (specs/config-file.md#diagnostics).
+    this.live =
+      live ??
+      new LivePluginCatalog({
+        pluginIndex,
+        cwd: "",
+        reportDiagnostic: (diagnostic) => {
+          process.stderr.write(`pi-dent: ${diagnostic.message}\n`);
+        },
+      });
     this.toolDeps = toolDeps;
     this.events = events;
   }
