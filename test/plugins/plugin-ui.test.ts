@@ -1921,3 +1921,130 @@ test("reads the late plugin's layers from the boot directory, not the session's"
     rmSync(env.root, { recursive: true, force: true });
   }
 });
+
+/** A directory holding the host package `hostpkg`, answering 42 (specs/script-tool.md#execution-model). */
+function makeHostPackage(): { dir: string; cleanup: () => void } {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dent-plugin-ui-host-")));
+  const dir = join(root, "hostpkg");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "hostpkg", main: "lib.cjs" }));
+  writeFileSync(join(dir, "lib.cjs"), "exports.answer = 42;");
+  return { dir, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+const HOST_PACKAGES_ENV = "PI_DENT_SCRIPT_PACKAGES";
+
+/** Runs `fn` with `PI_DENT_SCRIPT_PACKAGES` set to `value` (or unset), restoring it afterwards. */
+async function withHostPackages<T>(value: string | undefined, fn: () => Promise<T>): Promise<T> {
+  const saved = process.env[HOST_PACKAGES_ENV];
+  if (value === undefined) delete process.env[HOST_PACKAGES_ENV];
+  else process.env[HOST_PACKAGES_ENV] = value;
+  try {
+    return await fn();
+  } finally {
+    if (saved === undefined) delete process.env[HOST_PACKAGES_ENV];
+    else process.env[HOST_PACKAGES_ENV] = saved;
+  }
+}
+
+// specs/script-tool.md#execution-model: the plugin UI call reports each distinct host-package
+// problem as one warning diagnostic whose message is the `Script` stderr line, a second call with
+// the same value reports nothing, and the call still imports the entries not refused.
+test("reports a host-package problem as one warning and not again", async () => {
+  const host = makeHostPackage();
+  const fx = makePluginFixture();
+  const problem = `PI_DENT_SCRIPT_PACKAGES: relative: "hostpkg" is not an absolute path`;
+  try {
+    fx.writeScript(
+      "scripts/uses-host.ts",
+      'import { answer } from "hostpkg";\nexport default answer;',
+    );
+    const reported: Diagnostic[] = [];
+    const ctrl = new PluginUiController(
+      fx.pluginIndex,
+      undefined,
+      undefined,
+      livePluginCatalog({
+        pluginIndex: fx.pluginIndex,
+        reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+      }),
+    );
+    const feed = makeFeedCollector();
+    const ctx = { cwd: fx.dir, setWidget: feed.setWidget };
+    const run = (id: string): Promise<ParsedUiRecord> => {
+      ctrl.handleCommand(
+        `run ${JSON.stringify({ id, namespace: "demo", root: fx.pluginRoot, path: "scripts/uses-host.ts" })}`,
+        ctx,
+      );
+      return feed.waitForReply(id);
+    };
+
+    await withHostPackages(JSON.stringify({ hostpkg: host.dir, relative: "hostpkg" }), async () => {
+      const first = await run("hp1");
+      assert.equal(first.ok, true);
+      assert.equal(first.value, 42);
+      assert.deepEqual(reported, [{ level: "warning", message: problem }]);
+
+      const second = await run("hp2");
+      assert.equal(second.ok, true);
+      assert.equal(second.value, 42);
+      assert.deepEqual(reported, [{ level: "warning", message: problem }]);
+    });
+  } finally {
+    fx.cleanup();
+    host.cleanup();
+  }
+});
+
+// specs/script-tool.md#execution-model: a problem line the earlier calls did not produce is a new
+// diagnostic, and the call with no host packages still runs.
+test("reports a host-package problem a later call produces anew", async () => {
+  const fx = makePluginFixture();
+  try {
+    fx.writeScript("scripts/plain.ts", "export default 1;");
+    const reported: Diagnostic[] = [];
+    const ctrl = new PluginUiController(
+      fx.pluginIndex,
+      undefined,
+      undefined,
+      livePluginCatalog({
+        pluginIndex: fx.pluginIndex,
+        reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+      }),
+    );
+    const feed = makeFeedCollector();
+    const ctx = { cwd: fx.dir, setWidget: feed.setWidget };
+    const run = (id: string): Promise<ParsedUiRecord> => {
+      ctrl.handleCommand(
+        `run ${JSON.stringify({ id, namespace: "demo", root: fx.pluginRoot, path: "scripts/plain.ts" })}`,
+        ctx,
+      );
+      return feed.waitForReply(id);
+    };
+
+    await withHostPackages(JSON.stringify({ relative: "hostpkg" }), async () => {
+      assert.equal((await run("hn1")).ok, true);
+    });
+    assert.deepEqual(reported, [
+      {
+        level: "warning",
+        message: `PI_DENT_SCRIPT_PACKAGES: relative: "hostpkg" is not an absolute path`,
+      },
+    ]);
+
+    await withHostPackages("[]", async () => {
+      const reply = await run("hn2");
+      assert.equal(reply.ok, true);
+      assert.equal(reply.value, 1);
+    });
+    assert.deepEqual(reported, [
+      {
+        level: "warning",
+        message: `PI_DENT_SCRIPT_PACKAGES: relative: "hostpkg" is not an absolute path`,
+      },
+      { level: "warning", message: "PI_DENT_SCRIPT_PACKAGES: not a JSON object" },
+    ]);
+  } finally {
+    fx.cleanup();
+  }
+});
