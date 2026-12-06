@@ -34,16 +34,24 @@ The root is the plugin root. A path matches a resource when it is exactly `READM
 ## 3. Execution contract {#execution-contract}
 
 - One call reads one resource in the named namespace from the live catalog
-  ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission)).
+  ([plugin.md, live catalog](plugin.md#live-catalog)).
 - After parameter validation, a `plugin` the live catalog does not resolve MUST fail as a tool
   error, with the unknown-plugin message of [plugin.md, plugin catalog](plugin.md#plugin-catalog).
-  A namespace the live catalog resolves from a fresh read is used, with `path` resolved against the
-  resolved plugin's root.
+  A namespace the live catalog resolves from a late read is used, with `path` resolved against the
+  resolved plugin's root; a late read that throws reports its one `warning` diagnostic and fails the
+  same way, as [plugin.md, live catalog](plugin.md#live-catalog) states.
 - A path MUST be contained and match a resource before it is read. A missing resource
-  MUST fail as a tool error naming its absolute path.
+  MUST fail as a tool error whose message is
+  `plugin "<plugin>": missing resource <absolute path>`, `<plugin>` the `plugin` argument verbatim
+  and `<absolute path>` the resolved path.
+- A matching resource that cannot be read MUST fail as a tool error whose message is
+  `plugin "<plugin>": failed to read <absolute path>: <reason>`, `<reason>` the failure's error
+  code, or its message when it has no code.
 - The file MUST be read fresh on every call ([plugin.md, plugin catalog](plugin.md#plugin-catalog)).
-- Any matching file in a cataloged plugin is readable; namespace membership is the only
-  authorization.
+- Bytes that are not valid UTF-8 are decoded with `U+FFFD` in place of each invalid sequence,
+  without a diagnostic.
+- Any matching file of a plugin the live catalog resolves is readable; namespace membership is the
+  only authorization.
 - The whole file, including frontmatter, is returned as `content[0].text`; when `args` is
   omitted, it is verbatim, otherwise substitution follows [plugin.md, argument substitution](plugin.md#argument-substitution),
   except that no substitution applies to `README.md`, whatever `args` is.

@@ -53,42 +53,18 @@ script execution and termination by [script-tool.md](script-tool.md).
 
 ### 2.1 Plugin admission {#plugin-admission}
 
-One live catalog per extension instance serves that instance's plugin surfaces — a `run` request,
-the `pi-dent:plugin-catalog:v1` extension event ([extension event seam](#extension-event-seam)),
-the `Script` tool's `plugin`+`path` source ([script-tool.md, validation](script-tool.md#validation))
-and the `Plugin` tool ([plugin-tool.md, execution contract](plugin-tool.md#execution-contract)) —
-which all resolve a namespace from it. A namespace resolves in two tiers, in order:
+A `run` request resolves its `namespace` through the live catalog
+([plugin.md, live catalog](plugin.md#live-catalog)), which owns the resolution, the late read, its
+diagnostics and what a plugin it resolves does and does not gain. This section states what a `run`
+request checks and the texts it replies with.
 
-1. The boot snapshot's plugin catalog ([plugin.md, plugin catalog](plugin.md#plugin-catalog)). A
-   namespace it holds resolves to that entry, and the configuration MUST NOT be read again for it,
-   even when the files changed since boot.
-2. A late read: the configuration read fresh from disk, from the working directory the boot read
-   used, and its plugins discovered as at boot
-   ([config-file.md, snapshot](config-file.md#snapshot), [plugin.md, discovery](plugin.md#discovery)),
-   whose catalog then resolves the namespace.
-
-- A late read happens at most once per resolution — for a `run` request only for a `namespace` that
-  is a non-empty string, after the checks of [`run`](#run) that precede it and before the `root`
-  check — and at most once per catalog event. It MUST leave the boot snapshot and the plugin
-  catalog unchanged.
-- A plugin a late read resolves is remembered for the life of the extension instance, in the live
-  catalog apart from the plugin catalog, so a later resolution of that namespace through any of
-  that instance's surfaces reads nothing. A new extension instance starts with nothing remembered,
-  so it reads again. A `run` request MUST remember the plugin its read resolved for it, and MUST
-  forget that entry when its `root` check fails. A catalog event MUST remember every plugin its
-  read resolves and MUST forget every remembered namespace that read no longer declares. A boot
-  entry is never remembered and never re-read.
-- The late read is synchronous, so two resolutions of one namespace cannot overlap within one
-  extension instance: a surface that resolves a namespace remembers it before it answers, and a
-  second resolution of that namespace through that instance reads nothing, while a resolution whose
-  late read found nothing remembers nothing and the next one reads again.
-- Every diagnostic of a late read — the configuration's and its plugin discovery's, in production
-  order — MUST be reported once for that read through the extension instance's diagnostic reporter
-  ([config-file.md, diagnostics](config-file.md#diagnostics)).
+- A late read for a `run` request takes place only for a `namespace` that is a non-empty string,
+  after the checks of [`run`](#run) that precede the namespace check and before the `root` check.
 - `root` MUST equal the plugin root of the boot entry or of the late entry, whichever resolved the
   namespace; otherwise the reply's `error` is exactly `Plugin "<namespace>" root mismatch`, with
-  `<namespace>` written verbatim. When this check fails for a late entry, the entry MUST be
-  forgotten, so the next request for that namespace reads again; a boot entry is never re-read.
+  `<namespace>` written verbatim. When this check fails for a late entry, the entry is forgotten
+  ([plugin.md, live catalog](plugin.md#live-catalog)), so the next request for that namespace reads
+  again; a boot entry is never re-read.
 - When a `run` request's namespace resolves to no plugin, the reply's `error` MUST be exactly
   `Plugin "<namespace>" not found in the configuration`; when the read for it produced diagnostics,
   it MUST append `: <diagnostics>`, their messages in production order joined by `"; "`. A tool
@@ -96,20 +72,9 @@ which all resolve a namespace from it. A namespace resolves in two tiers, in ord
   [plugin-tool.md, execution contract](plugin-tool.md#execution-contract)).
 - When the late read throws, the reply's `error` MUST be exactly
   `Failed to read the configuration for plugin "<namespace>": <message>`, where `<message>` is the
-  thrown value's `message` when that is a string, else the thrown value converted to a string; a
-  tool call reports that failure as one `warning` diagnostic instead and fails as its own spec
-  says.
-- A late read that resolves no plugin or throws remembers nothing, so the next resolution of that
-  namespace reads again.
-- A plugin a late read resolves MUST NOT gain plugin MCP servers
-  ([plugin.md, plugin MCP servers](plugin.md#mcp-servers)), slash commands
-  ([plugin.md, slash commands](plugin.md#slash-commands)), plugin context
-  ([plugin.md, plugin context](plugin.md#plugin-context)), agents, skills or a plugin inventory
-  entry ([plugin.md, plugin inventory](plugin.md#plugin-inventory)): it is never part of the boot
-  snapshot or the plugin catalog. Its own files are readable through the `Plugin` tool
-  ([plugin-tool.md, execution contract](plugin-tool.md#execution-contract)) and its scripts run
-  through the `Script` tool's `plugin`+`path` ([script-tool.md, validation](script-tool.md#validation)),
-  by the resolution rules above.
+  thrown value's `message` when that is a string, else the thrown value converted to a string. A
+  `Plugin` or `Script` call reports the same throw as its own spec says
+  ([plugin.md, live catalog](plugin.md#live-catalog)).
 
 ## 3. `cancel` {#cancel}
 
@@ -209,18 +174,34 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
   MUST wait for the tool to register in the proxy session, sharing the deadline and cancellation
   behavior in [tool functions](#tool-functions). If the tool is missing and its enabled built-in MCP
   server can be identified unambiguously, the call MUST attempt one reconnect when that server needs
-  sign-in or has failed. The proxy MUST use the host tool's server identity when available and MUST
-  NOT infer ownership from a truncated name that could name more than one server. It MUST NOT start
+  sign-in or has failed. It MUST NOT start
   a reconnect unless at least one call for that server is still waiting within its registration
   deadline and has not been cancelled. An in-progress reconnect for the same server counts as the
   call's attempt and MAY finish after its last waiter leaves. The reconnect MUST use any credentials
   saved by the host, without requiring a proxy turn or interactive sign-in, and MUST NOT extend the
   registration deadline. A later call can try again if the previous attempt has ended. Calls ready
-  to execute MUST NOT wait behind a call still waiting for registration. A proxy registration
-  timeout MUST reject as a `ToolError` naming the MCP tool, the proxy session, and the registration
-  timeout, and explaining that the server is slow or failed in the proxy. If its reconnect failed,
-  the timeout MUST include the failure category without exposing credentials or raw server output.
-  Interactive MCP sign-in takes place in the host session.
+  to execute MUST NOT wait behind a call still waiting for registration. Interactive MCP sign-in
+  takes place in the host session.
+- The owner of a proxied MCP tool is the server that registers it. The proxy MUST use the server
+  name the host reports for a tool whose source is the built-in MCP extension — a tool of that
+  source that reports no server name has no owner — and otherwise the one enabled server whose name,
+  with every character other than a letter, a digit or `_` replaced by `_`, makes
+  `mcp__<server>__` a prefix of the tool name; it MUST NOT attempt a reconnect when that names no
+  server or several, and MUST NOT take an owner from a shortened name. The host shortens a
+  `mcp__<server>__<tool>` name, with those replacements, that is longer than 64 characters or
+  already taken, to its first 55 characters followed by `_` and 8 lowercase hexadecimal digits, so a
+  name of exactly 64 characters so ending can have lost the end of its server segment; the proxy
+  MUST treat such a name as naming no server.
+- A proxy registration timeout MUST reject as a `ToolError` whose message is exactly
+  `MCP tool "<name>" was not registered in the plugin UI proxy session within <timeout> ms; the host has it, but its server is slow to start or failed in the headless proxy.`,
+  `<name>` the tool name and `<timeout>` the registration deadline of
+  [tool functions](#tool-functions) in milliseconds. When the call's reconnect attempt, or the read
+  of the proxy's server status, reported a failure, the message MUST be that message followed by
+  ` Reconnect failed: <reason>.`, `<reason>` one of `server returned HTTP <status>`, with `<status>`
+  a `4` or a `5` and two further digits, `server requires sign-in`, `connection timed out`,
+  `network connection failed`, `server connection failed`, and
+  `could not read the proxy MCP server status`; `<reason>` MUST NOT carry a credential, a URL, a
+  header value or raw server output.
 - On `session_start` (when a previous proxy exists) and on `session_shutdown`, the proxy MUST
   reject queued calls, abort any in-flight call, wait up to `1000` ms for inherited extensions to
   complete `session_shutdown`, and dispose its proxy session so inherited extensions (including
@@ -276,13 +257,14 @@ plugin catalog through three synchronous `pi.events` channels:
   with `Array<{ namespace, root }>`: the boot snapshot's admitted plugins
   ([plugin.md, plugin catalog](plugin.md#plugin-catalog)) in plugin admission order
   ([plugin.md, discovery](plugin.md#discovery)), then the plugins of one late read
-  ([plugin admission](#plugin-admission)) whose `namespace` the boot snapshot does not hold, sorted
+  ([plugin.md, live catalog](plugin.md#live-catalog)) whose `namespace` the boot snapshot does not
+  hold, sorted
   in ascending ASCII order by `namespace`, so a namespace the snapshot holds appears once, with the
   boot entry's `root`. Each event performs its own late read, remembering every plugin that read
   resolves and forgetting every remembered namespace it no longer declares
-  ([plugin admission](#plugin-admission)).
-  - When that read throws, pi-dent MUST report one diagnostic of level `warning` through the
-    extension instance's diagnostic reporter ([config-file.md, diagnostics](config-file.md#diagnostics))
+  ([plugin.md, live catalog](plugin.md#live-catalog)).
+  - When that read throws, pi-dent MUST report one diagnostic of level `warning`
+    ([config-file.md, diagnostics](config-file.md#diagnostics))
     whose message is exactly
     `plugin-ui: failed to read the configuration for the plugin catalog: <message>`, `<message>`
     read as in the `run` reply's failure text ([plugin admission](#plugin-admission)), and MUST
@@ -294,8 +276,6 @@ plugin catalog through three synchronous `pi.events` channels:
 - Exact wording of `reply` `error` strings is not specified beyond naming the cause, the
   non-JSON message of [the `dent.ui` binding](#dent-ui), and the fixed texts of
   [plugin admission](#plugin-admission).
-- Interactive OAuth sign-in for an MCP server cannot prompt inside the headless tool proxy; the
-  user must sign in through the host session first.
 - Proxied tools do not declare or validate `outputSchema` / `structured` content because the host's
   `getAllTools()` metadata does not expose `outputSchema`.
 - Rate limiting of UI messages is not specified.

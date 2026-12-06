@@ -20,7 +20,7 @@ The package name is `pi-dent-agent`. The `pi` key of `package.json` holds the pa
 - `dependencies` MUST NOT contain `@earendil-works/pi-ai`, `@earendil-works/pi-agent-core`,
   `@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`, or `typebox`. Each MUST be a
   `peerDependencies` entry with value `*`.
-- Packages importable by name from `Script` ([script-tool.md, execution model](script-tool.md#execution-model)), and
+- The bundled packages of [script-tool.md, execution model](script-tool.md#execution-model), and
   `jiti`, MUST be dependencies, never devDependencies.
 
 > Note (non-normative): the host installs the package with its development dependencies omitted.
