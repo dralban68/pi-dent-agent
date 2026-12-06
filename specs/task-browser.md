@@ -115,7 +115,7 @@ task tree.
 - Body: the sections of the row's task kind ([`agent`](#agent-details), [`script` and `bash`](#script-bash)), in order, each headed by its
   name on a line of its own and separated from the next by one empty line. A field whose value
   is absent is omitted; a section with no line renders `(none)`.
-- `escape`, `backspace`, and `q` return to the list page, selection unchanged.
+- `escape`, `backspace`, and `q` return to the list page; its selection is the one [list page](#list-page)'s rule gives after the registry changes made while the details page was shown.
 
 ### 4.1 `agent` {#agent-details}
 
