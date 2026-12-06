@@ -441,6 +441,12 @@ test("one live catalog serves Script, the catalog event and run of one extension
         JSON.stringify(payload.plugins),
       );
 
+      // The layer no longer declares the plugin, so each surface still resolving it can only do so
+      // from the one entry the instance remembered (specs/plugin.md#live-catalog): a catalog of its
+      // own would read again and find nothing.
+      writeFileSync(join(layerDir, "pi-dent.conf"), JSON.stringify(existing));
+      writeFileSync(join(plugin.root, "README.md"), "live readme\n");
+
       // `run` resolves it through the same store.
       const feed = makeFeedCollector();
       await must(commands.get("dent-ui")).handler(
@@ -450,6 +456,17 @@ test("one live catalog serves Script, the catalog event and run of one extension
       const reply = await feed.waitForReply("w1");
       assert.equal(reply.ok, true, reply.error);
       assert.equal(reply.value, "live");
+
+      // The Plugin tool resolves it from the entry Script's read remembered.
+      const read = (await must(tools.get("Plugin")).execute(
+        "call-2",
+        { plugin: "live", path: "README.md" },
+        undefined,
+        undefined,
+        ctx,
+      )) as { isError?: boolean; content: Array<{ text?: string }> };
+      assert.equal(read.isError, undefined, read.content[0]?.text);
+      assert.equal(read.content[0]?.text, "live readme\n");
     }),
   );
 });
