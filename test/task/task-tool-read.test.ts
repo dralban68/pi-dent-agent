@@ -163,7 +163,7 @@ test("read of a settled row returns the header line whole, with no Full output l
   const dir = mkdtempSync(join(tmpdir(), "task-tool-header-"));
   try {
     const resultPath = join(dir, "output", `${"p".repeat(140)}.log`);
-    const header = `[Line 1 of 3 not shown; full output: ${resultPath}. Search it with rg or Read it.]`;
+    const header = `[Line 1 of 3 not shown; full output: ${resultPath}. Search it with rg or read it.]`;
     const { registry, taskId } = bashRowWithHeader(resultPath, [
       header,
       `${"y".repeat(250)}`,
@@ -192,7 +192,7 @@ test("read of a settled row keeps the cut-and-omitted header whole in the first 
   const dir = mkdtempSync(join(tmpdir(), "task-tool-header-"));
   try {
     const resultPath = join(dir, "output", `${"p".repeat(140)}.log`);
-    const header = `[Lines 1–9 of 30 not shown, long lines cut to their last 500 characters; full output: ${resultPath}. Search it with rg or Read it.]`;
+    const header = `[Lines 1–9 of 30 not shown, long lines cut to their last 500 characters; full output: ${resultPath}. Search it with rg or read it.]`;
     const { registry, taskId } = bashRowWithHeader(resultPath, [
       header,
       ...Array.from({ length: 29 }, (_, i) => `l${i + 1}`),

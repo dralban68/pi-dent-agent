@@ -458,7 +458,7 @@ const HEADER_FORMS = [
  * (specs/task-tool.md#read); no other row kind and no other path qualifies.
  */
 function isOwnHeaderLine(line: string, resultPath: string): boolean {
-  const tail = `; full output: ${resultPath}. Search it with rg or Read it.]`;
+  const tail = `; full output: ${resultPath}. Search it with rg or read it.]`;
   if (!line.endsWith(tail)) return false;
   const head = line.slice(0, line.length - tail.length);
   return HEADER_FORMS.some((form) => form.test(head));
