@@ -8,6 +8,11 @@ Child sessions inherit `codemode` through the tool cap
 
 ## 1. Default activation {#default-activation}
 
+The effective settings are the host's merged settings as its `getSettings()` returns them; the
+extension reads them once at the `session_start` and reads no settings file itself. A key
+counts as set when its value is not `undefined`; a host without `getSettings` sets neither
+key.
+
 At each `session_start` of the main session, the extension MUST add `codemode` to the
 session's active tools (`setActiveTools`, preserving the order of the current active tools and
 appending `codemode` last) when all of the following hold:
@@ -29,3 +34,9 @@ When any condition fails, the extension MUST NOT change the active tools.
   is invisible to the extension, so pi-dent cannot honor it here and still adds `codemode`
   when the settings leave it to the default. A user who selects tools on the command line and
   wants `codemode` off sets `defaultTools` or `codemode.mode`.
+- Which settings files the host merges into what `getSettings()` returns — in particular
+  whether it applies a project settings file whatever its project trust — is the host's
+  decision, outside this specification; pi-dent applies whatever comes back.
+- What a host settings file that fails to parse contributes to the merged settings, and
+  whether the host reports the failure, is likewise the host's decision, outside this
+  specification.
