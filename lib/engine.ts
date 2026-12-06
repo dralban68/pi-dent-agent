@@ -2271,6 +2271,13 @@ export class DispatchEngine {
     const notifyWarning = (message: string): void => {
       emitWarning(warningChannel, `pi-dent: ${message}`);
     };
+    // A reported diagnostic keeps its level: only a `warning` reads as one (lib/util.ts's Diagnostic).
+    const reportChildDiagnostic = (diagnostic: Diagnostic): void =>
+      notifyWarning(
+        diagnostic.level === "warning"
+          ? diagnostic.message
+          : `${diagnostic.level}: ${diagnostic.message}`,
+      );
     // A Fleet child warning (specs/agent-tool.md#child-session): the boot window's reporter where it has one,
     // else the dispatching session's warning channel.
     const warnFleet = (message: string): void => {
@@ -2644,7 +2651,7 @@ export class DispatchEngine {
           registry: () => childEngineOrThrow().registry,
           ledger: () => childLedger?.holder.ledger,
         }),
-        makePluginTool(this.boot, (diagnostic) => notifyWarning(diagnostic.message)),
+        makePluginTool(this.boot, reportChildDiagnostic),
         makeSessionTool({
           boot: this.boot,
           hostProvider: () => childHost,
@@ -2665,7 +2672,7 @@ export class DispatchEngine {
           extraEnv: () => ({ PI_DENT_SESSION_DIR: childDir, PI_DENT_SESSION_KIND: "agent" }),
           toolsAllow: () => parseScript(this.boot.config).toolsAllow ?? DEFAULT_TOOLS_ALLOW,
           // specs/script-tool.md#validation: a child session's warning channel is its reporter.
-          reportDiagnostic: (diagnostic) => notifyWarning(diagnostic.message),
+          reportDiagnostic: reportChildDiagnostic,
         }),
         // A child session binds `Search` when the tool cap includes it
         // (specs/agent-tool.md#tools); its own session file is the invoking one.

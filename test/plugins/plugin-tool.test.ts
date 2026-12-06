@@ -9,6 +9,7 @@ import type { PluginEntry } from "../../lib/plugins.ts";
 import type { Diagnostic } from "../../lib/util.ts";
 import type { SkillEntry } from "../../lib/catalogs.ts";
 import { makePluginTool, makeSkillTool, pluginParameterSchema } from "../../lib/tools.ts";
+import { withConfigHome, writeConfigLayer } from "../support/config-layer.ts";
 import { at, must } from "../support/must.ts";
 
 /**
@@ -100,53 +101,6 @@ test("unknown plugin with an empty catalog fails with (none)", async () => {
   }
 });
 
-/**
- * The environment a configuration read consults (lib/config.ts): the layers' home, the bundled
- * layer, and the two liveness overrides, so a read inside a test sees its own layers only.
- */
-const CONFIG_ENV_KEYS = [
-  "HOME",
-  "PI_DENT_BUNDLED_CONF",
-  "PI_DENT_AGENT_IDLE_TIMEOUT_MS",
-  "PI_DENT_AGENT_ABSOLUTE_TIMEOUT_MS",
-] as const;
-
-/** Runs `fn` with `home` as the configuration read's home and no override, restoring it afterwards. */
-async function withConfigHome<T>(home: string, fn: () => Promise<T>): Promise<T> {
-  const saved = CONFIG_ENV_KEYS.map((key) => [key, process.env[key]] as const);
-  process.env.HOME = home;
-  for (const key of CONFIG_ENV_KEYS) {
-    if (key !== "HOME") delete process.env[key];
-  }
-  try {
-    return await fn();
-  } finally {
-    for (const [key, value] of saved) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  }
-}
-
-/**
- * A private home and a project layer under `root` declaring `namespace`, with one unknown root key
- * so the read produces a diagnostic.
- */
-function writeConfigLayer(root: string, namespace: string): string {
-  const home = join(root, "home");
-  mkdirSync(join(home, ".pi", "pi-dent"), { recursive: true });
-  const layerDir = join(root, ".pi", "pi-dent");
-  mkdirSync(layerDir, { recursive: true });
-  writeFileSync(
-    join(layerDir, "pi-dent.conf"),
-    JSON.stringify({ plugins: { [namespace]: { path: `../../${namespace}-plugin` } }, lateKey: 1 }),
-  );
-  const pluginRoot = join(root, `${namespace}-plugin`);
-  mkdirSync(pluginRoot, { recursive: true });
-  writeFileSync(join(pluginRoot, "plugin.json"), JSON.stringify({ name: namespace }));
-  return home;
-}
-
 // specs/plugin-tool.md#execution-contract: an unknown namespace a fresh configuration read
 // declares is hinted, and the read's diagnostics are reported.
 test("unknown plugin: a namespace a configuration layer declares gains the reload hint", async () => {
@@ -155,7 +109,7 @@ test("unknown plugin: a namespace a configuration layer declares gains the reloa
     reportDiagnostic: (diagnostic) => reported.push(diagnostic),
   });
   try {
-    const home = writeConfigLayer(fixture.root, "late");
+    const { home } = writeConfigLayer(fixture.root, "late");
     await withConfigHome(home, async () => {
       const hinted = await call(fixture, { plugin: "late", path: "commands/a.md" });
       assert.equal(hinted.isError, true);
@@ -171,6 +125,38 @@ test("unknown plugin: a namespace a configuration layer declares gains the reloa
       const plain = await call(fixture, { plugin: "ghost", path: "commands/a.md" });
       assert.equal(textOf(plain), 'unknown plugin "ghost". Known namespaces: alpha');
     });
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+// specs/plugin-tool.md#execution-contract: a fresh read that fails reports one warning and the
+// error gains no hint.
+test("unknown plugin: a failed configuration read reports one warning and no hint", async () => {
+  const reported: Diagnostic[] = [];
+  // Every on-disk shape of a broken layer (a directory, an unreadable entry, a symlink loop) is a
+  // diagnostic of the layer read, not a throw; the catch guards a read it cannot perform at all.
+  const fixture = makeFixture(["alpha"], {
+    cwd: 42 as unknown as string,
+    reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+  });
+  try {
+    const result = await call(fixture, { plugin: "ghost", path: "commands/a.md" });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'unknown plugin "ghost". Known namespaces: alpha');
+    assert.equal(reported.length, 1);
+    const warning = must(reported[0]);
+    assert.equal(warning.level, "warning");
+    assert.ok(
+      warning.message.startsWith(
+        "plugin-ui: failed to read the configuration for the plugin hint: ",
+      ),
+      warning.message,
+    );
+    assert.ok(
+      warning.message.length >
+        "plugin-ui: failed to read the configuration for the plugin hint: ".length,
+    );
   } finally {
     fixture.cleanup();
   }
