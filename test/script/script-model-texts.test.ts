@@ -28,12 +28,18 @@ function quoted(text: string): string[] {
 
 test("Script: description, promptSnippet and promptGuidelines match the spec", () => {
   const text = section("script-tool.md", "model-texts");
-  const [when, example, snippet] = quoted(text);
+  const [when, example, moduleSentence, snippet] = quoted(text);
   const tool = makeScriptTool({} as never);
   const description = tool.description ?? "";
   const first = description.indexOf(". ") + 2;
   assert.equal(description.slice(first, first + (when ?? "").length), when);
   assert.ok(description.includes(`${when} ${example}`), description);
+  // The bound-tools sentence is quoted inline beside its link, where `quoted` does not reach.
+  const unboundSentence = /and the sentence `` (`tools.+)``/.exec(text)?.[1];
+  assert.ok(moduleSentence, "spec module sentence");
+  assert.ok(unboundSentence, "spec bound-tools sentence");
+  assert.ok(description.includes(moduleSentence), description);
+  assert.ok(description.includes(unboundSentence), description);
   assert.equal(SCRIPT_PROMPT_SNIPPET, snippet);
   assert.equal(tool.promptSnippet, snippet);
   const block = /```text\n([\s\S]*?)\n```/.exec(text)?.[1] ?? "";
