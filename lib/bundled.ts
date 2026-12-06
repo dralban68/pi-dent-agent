@@ -1,5 +1,5 @@
 import { createRequire, isBuiltin } from "node:module";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 
 /**
@@ -112,6 +112,14 @@ function rootExport(exports: unknown): string | undefined {
   return undefined;
 }
 
+/** Whether `target`, an `exports` target, is a `./`-relative path inside `dir` (specs/script-tool.md#execution-model). */
+function isInsidePackage(dir: string, target: string): boolean {
+  if (!target.startsWith("./") || target.split("/").includes("..")) return false;
+  const root = resolve(dir);
+  const path = resolve(root, target);
+  return path === root || path.startsWith(root + sep);
+}
+
 /** The alias target of host package `name` installed in `dir`, or the problem. */
 function hostPackageTarget(name: string, dir: string): string | { problem: string } {
   const manifest = join(dir, "package.json");
@@ -133,6 +141,10 @@ function hostPackageTarget(name: string, dir: string): string | { problem: strin
   if (pkg.exports === undefined) return dir;
   const entry = rootExport(pkg.exports);
   if (entry === undefined) return { problem: `${name}: ${manifest} exports no "." entry` };
+  if (!isInsidePackage(dir, entry))
+    return {
+      problem: `${name}: its "." export ${JSON.stringify(entry)} is not a relative path inside the package`,
+    };
   const target = join(dir, entry);
   return isFile(target) ? target : { problem: `${name}: its "." export ${target} is not a file` };
 }
