@@ -47,7 +47,7 @@ const STATUS_COLOR: Record<TaskStatus, string> = {
 
 const LIST_HINT = "↑↓ select · g/G top/bottom · f running/all · enter details · esc close";
 
-/** The list page's filter (specs/task-browser.md#list-page): `all` at every open, kept across a details visit. */
+/** The list page's filter (specs/task-browser.md#list-page): `running` at every open, kept across a details visit. */
 export type ListFilter = "all" | "running";
 const AGENT_BASE_HINT = "↑↓ select · g/G top/bottom · enter expand · e/c all";
 /** The armed agent line has no `g/G top/bottom`, so it fits 80 columns (specs/task-browser.md#agent-details). */
@@ -745,8 +745,8 @@ export class TaskBrowserState {
   private readonly theme: BrowserTheme;
 
   private page: "list" | "details" = "list";
-  /** `all` at every open, kept across a details visit (specs/task-browser.md#list-page). */
-  private filter: ListFilter = "all";
+  /** `running` at every open, kept across a details visit (specs/task-browser.md#list-page). */
+  private filter: ListFilter = "running";
   private entries: ListEntry[] = [];
   private counts = { running: 0, total: 0 };
   private selectedId: string | undefined;
