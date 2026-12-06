@@ -55,14 +55,10 @@ The remaining checks the schema cannot express MUST reject the call as a pre-sta
 - The host session that invoked the call; the failure text is verbatim
   `pi-dent: no live host session for the Script call`.
 - The `cwd` check of [task.md, the `cwd` parameter](task.md#cwd-parameter).
-- A `plugin` that the plugin catalog does not have ([plugin.md, plugin catalog](plugin.md#plugin-catalog)).
-  When the namespace is in no entry of the boot-snapshot plugin catalog but a configuration read
-  fresh from disk ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission) states the read)
-  declares it, the failure text MUST end with
-  `; the configuration registers it — reload the agent to admit it`, and every diagnostic that
-  read produced MUST be reported through the extension's diagnostic reporter
-  ([config-file.md, diagnostics](config-file.md#diagnostics)); when the read throws, the read
-  failure is reported as one `warning` diagnostic and the failure text carries no hint.
+- A `plugin` the live catalog ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission)) does
+  not resolve; the failure text is the unknown-plugin message of
+  [plugin.md, plugin catalog](plugin.md#plugin-catalog). A plugin the live catalog resolves from a
+  fresh read is used, with `path` resolved against the resolved plugin's root.
 - With a plugin source, a `path` that does not match the plugin script path pattern of
   [plugin.md, plugin layout](plugin.md#plugin-layout), or that does not resolve to a contained path
   ([plugin.md, contained paths](plugin.md#contained-paths); root: the plugin root).

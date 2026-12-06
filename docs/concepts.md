@@ -14,7 +14,9 @@ are in the term registry, [.pi/pi-dent/terms.yaml](../.pi/pi-dent/terms.yaml).
   in whichever registry of the tree holds it, delivered to the model as that task's settlement.
 - Reach another session: `Fleet`. Reach the same session later: `Schedule` (main session only; a
   schedule is neither a task nor a `Fleet` message, and it outlives a reload but not its session).
-- Read what the boot snapshot cataloged: `Skill` (skill catalog), `Plugin` (plugin catalog).
+- Read what the boot snapshot cataloged, or a plugin a later read of the layers admits: `Skill`
+  (skill catalog), `Plugin` (live catalog,
+  [plugin-ui.md, plugin admission](../specs/plugin-ui.md#plugin-admission)).
 - Report on the invoking session, its models, and billing: `Session`.
 - Ask the user mid-turn and wait for the answers: `AskUserQuestion` (main session only: a panel
   in the terminal, host dialogs in RPC mode, not offered to the model without a user interface;
