@@ -375,6 +375,77 @@ for (const exposure of ["codemode", "deferred"] as const) {
   });
 }
 
+// specs/plugin-ui.md#tool-proxy
+test("an inactive tool is inactive again after its proxied call, whether it returns or fails", async (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  const proxy = new PluginUiToolProxy({
+    cwd: fx.dir,
+    isProjectTrusted: true,
+    extensions: { sources: [], tools: [] },
+    builtinExtensions: [],
+    extraExtensionFactories: [
+      (pi) => {
+        const activeNames = (): string => pi.getActiveTools().toSorted().join(",");
+        const report = async () => ({
+          content: [{ type: "text" as const, text: activeNames() }],
+          details: {},
+        });
+        pi.registerTool({
+          name: "active_names",
+          label: "active_names",
+          description: "The tools the proxy session declares",
+          parameters: Type.Object({}),
+          execute: report,
+        });
+        pi.registerTool({
+          name: "custom_codemode",
+          label: "custom_codemode",
+          description: "A codemode tool of no MCP server",
+          parameters: Type.Object({}),
+          exposure: "codemode",
+          execute: report,
+        });
+        pi.registerTool({
+          name: "custom_deferred",
+          label: "custom_deferred",
+          description: "A deferred tool of no MCP server",
+          parameters: Type.Object({}),
+          exposure: "deferred",
+          async execute() {
+            throw new Error("deferred tool failed on purpose");
+          },
+        });
+      },
+    ],
+  });
+  t.after(async () => {
+    await proxy.dispose();
+  });
+  const signal = new AbortController().signal;
+  const textOf = (outcome: Awaited<ReturnType<PluginUiToolProxy["call"]>>): string => {
+    for (const part of outcome.result.content) {
+      if (typeof part === "object" && part !== null && "text" in part) {
+        if (typeof part.text === "string") return part.text;
+      }
+    }
+    assert.fail(`no text part in ${JSON.stringify(outcome.result.content)}`);
+  };
+  const activeNames = async (): Promise<string> =>
+    textOf(await proxy.call("active_names", {}, signal, undefined));
+
+  const baseline = await activeNames();
+  assert.doesNotMatch(baseline, /custom_codemode|custom_deferred/);
+
+  const during = textOf(await proxy.call("custom_codemode", {}, signal, undefined));
+  assert.match(during, /custom_codemode/, "the tool is active for its own call");
+  assert.equal(await activeNames(), baseline, "the successful call restores the tool set");
+
+  const failed = await proxy.call("custom_deferred", {}, signal, undefined);
+  assert.equal(failed.isError, true, JSON.stringify(failed.result.content));
+  assert.equal(await activeNames(), baseline, "the failed call restores the tool set");
+});
+
 test("extension load failure in proxy rejects only its tool and does not break direct tools", async () => {
   const fx = makeFixture();
   let proxy: PluginUiToolProxy | undefined;
