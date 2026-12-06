@@ -55,7 +55,7 @@ const LEFTOVER_NOTICE =
 const PIPE_NOTICE =
   "Note: the saved output holds only what the final pipe printed; rerun without the pipe to keep it all.";
 const REDIRECT_NOTICE =
-  "Note: output redirected to a file is not shown or saved by Bash; run the command plainly to have its output saved for Read or rg.";
+  "Note: output redirected to a file is not shown or saved by Bash; run the command plainly to have its output saved for read or rg.";
 /** The pipeline stages that make a call filter-piped (specs/bash-tool.md#result-contract). */
 const FILTER_STAGES = ["head", "tail", "grep"] as const;
 
@@ -412,7 +412,7 @@ function headerLine(
   path: string,
 ): string {
   const omitted = total - shown;
-  const tail = `; full output: ${path}. Search it with rg or Read it.]`;
+  const tail = `; full output: ${path}. Search it with rg or read it.]`;
   const cutNote = `long lines cut to their last ${LINE_CHARACTERS} characters`;
   if (omitted === 0) {
     const noun = total === 1 ? "line" : "lines";
