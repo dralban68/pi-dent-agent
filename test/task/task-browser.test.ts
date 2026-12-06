@@ -549,7 +549,7 @@ test("state: list opens on the last row, navigates, opens details, and closes", 
   const b = addAgent(root, "b");
   const state = browser({ registry: root, height: () => 6, theme: marker });
   let page = state.render(80);
-  assert.equal(page[0], "Tasks · 2 running · 2 total");
+  assert.equal(page[0], "Tasks · 2 running · 2 total · running only");
   assert.ok(at(page, 2).startsWith("«") && at(page, 2).includes(b.taskId));
   state.handleKey("k");
   page = state.render(80);
@@ -559,7 +559,7 @@ test("state: list opens on the last row, navigates, opens details, and closes", 
   assert.match(at(page, 0), new RegExp(`^Task ${a.taskId} · agent · running · \\d+s$`));
   assert.equal(state.handleKey("\x1b"), undefined);
   page = state.render(80);
-  assert.equal(page[0], "Tasks · 2 running · 2 total");
+  assert.equal(page[0], "Tasks · 2 running · 2 total · running only");
   assert.ok(at(page, 1).startsWith("«") && at(page, 1).includes(a.taskId));
   assert.equal(state.handleKey("q"), "close");
 });
@@ -573,6 +573,9 @@ test("state: list selection follows the taskId, then the row at its index", () =
   const c = addAgent(root, "c");
   const state = browser({ registry: root, height: () => 10, theme: marker });
   state.render(80);
+  // Under the all filter the settled parent stays in the content, so the handover lands at
+  // the same index.
+  state.handleKey("f");
   state.handleKey("k");
   state.render(80);
   root.settle(a, { status: "completed" });
@@ -865,7 +868,7 @@ test("state: a list that becomes non-empty selects the last row", () => {
   const root = reg();
   const state = browser({ registry: root, height: () => 6, theme: marker });
   const empty = state.render(80);
-  assert.equal(empty[1], "(no tasks)");
+  assert.equal(empty[1], "(no running tasks)");
   addAgent(root, "a");
   addAgent(root, "b");
   const last = addAgent(root, "c");
@@ -1239,7 +1242,7 @@ test("state: left on an agent details page returns to the list page", () => {
   assert.ok(state.render(80).includes("  two"));
   assert.equal(state.handleKey("\x1b[D"), undefined);
   const page = state.render(80);
-  assert.equal(page[0], "Tasks · 1 running · 1 total");
+  assert.equal(page[0], "Tasks · 1 running · 1 total · running only");
   assert.ok(page.some((entry) => entry.startsWith("«") && entry.includes(a.taskId)));
 });
 
@@ -1251,7 +1254,7 @@ test("state: left on an agent details page without a session event returns to th
   state.handleKey("\r");
   assert.equal(state.handleKey("\x1b[D"), undefined);
   const page = state.render(80);
-  assert.equal(page[0], "Tasks · 1 running · 1 total");
+  assert.equal(page[0], "Tasks · 1 running · 1 total · running only");
   assert.ok(at(page, 1).startsWith("«") && at(page, 1).includes(a.taskId));
 });
 
@@ -1263,7 +1266,7 @@ test("state: left on a script details page returns to the list page", () => {
   state.handleKey("\r");
   assert.equal(state.handleKey("\x1b[D"), undefined);
   const page = state.render(80);
-  assert.equal(page[0], "Tasks · 1 running · 1 total");
+  assert.equal(page[0], "Tasks · 1 running · 1 total · running only");
   assert.ok(at(page, 1).startsWith("«") && at(page, 1).includes(s.taskId));
 });
 
@@ -1461,6 +1464,8 @@ test("kill key: a settled row shows no segment and ignores the key (specs/task-b
   };
   const state = browser({ registry: root, height: () => 8, theme: identityTheme });
   state.render(80);
+  // The settled row is shown under the all filter, so the details page opens on it.
+  state.handleKey("f");
   state.handleKey("\r");
   assert.equal(
     state.render(80).at(-1),

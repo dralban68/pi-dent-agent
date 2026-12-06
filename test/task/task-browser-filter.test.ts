@@ -45,7 +45,7 @@ const browser = (options: Partial<TaskBrowserOptions> & { registry: TaskRegistry
     ...options,
   });
 
-test("filter: a browser opens on all and f switches the content and the title", () => {
+test("filter: a browser opens on running and f switches the content and the title", () => {
   const root = reg();
   const a = addAgent(root, "a");
   const b = addScript(root, "b");
@@ -57,8 +57,16 @@ test("filter: a browser opens on all and f switches the content and the title", 
   const state = browser({ registry: root, theme: marker });
 
   let page = state.render(80);
-  assert.equal(page[0], "Tasks · 2 running · 3 total");
+  assert.equal(page[0], "Tasks · 2 running · 3 total · running only");
   assert.equal(at(page, 9), LIST_HINT);
+  assert.ok(!page.some((text) => text.includes(b.taskId)), "running drops the settled row");
+  assert.ok(
+    page.some((text) => text.includes(a.taskId)) && page.some((text) => text.includes(c.taskId)),
+  );
+
+  state.handleKey("f");
+  page = state.render(80);
+  assert.equal(page[0], "Tasks · 2 running · 3 total");
   assert.ok(
     page.some((text) => text.includes(b.taskId)),
     "all shows the settled row",
@@ -67,13 +75,7 @@ test("filter: a browser opens on all and f switches the content and the title", 
   state.handleKey("f");
   page = state.render(80);
   assert.equal(page[0], "Tasks · 2 running · 3 total · running only");
-  assert.ok(!page.some((text) => text.includes(b.taskId)), "running drops the settled row");
-  assert.ok(page.join("\n").includes(a.taskId) && page.join("\n").includes(c.taskId));
-
-  state.handleKey("f");
-  page = state.render(80);
-  assert.equal(page[0], "Tasks · 2 running · 3 total");
-  assert.ok(page.some((text) => text.includes(b.taskId)));
+  assert.ok(!page.some((text) => text.includes(b.taskId)));
 });
 
 test("filter: an empty running content is the single line (no running tasks)", () => {
@@ -83,16 +85,16 @@ test("filter: an empty running content is the single line (no running tasks)", (
   root.settle(a, { status: "completed" });
   const state = browser({ registry: root, height: () => 5, theme: marker });
 
-  const all = state.render(80);
-  assert.equal(all[0], "Tasks · 0 running · 1 total");
-  assert.ok(at(all, 1).includes(a.taskId));
-
-  state.handleKey("f");
   const runningOnly = state.render(80);
   assert.equal(runningOnly[0], "Tasks · 0 running · 1 total · running only");
   assert.equal(runningOnly[1], "(no running tasks)");
   assert.ok(!runningOnly.join("\n").includes(a.taskId));
   assert.equal(at(runningOnly, 4), LIST_HINT);
+
+  state.handleKey("f");
+  const all = state.render(80);
+  assert.equal(all[0], "Tasks · 0 running · 1 total");
+  assert.ok(at(all, 1).includes(a.taskId));
 });
 
 test("filter: a later sibling counts only when it is in the running content", () => {
@@ -119,6 +121,7 @@ test("filter: a later sibling counts only when it is in the running content", ()
   );
 
   const state = browser({ registry: root, theme: marker });
+  state.handleKey("f");
   assert.ok(state.render(80).some((text) => text.includes("├─ ")));
   state.handleKey("f");
   const page = state.render(80);
@@ -159,6 +162,9 @@ test("filter: a selected row that leaves running hands over to the row now at it
   const state = browser({ registry: root, theme: marker });
   state.render(80);
 
+  // The settled row is shown under the all filter, so the handover test switches to it.
+  state.handleKey("f");
+
   // The list opens on the last row; two steps up is index 1, the settled row, not the last.
   state.handleKey("k");
   state.handleKey("k");
@@ -170,7 +176,7 @@ test("filter: a selected row that leaves running hands over to the row now at it
   assert.ok(at(page, 2).startsWith("«") && at(page, 2).includes(c.taskId), "the row at index 1");
 });
 
-test("filter: it survives a details visit and a newly opened browser is all again", () => {
+test("filter: it survives a details visit and a newly opened browser is running again", () => {
   const root = reg();
   const a = addAgent(root, "a");
   const b = addScript(root, "b");
@@ -184,10 +190,10 @@ test("filter: it survives a details visit and a newly opened browser is all agai
   state.handleKey("\r");
   assert.match(at(state.render(80), 0), /^Task .* · agent · running · \d+s$/);
   state.handleKey("\x1b");
-  assert.equal(state.render(80)[0], "Tasks · 1 running · 2 total · running only");
+  assert.equal(state.render(80)[0], "Tasks · 1 running · 2 total");
 
   const fresh = browser({ registry: root, theme: marker });
-  assert.equal(fresh.render(80)[0], "Tasks · 1 running · 2 total");
+  assert.equal(fresh.render(80)[0], "Tasks · 1 running · 2 total · running only");
 });
 
 test("usage: the Agent section shows the usage line after settled, and omits it when absent", () => {
