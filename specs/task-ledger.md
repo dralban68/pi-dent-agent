@@ -390,7 +390,7 @@ The ledger becomes unusable for an extension instance when, in that instance:
   bound.
 - No surface lists ledger rows of ended sessions or of other sessions; they are read with SQL.
 - The task browser ([task-browser.md](task-browser.md)) and the task feeds
-  ([task.md, task tree widget](task.md#task-tree-widget)) show no ledger figure.
+  ([task.md, task feed](task.md#task-feed), [task.md, task detail feed](task.md#task-detail-feed)) show no ledger figure.
 - Whether the host reports the calling tool call of a nested call that a background `Script` run
   makes after its tool call has returned is the host's; without it, rule 1 of [parent row](#parent-row) does not
   apply to the row that call registers.
