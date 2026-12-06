@@ -350,7 +350,7 @@ export const SCRIPT_PROMPT_SNIPPET =
 
 /** The tool's `promptGuidelines` (specs/script-tool.md#model-texts). */
 export const SCRIPT_PROMPT_GUIDELINES: readonly string[] = [
-  "Use `Script` instead of `Bash` for `python -c`, `node -e`, `jq`, `awk` or `sed` one-liners, pipelines of more than two commands, parsing or transforming data (JSON, CSV, XML, YAML, Markdown), loops over files, and HTTP calls: `node:*` builtins and the bundled packages import with no install.",
+  "Use `Script` instead of `Bash` for `python -c`, `node -e`, `jq`, `awk` or `sed` one-liners, long pipelines, parsing or transforming data (JSON, CSV, XML, YAML, Markdown), loops over files, and HTTP calls: `node:*` builtins and the bundled packages import with no install.",
   "For multi-step work over tool output, let one `Script` call the tools through `tools.<Name>(args)` and return only the result, instead of making many separate tool calls.",
   "Keep `Bash` for running existing programs (builds, tests, git, CLIs); run JavaScript or TypeScript with `Script`, never through `Bash`.",
 ];
