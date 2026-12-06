@@ -163,9 +163,9 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
   ([bash-tool.md, suppression of the built-in tool](bash-tool.md#builtin-suppression)), bound only
   when the tool cap names `Bash`.
 
-  > Note (non-normative): `PluginUI` belongs to the host application and serves only where the
-  > host's own UI surface exists. A child session cannot serve it, so a host that registers it
-  > in its user sessions still drops the name here.
+  > Note (non-normative): `PluginUI` is a tool an RPC client's extension can register in a user
+  > session; it needs that client's UI, which a child session lacks, so the name is dropped here
+  > even when the parent session has it.
 
 - The child's active tools are the tools its model requests declare; an extension can change them.
   Once the child's extensions are bound, and again once every extension has handled the start of
@@ -188,9 +188,11 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
   its working directory differs, preserving file-source order and built-in-source order within
   their respective groups. It MUST NOT discover additional extensions from its own settings or
   working directory. Built-in extensions MUST be enabled explicitly in the child loader, including
-  `builtin:mcp` when it sources a parent tool or when the child registers plugin MCP servers
-  ([plugin.md, plugin MCP servers](plugin.md#mcp-servers)). Extensions provide their own MCP server registrations
-  and configuration when loaded in the child. Before its first prompt, the child MUST run the
+  `builtin:mcp` when it sources a parent tool or when [plugin.md, plugin MCP servers](plugin.md#mcp-servers)
+  has the child register servers. Pi-dent's own plugin MCP servers are registered in the child by
+  the engine, as that section requires, not by its entry extension running again; an inherited
+  extension provides its own MCP server registrations and configuration when loaded in the child.
+  Before its first prompt, the child MUST run the
   loaded extensions' session-start lifecycle with the child's session context, so tools registered
   during that lifecycle are available under the same tool cap. On completion, cancellation, or
   failure, it MUST invoke their session-shutdown lifecycle before disposing the child session.
@@ -828,6 +830,19 @@ none. They are no field of a usage sum.
   of the message's tool calls to the row's `toolCalls`. Unlike the attempt record's `usage`
   ([result contract](#result-contract)), the row's `usage` and `toolCalls` are never reset. Each such addition is written
   to the task ledger ([task-ledger.md, write rules](task-ledger.md#write-rules)).
+- In that same `amend`, the tool MUST also set the row's `context`
+  ([task-registry.md, task row](task-registry.md#task-row)) from the ended message. Its `used` is
+  the message's host `usage.totalTokens` when that is positive, else the sum of the message's four
+  token counts, and `0` when neither is positive; a message whose `stopReason` is `aborted` or
+  `error` measures nothing, and its `used` is `0`. Its `capacity` is the child session's own
+  context window as the host reports it — the window of the model the child session runs, a routed
+  model's included — and `0` when the host reports none or a value that is not positive. The row's
+  `context` is absent until the first message or compaction sets it, and on a rebuilt row
+  ([task-record.md, rebuild](task-record.md#rebuild)).
+- A successful compaction in the child session MUST also set the row's `context`, to `used` `0`
+  and the `capacity` the row already carries, or `0` when it carries none. A compaction counts
+  when its end event carries a result, is not aborted, and has an empty or absent error message; a
+  compaction that fails or is aborted leaves the row's `context` as it was.
 - The usage tally is one count `tasks` and one usage sum, kept in memory per main session and
   seeded from the task ledger. At every `session_start` of the main session, a reload included,
   `tasks` is 0 and the usage sum is zero, and before the handler returns the extension MUST issue
