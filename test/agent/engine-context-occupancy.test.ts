@@ -316,3 +316,32 @@ test("a routed (virtual-selection) child measures against the physical model's w
     capacity: CHILD_CAPACITY,
   });
 });
+
+test("a failed compaction leaves the row's context as it was", async () => {
+  // The reserve leaves a 10-token window, so the turn after the tool call compacts first; the
+  // summary request fails, so the compaction fails and the turn runs on (specs/agent-tool.md#usage).
+  const compaction = { enabled: true, reserveTokens: CHILD_CAPACITY - 10, keepRecentTokens: 1 };
+  const { engine, result, seen } = await dispatch(
+    [
+      () =>
+        fauxAssistantMessage([fauxToolCall("read", { path: "/nonexistent/a" })], {
+          stopReason: "toolUse",
+        }),
+      () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "429 rate limit" }),
+      () => fauxAssistantMessage("done"),
+    ],
+    { compaction: () => compaction },
+  );
+  assert.equal(textOf(result), "done", textOf(result));
+  assert.deepEqual(seen.slice(0, 2), [
+    "agent · fg · T · 0 turns · go",
+    "agent · fg · T · 0 turns · faux/m · go",
+  ]);
+  // The failed compaction changes no row, so no running widget line drops the measured context.
+  assert.match(at(seen, 2), /^agent · fg · T · 1 turn · [\d.]+[km]?\/128k ctx · faux\/m · go$/);
+  for (const line of seen.slice(2, -1)) {
+    assert.match(line, /\/128k ctx · /, `a failed compaction keeps the measurement: ${line}`);
+  }
+  assert.equal(seen.at(-1), "agent · fg · T · faux/m · go", "the row settles without live figures");
+  assert.ok(must(agentRow(engine).context).used > 0);
+});
