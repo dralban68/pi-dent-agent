@@ -414,7 +414,15 @@ export class PluginUiController {
         }
 
         let proxiedTool = proxiedMap.get(name);
-        const deadline = isMcpServerToolName(name) ? mcpRegistrationDeadline() : undefined;
+        // A registered tool reports its source, so a shortened MCP name still counts as an MCP
+        // call; a name the host has not registered yet has no source, so its shape decides
+        // (specs/plugin-ui.md#tool-proxy).
+        const registeredSource = proxiedTool?.sourceInfo?.path;
+        const isMcpCall =
+          registeredSource === undefined
+            ? isMcpServerToolName(name)
+            : registeredSource === "builtin:mcp";
+        const deadline = isMcpCall ? mcpRegistrationDeadline() : undefined;
         if (
           proxiedTool === undefined &&
           lateMcpTools &&

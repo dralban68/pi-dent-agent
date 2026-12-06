@@ -161,7 +161,8 @@ function waitForHttpFailure(t: TestContext, url: string): Promise<void> {
 }
 
 function controlDeadline(t: TestContext) {
-  // Give registration a distinctive delay so the fixture does not mock HTTP or pi's own timers.
+  // A registration delay this fixture alone reaches, so no poll interval, HTTP wait or pi timer
+  // is caught.
   const duration = 19_876;
   const scheduled = deferred<() => void>();
   const set = globalThis.setTimeout;
@@ -295,17 +296,16 @@ test("concurrent calls share a reconnect when one waiter cancels", async (t) => 
   assert.equal(mcp.count(), 2);
 });
 
-// specs/plugin-ui.md#tool-proxy
-test("a truncated MCP tool name reconnects its host-reported server, not a shorter matching prefix", async (t) => {
-  const short = await serveMcp(t, 501);
-  const long = await serveMcp(t, 501);
-  const owner = `docs__${"x".repeat(55)}`;
-  const hash = createHash("sha256").update(`${owner}\0ping`).digest("hex").slice(0, 8);
-  const tool = `${`mcp__${owner}__ping`.slice(0, 55)}_${hash}`;
-  const { proxy, dir } = makeProxy(t, { docs: short, [owner]: long });
-  await waitForStartup(proxy);
-  long.accept();
-  mkdirSync(join(dir, "scripts"));
+/** Run a one-line plugin UI script that calls `tool` in the proxy, as the host reports it. */
+async function callThroughUi(options: {
+  dir: string;
+  proxy: PluginUiToolProxy;
+  tool: string;
+  aliases: readonly string[];
+  id: string;
+}): Promise<{ value?: unknown; error?: string }> {
+  const { dir, proxy, tool, aliases, id } = options;
+  mkdirSync(join(dir, "scripts"), { recursive: true });
   writeFileSync(
     join(dir, "scripts/caller.ts"),
     `export default (await tools[${JSON.stringify(tool)}]({})).text;`,
@@ -319,7 +319,7 @@ test("a truncated MCP tool name reconnects its host-reported server, not a short
           name: tool,
           parameters: { type: "object" },
           sourceInfo: { path: "builtin:mcp" },
-          namespace: { aliases: [owner] },
+          namespace: { aliases: [...aliases] },
         },
       ],
       createProxy: () => proxy,
@@ -327,7 +327,7 @@ test("a truncated MCP tool name reconnects its host-reported server, not a short
   );
   const reply = deferred<{ value?: unknown; error?: string }>();
   ctrl.handleCommand(
-    `run ${JSON.stringify({ id: "truncated", namespace: "demo", root: dir, path: "scripts/caller.ts" })}`,
+    `run ${JSON.stringify({ id, namespace: "demo", root: dir, path: "scripts/caller.ts" })}`,
     {
       cwd: dir,
       setWidget(key, lines) {
@@ -337,8 +337,42 @@ test("a truncated MCP tool name reconnects its host-reported server, not a short
       },
     },
   );
-  const result = await reply.promise;
+  return reply.promise;
+}
+
+// specs/plugin-ui.md#tool-proxy
+test("a truncated MCP tool name reconnects its host-reported server, not a shorter matching prefix", async (t) => {
+  const short = await serveMcp(t, 501);
+  const long = await serveMcp(t, 501);
+  const owner = `docs__${"x".repeat(55)}`;
+  const hash = createHash("sha256").update(`${owner}\0ping`).digest("hex").slice(0, 8);
+  const tool = `${`mcp__${owner}__ping`.slice(0, 55)}_${hash}`;
+  const { proxy, dir } = makeProxy(t, { docs: short, [owner]: long });
+  await waitForStartup(proxy);
+  long.accept();
+
+  const result = await callThroughUi({ dir, proxy, tool, aliases: [owner], id: "truncated" });
+
   assert.equal(result.value, "pong after reconnect", result.error);
   assert.equal(short.count(), 1);
   assert.equal(long.count(), 2);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a server name too long for the tool name to keep its second separator still reconnects", async (t) => {
+  const server = "acme-corp-knowledge-base-search-index-server-production";
+  const normalized = server.replace(/[^A-Za-z0-9_]/g, "_");
+  const hash = createHash("sha256").update(`${server}\0ping`).digest("hex").slice(0, 8);
+  const tool = `${`mcp__${normalized}__ping`.slice(0, 55)}_${hash}`;
+  // The host shortened the name before the second separator, so its shape alone names no server.
+  assert.doesNotMatch(tool, /^mcp__[A-Za-z0-9_]+__[A-Za-z0-9_]+$/);
+  const mcp = await serveMcp(t, 501);
+  const { proxy, dir } = makeProxy(t, { [server]: mcp });
+  await waitForStartup(proxy);
+  mcp.accept();
+
+  const result = await callThroughUi({ dir, proxy, tool, aliases: [server], id: "unseparated" });
+
+  assert.equal(result.value, "pong after reconnect", result.error);
+  assert.equal(mcp.count(), 2);
 });
