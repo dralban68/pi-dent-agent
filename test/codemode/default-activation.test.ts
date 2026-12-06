@@ -10,22 +10,22 @@ function makePi(options: {
   registered?: readonly string[];
   active?: readonly string[];
   settings?: Record<string, unknown>;
+  /** A host that predates `getSettings` (specs/codemode.md#default-activation). */
+  noGetSettings?: boolean;
 }): {
   pi: Parameters<typeof activateDefaultCodemode>[0];
   active(): string[];
 } {
   let active = [...(options.active ?? [])];
-  return {
-    pi: {
-      getAllTools: () => (options.registered ?? ["read", "bash"]).map((name) => ({ name })),
-      getActiveTools: () => [...active],
-      setActiveTools: (names: string[]) => {
-        active = [...names];
-      },
-      getSettings: () => options.settings ?? {},
+  const pi: Parameters<typeof activateDefaultCodemode>[0] = {
+    getAllTools: () => (options.registered ?? ["read", "bash"]).map((name) => ({ name })),
+    getActiveTools: () => [...active],
+    setActiveTools: (names: string[]) => {
+      active = [...names];
     },
-    active: () => active,
   };
+  if (options.noGetSettings !== true) pi.getSettings = () => options.settings ?? {};
+  return { pi, active: () => active };
 }
 
 test("specs/codemode.md#default-activation: activates an inactive registered codemode tool, appending it last", () => {
@@ -64,4 +64,10 @@ test("specs/codemode.md#default-activation: leaves active tools unchanged when c
   });
   activateDefaultCodemode(fake.pi);
   assert.deepEqual(fake.active(), ["read"]);
+});
+
+test("specs/codemode.md#default-activation: a host without getSettings sets neither key, so codemode activates", () => {
+  const fake = makePi({ registered: ["read", "codemode"], active: ["read"], noGetSettings: true });
+  activateDefaultCodemode(fake.pi);
+  assert.deepEqual(fake.active(), ["read", "codemode"]);
 });

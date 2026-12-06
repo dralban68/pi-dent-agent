@@ -1660,6 +1660,16 @@ test("description tells the model to run plainly and keeps the background warnin
         'Temporary files go under $TMPDIR, the session\'s tmp folder, never /tmp; create them with mktemp "$TMPDIR/name.XXXXXX", since a bare mktemp may ignore $TMPDIR.',
       ),
     );
+    // The sentence just before the last, then the last sentence itself (specs/bash-tool.md#parameter-schema).
+    const readSentence =
+      "Read a file, or a range of its lines, with `read` and its `offset` and `limit`, not with `cat`, `head`, `tail` or `sed -n`.";
+    const lastSentence =
+      "For `python -c`, `node -e`, `jq`, `awk` or `sed` one-liners, long pipelines and data processing, use `Script` instead when it is available.";
+    assert.equal(
+      tool.description.slice(tool.description.indexOf(readSentence) + readSentence.length),
+      ` ${lastSentence}`,
+      "the read hint is the sentence just before the last one, which ends the description",
+    );
   } finally {
     f.cleanup();
   }

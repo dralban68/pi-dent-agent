@@ -1281,6 +1281,41 @@ test("state: right does nothing on a page without a selection action", () => {
   assert.deepEqual(state.render(80), before);
 });
 
+test("details page: escape returns to the list page with the row now at its index selected", () => {
+  // specs/task-browser.md#details-page: the list page's selection rule applies to the registry
+  // changes made while the details page was shown.
+  const root = reg();
+  const a = addAgent(root, "a");
+  const b = addAgent(root, "b");
+  const c = addAgent(root, "c");
+  const state = browser({ registry: root, height: () => 10, theme: marker });
+  let page = state.render(80);
+  assert.ok(
+    at(page, 3).startsWith("«") && at(page, 3).includes(c.taskId),
+    "the list opens on the last row",
+  );
+  state.handleKey("k");
+  page = state.render(80);
+  assert.ok(
+    at(page, 2).startsWith("«") && at(page, 2).includes(b.taskId),
+    "the middle row is selected",
+  );
+  state.handleKey("\r");
+  page = state.render(80);
+  assert.match(at(page, 0), new RegExp(`^Task ${b.taskId} · agent · running`));
+  // While its details page is open the shown row settles, and another running row registers.
+  root.settle(b, { status: "completed", result: "ok" });
+  const d = addAgent(root, "d");
+  assert.equal(state.handleKey("\x1b"), undefined);
+  page = state.render(80);
+  assert.equal(at(page, 0), "Tasks · 3 running · 4 total · running only");
+  assert.ok(at(page, 1).includes(a.taskId) && !at(page, 1).startsWith("«"), "not the first row");
+  // The row now at the shown index 1 is selected: not the first row, not the last.
+  assert.ok(at(page, 2).startsWith("«") && at(page, 2).includes(c.taskId), page.join("\n"));
+  assert.ok(at(page, 3).includes(d.taskId) && !at(page, 3).startsWith("«"), "not the last row");
+  assert.equal(page.join("\n").includes(b.taskId), false, "the settled row left the running list");
+});
+
 test("details: a failed agent row shows its result in an Error section, others none", () => {
   const root = reg();
   const failed = addAgent(root, "boom");
@@ -1748,6 +1783,8 @@ function textOf(result: { content: Array<{ type: string; text?: string }> }): st
   return first.type === "text" ? (first.text ?? "") : "";
 }
 
+// specs/task-browser.md#list-page: the row format carries the kind's `<detail>` and the status, and
+// no live figure of the task tree widget.
 test("list page: a running agent row keeps `running` and shows no live figures", () => {
   const root = reg();
   const a = addAgent(root, "busy");

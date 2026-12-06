@@ -42,16 +42,27 @@ interface StubPi {
   pi: ExtensionAPI;
   handlers: Map<string, Handler[]>;
   sent: SentMessage[];
+  /** The active tools as the host holds them now. */
+  active(): string[];
   /** Makes `sendMessage` throw, as a host that has gone away does. */
   refuse: boolean;
 }
 
-function makeStubPi(): StubPi {
+/** The tools a stub host has registered, and the ones active at the start. */
+interface StubTools {
+  registered?: readonly string[] | undefined;
+  active?: readonly string[] | undefined;
+}
+
+function makeStubPi(tools: StubTools = {}): StubPi {
   const handlers = new Map<string, Handler[]>();
+  const registered = tools.registered ?? [];
+  let active = [...(tools.active ?? [])];
   const stub: StubPi = {
     pi: undefined as unknown as ExtensionAPI,
     handlers,
     sent: [],
+    active: () => [...active],
     refuse: false,
   };
   stub.pi = {
@@ -63,9 +74,11 @@ function makeStubPi(): StubPi {
     registerMessageRenderer: () => {},
     registerEntryRenderer: () => {},
     registerShortcut: () => {},
-    getActiveTools: () => [],
-    setActiveTools: () => {},
-    getAllTools: () => [],
+    getActiveTools: () => [...active],
+    setActiveTools: (names: string[]) => {
+      active = [...names];
+    },
+    getAllTools: () => registered.map((name) => ({ name })),
     getSettings: () => ({}),
     sendMessage: (message: SentMessage["message"], options: unknown) => {
       if (stub.refuse) throw new Error("This extension ctx is stale");
@@ -287,6 +300,24 @@ test("a notification the host refuses is one warning naming the failure", async 
       /This extension ctx is stale/u,
       "the notice names the error",
     );
+  } finally {
+    await sessionShutdown(stub, ctx, "quit");
+    restore();
+  }
+});
+
+// specs/codemode.md#default-activation: the session-start wiring turns the host's inactive
+// `codemode` tool on, and leaves the rest of the active tools in place.
+test("a registered, inactive codemode tool is active after session_start", async () => {
+  const { project, restore } = makeProject();
+  const stub = makeStubPi({ registered: ["read", "codemode"], active: ["read"] });
+  const notifications: Notification[] = [];
+  const ctx = makeCtx(project, notifications);
+  try {
+    await factory(stub.pi);
+    assert.deepEqual(stub.active(), ["read"], "the host registers codemode inactive");
+    await sessionStart(stub, ctx);
+    assert.deepEqual(stub.active(), ["read", "codemode"], "the session start activates it last");
   } finally {
     await sessionShutdown(stub, ctx, "quit");
     restore();
