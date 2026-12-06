@@ -9,7 +9,7 @@ import type { ScriptTaskRow, TaskRegistry } from "./registry.ts";
 import { hostPackages, scriptImports } from "./bundled.ts";
 import { resolveCwdParam } from "./cwd-param.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
-import { resolvePluginScriptPath } from "./plugins.ts";
+import { resolvePluginScriptPath, freshNamespaceHint } from "./plugins.ts";
 import { runScript, type ScriptRunHandle, type ScriptRunResult } from "./script-runner.ts";
 import { callBoundTool } from "./script-tool-calls.ts";
 import { ScriptToolLog } from "./script-tool-log.ts";
@@ -24,7 +24,7 @@ import {
   settleBackgroundFailure,
   textError,
 } from "./tool-common.ts";
-import { errorCode, errorMessage } from "./util.ts";
+import { errorCode, errorMessage, type Diagnostic } from "./util.ts";
 
 /**
  * The Script tool (specs/script-tool.md): in-process execution of agent-authored
@@ -113,6 +113,11 @@ interface ScriptToolDeps {
   extraEnv?: () => Record<string, string> | undefined;
   /** `script.tools.allow` (specs/script-tool.md#configuration); absent gives the default. */
   toolsAllow?: () => readonly string[];
+  /**
+   * The extension's diagnostic reporter, for the diagnostics of the configuration read behind the
+   * unknown-plugin hint (specs/script-tool.md#validation); absent gives no hint.
+   */
+  reportDiagnostic?: (diagnostic: Diagnostic) => void;
 }
 
 interface ResolvedSource {
@@ -155,6 +160,7 @@ function resolveScriptSource(
   shape: SourceShape,
   boot: BootSnapshot,
   cwd: string,
+  reportDiagnostic?: (diagnostic: Diagnostic) => void,
 ): ResolvedSource | { error: string } {
   if (shape.kind === "inline") {
     return { code: shape.code, filename: join(cwd, "__pi_dent_script__.ts") };
@@ -162,11 +168,12 @@ function resolveScriptSource(
   const plugin = boot.pluginIndex.get(shape.plugin);
   if (!plugin) {
     const namespaces = [...boot.pluginIndex.keys()].toSorted();
-    return {
-      error: `unknown plugin "${shape.plugin}". Known namespaces: ${
-        namespaces.length > 0 ? namespaces.join(", ") : "(none)"
-      }`,
-    };
+    const known = namespaces.length > 0 ? namespaces.join(", ") : "(none)";
+    const hint =
+      reportDiagnostic === undefined
+        ? ""
+        : freshNamespaceHint(boot, shape.plugin, reportDiagnostic);
+    return { error: `unknown plugin "${shape.plugin}". Known namespaces: ${known}${hint}` };
   }
   const resolved = resolvePluginScriptPath(plugin.root, shape.path);
   if ("error" in resolved) return { error: `plugin "${shape.plugin}": ${resolved.error}` };
@@ -364,7 +371,7 @@ export function scriptDescription(
     SCRIPT_WHEN +
     " Source: inline `code`, or a plugin script (`plugin` + `path`). Inline `code` is an ES module, not a function body: a top-level `return` is a syntax error; deliver the result with `export default <expr>` or a final top-level expression. Imports: node:* builtins and the bundled cheerio, csv-parse, csv-stringify, fast-xml-parser, file-type, glob, gray-matter, ini, js-yaml, jsonc-parser, jszip, semver, smol-toml" +
     host +
-    "; any other package resolves from `cwd`, or for a plugin script from its own location. fetch and the other web globals are available; console output is captured. Child processes: use async `spawn`, `exec`, or `execFile` with `await`; `spawnSync`, `execSync`, and `execFileSync` throw. Every settled run terminates every process it spawned, so start a process that must outlive the run with `Bash` `background: true`. `tools.<Name>(args)` calls another tool of the session, MCP tools included, and resolves to `{ text, content, details, structured }` or rejects with the tool's error; `dent.toolTypes()` returns their TypeScript declarations. `tools` never contains `Script` itself: a script cannot call Script. Tool calls are logged to a session file that `Search` reads by the run's task ID. `background: true` returns a task ID at once with a completion notification; in a user session, prefer it for long-running scripts so you do not block user input."
+    "; any other package resolves from `cwd`, or for a plugin script from its own location. fetch and the other web globals are available; console output is captured. Child processes: use async `spawn`, `exec`, or `execFile` with `await`; `spawnSync`, `execSync`, and `execFileSync` throw. Every settled run terminates every process it spawned, so start a process that must outlive the run with `Bash` `background: true`. `tools.<Name>(args)` calls another tool of the session, MCP tools included, and resolves to `{ text, content, details, structured }` or rejects with the tool's error; `dent.toolTypes()` returns their TypeScript declarations. `tools.Script` is not callable from a script; invoke the Script tool directly. Tool calls are logged to a session file that `Search` reads by the run's task ID. `background: true` returns a task ID at once with a completion notification; in a user session, prefer it for long-running scripts so you do not block user input."
   );
 }
 
@@ -436,7 +443,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
       const cwd = resolvedCwd.cwd ?? host.cwd();
 
       // Source resolution (specs/script-tool.md#validation).
-      const source = resolveScriptSource(shape, deps.boot, cwd);
+      const source = resolveScriptSource(shape, deps.boot, cwd, deps.reportDiagnostic);
       if ("error" in source) return reject(source.error);
       // specs/task-registry.md#task-row: the row's code is the resolved source, the
       // plugin file's content included (specs/script-tool.md#result-contract).

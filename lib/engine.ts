@@ -2644,7 +2644,7 @@ export class DispatchEngine {
           registry: () => childEngineOrThrow().registry,
           ledger: () => childLedger?.holder.ledger,
         }),
-        makePluginTool(this.boot),
+        makePluginTool(this.boot, (diagnostic) => notifyWarning(diagnostic.message)),
         makeSessionTool({
           boot: this.boot,
           hostProvider: () => childHost,
@@ -2664,6 +2664,8 @@ export class DispatchEngine {
           agentDir: () => childDir,
           extraEnv: () => ({ PI_DENT_SESSION_DIR: childDir, PI_DENT_SESSION_KIND: "agent" }),
           toolsAllow: () => parseScript(this.boot.config).toolsAllow ?? DEFAULT_TOOLS_ALLOW,
+          // specs/script-tool.md#validation: a child session's warning channel is its reporter.
+          reportDiagnostic: (diagnostic) => notifyWarning(diagnostic.message),
         }),
         // A child session binds `Search` when the tool cap includes it
         // (specs/agent-tool.md#tools); its own session file is the invoking one.

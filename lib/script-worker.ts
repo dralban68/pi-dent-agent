@@ -246,6 +246,15 @@ const toolFunction =
 const unavailableToolFunction = (name: string) => (): Promise<never> =>
   Promise.reject(new Error(`tool ${name} is unavailable in a plugin UI call`));
 
+/**
+ * `tools.Script` in a `Script` run (specs/script-tool.md#bound-tools): not a bound tool and never a
+ * nested call, so it rejects with a message that teaches what a script is.
+ */
+const scriptToolFunction = (): Promise<never> =>
+  Promise.reject(
+    new Error("tools.Script is not callable from a script; invoke the Script tool directly"),
+  );
+
 const boundToolNameSet = new Set(data.toolNames);
 const snapshotTools: Record<string, unknown> = Object.freeze(
   Object.fromEntries([
@@ -253,6 +262,8 @@ const snapshotTools: Record<string, unknown> = Object.freeze(
     ...(data.unavailableToolNames ?? [])
       .filter((name) => !boundToolNameSet.has(name))
       .map((name) => [name, unavailableToolFunction(name)]),
+    // A plugin UI call binds `tools.Script` as unavailable (specs/plugin-ui.md#tool-functions).
+    ...(data.uiCall === true ? [] : [["Script", scriptToolFunction]]),
   ]),
 );
 const deferredTools = new Map<string, ReturnType<typeof toolFunction>>();
@@ -539,7 +550,12 @@ function jitiCompileError(exports: unknown): SyntaxError | undefined {
   if (info === null || typeof info !== "object") return undefined;
   const field = (key: string): string => String(Reflect.get(info, key) ?? "").trim();
   const where = `${field("filename")}:${field("line")}:${field("column")}`;
-  const error = new SyntaxError(`${field("message")} (${where})`);
+  const message = field("message");
+  // A top-level `return` gets the module contract's note (specs/script-tool.md#module-contract).
+  const note = /return.+outside/i.test(message)
+    ? " — a script is an ES module: use export default instead of a top-level return"
+    : "";
+  const error = new SyntaxError(`${message} (${where})${note}`);
   error.stack = `SyntaxError: ${error.message}\n    at ${where}`;
   return error;
 }
