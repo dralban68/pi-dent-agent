@@ -943,3 +943,26 @@ test("inventory: readme is the plugin README text, or null; its diagnostics belo
     ]);
   });
 });
+
+// specs/plugin.md#plugin-readme: the inventory reads the README as a contained path of the plugin
+// root (specs/plugin.md#contained-paths), so one that links outside the root is skipped with one
+// diagnostic, and one whose link dangles inside the root is no README with no diagnostic.
+test("inventory: a README link outside the root is skipped; a dangling one inside is no README", () => {
+  withFixture((fixture) => {
+    const dir = pluginDir(fixture.projectLayer, "plugins/linked", { name: "linked" });
+    writeConf(fixture.projectConf, { plugins: { linked: { path: "plugins/linked" } } });
+    const outside = join(fixture.root, "outside-readme.md");
+    writeFileSync(outside, "outside\n");
+    symlinkSync(outside, join(dir, "README.md"));
+    let found = candidateOf(readPluginInventory(fixture.project), "linked");
+    assert.equal(must(found.plugin).readme, null);
+    assert.deepEqual(found.diagnostics, [
+      `plugins: ${join(dir, "README.md")}: readme skipped (path escapes its root; received "README.md")`,
+    ]);
+    rmSync(join(dir, "README.md"));
+    symlinkSync(join(dir, "gone.md"), join(dir, "README.md"));
+    found = candidateOf(readPluginInventory(fixture.project), "linked");
+    assert.equal(must(found.plugin).readme, null, "a dangling link inside the root is no README");
+    assert.deepEqual(found.diagnostics, [], "and no diagnostic");
+  });
+});
