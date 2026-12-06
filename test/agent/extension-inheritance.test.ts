@@ -199,6 +199,35 @@ ${registrations}
 `;
 }
 
+/**
+ * A fake built-in `mcp` extension and a probe: every child records whether it loaded the host's
+ * MCP extension, and which MCP servers its session holds before its first run. Neither opens a
+ * connection, so a test names no reachable server (specs/plugin.md#mcp-servers).
+ */
+function mcpProbes(loaded: string[], servers: string[][]): InlineExtension[] {
+  return [
+    {
+      name: "mcp-probe",
+      factory: (pi) => {
+        pi.on("before_agent_start", () => {
+          servers.push(pi.getMcpServers().map((server) => server.name));
+        });
+      },
+    },
+    {
+      name: "mcp",
+      builtin: true,
+      replaceable: true,
+      // The real MCP extension handles `mcp_servers_change`, which is what makes a registered
+      // server connected; without a handler the host reports one nothing connects.
+      factory: (pi) => {
+        loaded.push("builtin:mcp");
+        pi.on("mcp_servers_change", () => {});
+      },
+    },
+  ];
+}
+
 /** A fake built-in extension supplying `BuiltinProbe` for the `builtin:probe` source. */
 function builtinProbe(marker: string): InlineExtension {
   return {
@@ -436,6 +465,8 @@ test("the extension sources are the dispatch snapshot, not a live inventory read
 test("a dispatch registers plugin MCP servers even when no MCP server connected in the parent", async () => {
   const root = newRoot();
   const warnings: string[] = [];
+  const loaded: string[] = [];
+  const servers: string[][] = [];
   faux.setResponses([() => fauxAssistantMessage("done")]);
   const plugins: PluginEntry[] = [
     {
@@ -445,19 +476,27 @@ test("a dispatch registers plugin MCP servers even when no MCP server connected 
       mcpServers: [{ name: "odoo-oauth", url: "https://crm.example/mcp", auth: "oauth" }],
     },
   ];
-  // The parent inventory names no `builtin:mcp` source: no MCP server has connected yet
-  // (specs/plugin.md#mcp-servers).
+  // The parent inventory names no `builtin:mcp` source: no MCP server has connected yet, so the
+  // child has to enable the host's MCP extension itself (specs/plugin.md#mcp-servers). The fake
+  // built-in records that load, so the test opens no connection to the plugin's server.
   const result = await dispatchWith(
     root,
-    { allTools: [{ name: "Agent", sourceInfo: { path: "builtin:read" } }], activeTools: ["Agent"] },
-    {},
+    {
+      allTools: [{ name: "Agent", sourceInfo: { path: "builtin:read" } }],
+      activeTools: ["Agent"],
+      warn: (message) => warnings.push(message),
+    },
+    { builtinExtensions: mcpProbes(loaded, servers) },
     { plugins },
   );
   assert.equal(result.isError, undefined, textOf(result));
   assert.equal(textOf(result), "done");
+  assert.deepEqual(loaded, ["builtin:mcp"], "the child loads the host's MCP extension");
+  assert.deepEqual(servers, [["crm-odoo-oauth"]], "the child's session holds the plugin server");
   assert.deepEqual(
     warnings.filter((message) => message.includes("no loaded extension connects MCP servers")),
     [],
+    "nothing reports an MCP server that no extension connects",
   );
 });
 
