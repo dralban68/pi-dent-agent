@@ -440,7 +440,11 @@ export default function (pi: ExtensionAPI) {
         const pluginMcpPlan = planPluginMcpSession(
           boot.plugins,
           sources,
-          SettingsManager.create(host.cwd(), getAgentDir()).getExtensionPaths(),
+          // The session's settings, read with its trust: an untrusted project's own settings must
+          // not decide whether the proxy registers plugin MCP servers (specs/plugin.md#mcp-servers).
+          SettingsManager.create(host.cwd(), getAgentDir(), {
+            projectTrusted: currentProjectTrusted,
+          }).getExtensionPaths(),
           (message) => reportDiagnostic({ level: "warning", message }),
         );
         return new PluginUiToolProxy({
