@@ -99,10 +99,9 @@ when the session has an interactive terminal UI.
     for an interrupted task, in whole seconds rounded down (never negative), rendered as `<s>s`
     below 60 seconds,
     `<m>m<ss>s` below one hour, else `<h>h<mm>m` (`<ss>` and `<mm>` zero-padded to two digits).
-  - Only for a running `agent`, insert `<turns> · ` then, when known, `<context> · ` immediately after `<elapsed> · `.
-    `<turns>` is the dispatch's own ended assistant message count across attempts (`0 turns` initially, `1 turn` for one, else `<n> turns`).
-    `<context>` is `<used>/<capacity> ctx`, or `<used> ctx` without a known positive child model capacity.
-    `<used>` is the latest ended child assistant message's total tokens (input, output, cache read and cache write), never a sum across messages or a peak. It is unknown before the first measurement, after successful compaction until measured again, and when the latest message is aborted, failed or has no positive token count.
+  - Only for a running `agent`, insert `<turns> · ` immediately after `<elapsed> · `, then `<context> · ` when the row's `context` has a positive `used`.
+    `<turns>` is `<n> <unit>`, `<n>` being `turns` of the row's `usage` (0 while absent) and `<unit>` as in [agent-tool.md, usage](agent-tool.md#usage).
+    `<context>` is `<used>/<capacity> ctx` when the row's `context` has a positive `capacity`, else `<used> ctx`; `used` and `capacity` are the fields of the row's `context` ([agent-tool.md, usage](agent-tool.md#usage)).
     Render both token counts per [agent-tool.md, usage](agent-tool.md#usage).
   - `<label>` is the task row's display label ([task-registry.md, task row](task-registry.md#task-row)).
   - `<detail>` is owned by the task kind: for `agent` the row's `model` when present, else
