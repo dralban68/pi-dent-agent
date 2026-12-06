@@ -238,6 +238,7 @@ function fakeMcp(options: {
         handler: async (args, ctx) => {
           if (args === "") return;
           reconnects.push(args);
+          decided.resolve();
           ctx.ui.notify(options.reconnectMessage ?? "reconnected", "error");
           reconnected.resolve();
         },
@@ -340,36 +341,51 @@ test("an MCP name its servers match ambiguously is never reconnected", async (t)
       { label: "docs", description: "failed: unreachable" },
       { label: "docs__api", description: "failed: unreachable" },
     ],
+    readsNeeded: 2,
   });
   const { proxy } = makeProxy(t, {}, [fake.extension]);
-  const error = await rejection(
+  const deadline = controlDeadline(t);
+  const pending = rejection(
     proxy.call(
       "mcp__docs__api__ping",
       {},
       new AbortController().signal,
-      performance.now() + 500,
+      deadline.deadline,
       undefined,
     ),
   );
 
+  // The status reads reach the reconnect decision, which names no single server.
+  await fake.decided;
+  assert.deepEqual(fake.reconnects, []);
+  await deadline.expire();
+
+  const error = await pending;
   assert.match(error.message, TIMED_OUT);
   assert.doesNotMatch(error.message, /Reconnect failed/);
-  assert.deepEqual(fake.reconnects, []);
 });
 
 // specs/plugin-ui.md#tool-proxy
 test("an unattributed shortened MCP name names no server and is never reconnected", async (t) => {
   const tool = `mcp__docs__${"x".repeat(44)}_e01d837e`;
   assert.equal(tool.length, 64);
-  const fake = fakeMcp({ servers: [{ label: "docs", description: "failed: unreachable" }] });
+  const fake = fakeMcp({
+    servers: [{ label: "docs", description: "failed: unreachable" }],
+    readsNeeded: 2,
+  });
   const { proxy } = makeProxy(t, {}, [fake.extension]);
-  const error = await rejection(
-    proxy.call(tool, {}, new AbortController().signal, performance.now() + 500, undefined),
+  const deadline = controlDeadline(t);
+  const pending = rejection(
+    proxy.call(tool, {}, new AbortController().signal, deadline.deadline, undefined),
   );
 
+  await fake.decided;
+  assert.deepEqual(fake.reconnects, []);
+  await deadline.expire();
+
+  const error = await pending;
   assert.match(error.message, TIMED_OUT);
   assert.doesNotMatch(error.message, /Reconnect failed/);
-  assert.deepEqual(fake.reconnects, []);
 });
 
 // specs/plugin-ui.md#tool-proxy
