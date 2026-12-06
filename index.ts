@@ -446,7 +446,7 @@ export default function (pi: ExtensionAPI) {
     },
     pi.events,
     // specs/plugin-ui.md#plugin-admission: a namespace outside the boot catalog is resolved from
-    // a fresh configuration read, which takes effect for `run` alone.
+    // a fresh configuration read, which takes effect for `run` and the catalog event.
     { cwd: boot.cwd, read: readFreshPluginCatalog, reportDiagnostic },
   );
   // specs/plugin-ui.md#extension-event-seam: UI-agnostic extension event seam.
@@ -459,10 +459,7 @@ export default function (pi: ExtensionAPI) {
       });
       pi.events.on(PLUGIN_CATALOG_EVENT, (raw: unknown) => {
         if (!isPlainObject(raw)) return;
-        raw.plugins = boot.plugins.map((plugin) => ({
-          namespace: plugin.name,
-          root: plugin.root,
-        }));
+        raw.plugins = pluginUi.catalog();
       });
     } catch (error) {
       reportDiagnostic({

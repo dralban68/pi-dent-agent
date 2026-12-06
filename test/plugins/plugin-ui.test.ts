@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { Type } from "typebox";
 import { defineTool, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import {
@@ -215,6 +215,59 @@ function makeLateRead(answer: (index: number) => PluginUiLateRead): LateReadStub
   };
   return stub;
 }
+
+// specs/plugin-ui.md#extension-event-seam: the catalog event answers the boot entries plus the
+// plugins a fresh read resolves after boot, not the boot snapshot alone. A boot window is
+// process-wide and the file's first boot opens it (specs/config-file.md#snapshot), so this test
+// opens it in its own project and keeps that project until the file ends, for the later boots.
+test("lists a plugin a configuration layer declares after boot on the catalog event", async () => {
+  const env = makeEnvironmentRoot("pi-dent-plugin-catalog-late-");
+  after(() => rmSync(env.root, { recursive: true, force: true }));
+  await withConfigEnvironment(env.home, () =>
+    withProjectDirectory(env.project, async () => {
+      const listeners = new Map<string, Array<(data: unknown) => void>>();
+      const piStub = {
+        events: {
+          on(channel: string, fn: (data: unknown) => void) {
+            const list = listeners.get(channel) ?? [];
+            list.push(fn);
+            listeners.set(channel, list);
+          },
+          emit(channel: string, data: unknown) {
+            for (const fn of listeners.get(channel) ?? []) fn(data);
+          },
+        },
+        registerCommand() {},
+        registerTool() {},
+        registerShortcut() {},
+        registerMessageRenderer() {},
+        registerEntryRenderer() {},
+        on() {},
+        getActiveTools: () => [],
+        getAllTools: () => [],
+        setActiveTools() {},
+        sendMessage() {},
+        sendUserMessage() {},
+        appendEntry() {},
+      };
+
+      // The boot window opens with no plugin declared.
+      piDentExtension(piStub as never);
+
+      const layerDir = join(env.project, ".pi", "pi-dent");
+      mkdirSync(layerDir, { recursive: true });
+      writeFileSync(
+        join(layerDir, "pi-dent.conf"),
+        JSON.stringify({ plugins: { late: { path: "../../late-plugin" } } }),
+      );
+      const late = makePluginDir(env.project, "late-plugin", "late");
+
+      const payload: PluginCatalogEventPayload = {};
+      piStub.events.emit(PLUGIN_CATALOG_EVENT, payload);
+      assert.deepEqual(payload.plugins, [{ namespace: "late", root: late.root }]);
+    }),
+  );
+});
 
 test("validates run payloads, namespace, root, path, missing file, and duplicate active id", async () => {
   const fx = makePluginFixture();
@@ -1029,6 +1082,182 @@ test("specs/plugin-ui.md#extension-event-seam: cancel-tag and plugin-catalog eve
   assert.ok(listeners.has(PLUGIN_UI_CANCEL_TAG_EVENT));
 });
 
+// specs/plugin-ui.md#extension-event-seam: the payload orders the boot entries as the boot held
+// them and then sorts the late entries by namespace.
+test("orders the catalog event's boot entries first and its late entries by namespace", () => {
+  const fx = makePluginFixture();
+  try {
+    const zulu = makePluginDir(fx.dir, "zulu");
+    const alpha = makePluginDir(fx.dir, "alpha");
+    const bravo = makePluginDir(fx.dir, "bravo");
+    const mike = makePluginDir(fx.dir, "mike");
+    const boot = new Map<string, PluginEntry>([
+      ["zulu", zulu],
+      ["alpha", alpha],
+    ]);
+    const stub = makeLateRead(() => ({
+      byNamespace: new Map<string, PluginEntry>([
+        ["mike", mike],
+        ["bravo", bravo],
+      ]),
+      diagnostics: [],
+    }));
+    const ctrl = new PluginUiController(boot, undefined, undefined, stub.admission);
+    assert.deepEqual(ctrl.catalog(), [
+      { namespace: "zulu", root: zulu.root },
+      { namespace: "alpha", root: alpha.root },
+      { namespace: "bravo", root: bravo.root },
+      { namespace: "mike", root: mike.root },
+    ]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#extension-event-seam: an instance with no fresh read answers with the boot
+// entries alone.
+test("lists only the boot entries when the instance holds no late read", () => {
+  const fx = makePluginFixture();
+  try {
+    const ctrl = new PluginUiController(fx.pluginIndex);
+    assert.deepEqual(ctrl.catalog(), [{ namespace: "demo", root: fx.pluginRoot }]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#extension-event-seam: a namespace the boot snapshot holds appears once, with
+// the boot entry's root, whatever a late entry declares.
+test("keeps the boot entry for a namespace a late read declares too", () => {
+  const fx = makePluginFixture();
+  try {
+    const shadow = makePluginDir(fx.dir, "demo-shadow", "demo");
+    const stub = makeLateRead(() => ({
+      byNamespace: new Map([[shadow.name, shadow]]),
+      diagnostics: [],
+    }));
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    assert.deepEqual(ctrl.catalog(), [{ namespace: "demo", root: fx.pluginRoot }]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: a namespace the catalog event listed resolves without a
+// further read, because both paths share one store.
+test("runs a plugin the catalog event listed without reading the configuration again", async () => {
+  const fx = makePluginFixture();
+  try {
+    const late = makePluginDir(fx.dir, "late-listed");
+    writeFileSync(join(late.root, "scripts", "listed.ts"), "export default 'listed';");
+    const stub = makeLateRead(() => ({
+      byNamespace: new Map([[late.name, late]]),
+      diagnostics: [],
+    }));
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    assert.deepEqual(ctrl.catalog(), [
+      { namespace: "demo", root: fx.pluginRoot },
+      { namespace: "late-listed", root: late.root },
+    ]);
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "g1", namespace: "late-listed", root: late.root, path: "scripts/listed.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const reply = await feed.waitForReply("g1");
+    assert.equal(reply.ok, true);
+    assert.equal(reply.value, "listed");
+    assert.equal(stub.reads, 1);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#extension-event-seam: a remembered late namespace the next read no longer
+// declares leaves the payload; one it declares again replaces the remembered entry.
+test("drops a late namespace the configuration no longer declares and follows a moved root", () => {
+  const fx = makePluginFixture();
+  try {
+    const first = makePluginDir(fx.dir, "late-moved-one");
+    const second = makePluginDir(fx.dir, "late-moved-two");
+    const gone = makePluginDir(fx.dir, "late-gone");
+    const stub = makeLateRead((index) => {
+      if (index === 0) {
+        return {
+          byNamespace: new Map<string, PluginEntry>([
+            [first.name, first],
+            [gone.name, gone],
+          ]),
+          diagnostics: [],
+        };
+      }
+      return { byNamespace: new Map<string, PluginEntry>([[first.name, second]]), diagnostics: [] };
+    });
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    const bootEntry = { namespace: "demo", root: fx.pluginRoot };
+    assert.deepEqual(ctrl.catalog(), [
+      bootEntry,
+      { namespace: "late-gone", root: gone.root },
+      { namespace: "late-moved-one", root: first.root },
+    ]);
+    assert.deepEqual(ctrl.catalog(), [
+      bootEntry,
+      { namespace: "late-moved-one", root: second.root },
+    ]);
+    assert.equal(stub.reads, 2);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#extension-event-seam: every diagnostic of the event's read reaches the
+// extension instance's reporter.
+test("reports the diagnostics of the catalog event's read", () => {
+  const fx = makePluginFixture();
+  try {
+    const diagnostics: Diagnostic[] = [
+      { level: "warning", message: "plugins: /x: skipped (no plugin.json)" },
+      { level: "warning", message: "config: plugins.other: remote or URL source is not supported" },
+    ];
+    const stub = makeLateRead(() => ({ byNamespace: new Map(), diagnostics }));
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    assert.deepEqual(ctrl.catalog(), [{ namespace: "demo", root: fx.pluginRoot }]);
+    assert.deepEqual(stub.reported, diagnostics);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#extension-event-seam: a throwing read is reported as one warning and still
+// answers with the boot entries plus the entries remembered so far.
+test("reports a throwing catalog read and keeps the remembered late entries", () => {
+  const fx = makePluginFixture();
+  try {
+    const late = makePluginDir(fx.dir, "late-kept");
+    const stub = makeLateRead((index) => {
+      if (index === 1) throw new Error("EACCES: permission denied");
+      return { byNamespace: new Map([[late.name, late]]), diagnostics: [] };
+    });
+    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
+    const expected = [
+      { namespace: "demo", root: fx.pluginRoot },
+      { namespace: "late-kept", root: late.root },
+    ];
+    assert.deepEqual(ctrl.catalog(), expected);
+    assert.deepEqual(ctrl.catalog(), expected);
+    assert.deepEqual(stub.reported, [
+      {
+        level: "warning",
+        message:
+          "plugin-ui: failed to read the configuration for the plugin catalog: EACCES: permission denied",
+      },
+    ]);
+    assert.equal(stub.reads, 2);
+  } finally {
+    fx.cleanup();
+  }
+});
+
 // specs/plugin-ui.md#plugin-admission: the boot catalog is the first tier, and a hit in it never
 // reads the configuration again.
 test("admits a boot catalog plugin without reading the configuration", async () => {
@@ -1349,6 +1578,14 @@ test("reports the remaining diagnostics past a throwing diagnostic reporter", as
     );
     assert.deepEqual(delivered, [second]);
     assert.equal(stderr, "pi-dent: failed to report the plugin UI diagnostic: notify failed\n");
+
+    // The catalog event reports through the same isolated path
+    // (specs/plugin-ui.md#extension-event-seam).
+    assert.deepEqual(ctrl.catalog(), [{ namespace: "demo", root: fx.pluginRoot }]);
+    assert.equal(
+      stderr,
+      "pi-dent: failed to report the plugin UI diagnostic: notify failed\n".repeat(2),
+    );
   } finally {
     process.stderr.write = stderrWrite;
     fx.cleanup();
