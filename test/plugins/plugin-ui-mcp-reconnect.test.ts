@@ -195,6 +195,10 @@ function controlDeadline(t: TestContext) {
   };
 }
 
+const TOOL = "mcp__local_server__ping";
+const PONG = [{ type: "text", text: "pong after reconnect" }];
+const TIMED_OUT = /was not registered in the plugin UI proxy session within 12000 ms/;
+
 /**
  * A stand-in for the host's `builtin:mcp` extension: its `/mcp` command reports the status the
  * reconnection logic reads and answers each `reconnect <server>` with a failure notice of the
@@ -315,7 +319,9 @@ test("an unreadable proxy MCP status is reported as one of the sanitized reasons
 
 // specs/plugin-ui.md#tool-proxy
 test("a proxied tool whose source reports no MCP server is never reconnected", async (t) => {
-  const fake = fakeMcp({ servers: [{ label: "local-server", description: "failed: unreachable" }] });
+  const fake = fakeMcp({
+    servers: [{ label: "local-server", description: "failed: unreachable" }],
+  });
   const { proxy } = makeProxy(t, {}, [fake.extension]);
   // No owner means no status read and no reconnect at all, so the call only waits out its window.
   const error = await rejection(
@@ -365,9 +371,6 @@ test("an unattributed shortened MCP name names no server and is never reconnecte
   assert.doesNotMatch(error.message, /Reconnect failed/);
   assert.deepEqual(fake.reconnects, []);
 });
-
-const TOOL = "mcp__local_server__ping";
-const PONG = [{ type: "text", text: "pong after reconnect" }];const TIMED_OUT = /was not registered in the plugin UI proxy session within 12000 ms/;
 
 // specs/plugin-ui.md#tool-proxy
 test("the proxy uses OAuth credentials saved after its startup without requiring a turn", async (t) => {
