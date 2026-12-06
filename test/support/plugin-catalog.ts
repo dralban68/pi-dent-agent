@@ -2,12 +2,12 @@ import { LivePluginCatalog, type FreshPluginCatalog, type PluginEntry } from "..
 import type { Diagnostic } from "../../lib/util.ts";
 
 /**
- * A fresh read that counts its calls and resolves nothing (specs/plugin-ui.md#plugin-admission): a
+ * A late read that counts its calls and resolves nothing (specs/plugin.md#live-catalog): a
  * surface that reads at all is the finding.
  */
 export function countingRead(): {
   read: (cwd: string) => FreshPluginCatalog;
-  /** How many times a surface asked for a fresh configuration read. */
+  /** How many times a surface asked for a late configuration read. */
   reads: number;
 } {
   const counter = {
@@ -22,14 +22,14 @@ export function countingRead(): {
 
 /**
  * The live catalog a tool under test resolves plugin namespaces from
- * (specs/plugin-ui.md#plugin-admission): a boot catalog and, when given, the fresh read and the
+ * (specs/plugin.md#live-catalog): a boot catalog and, when given, the late read and the
  * diagnostic reporter of the extension instance.
  */
 export function livePluginCatalog(
   options: {
     pluginIndex?: ReadonlyMap<string, PluginEntry>;
     cwd?: string;
-    /** The fresh configuration read; none by default, so no test touches the layers unless it says so. */
+    /** The late configuration read; none by default, so no test touches the layers unless it says so. */
     read?: (cwd: string) => FreshPluginCatalog;
     reportDiagnostic?: (diagnostic: Diagnostic) => void;
   } = {},

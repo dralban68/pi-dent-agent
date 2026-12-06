@@ -320,7 +320,7 @@ export default function (pi: ExtensionAPI) {
   // One per main session: every dispatch, child and Fleet query of it adds to this tally
   // (specs/agent-tool.md#usage), whose status line follows it while an interactive TUI is open.
   const usageTally = new UsageTally();
-  // specs/plugin-ui.md#plugin-admission: one live plugin catalog per extension instance, shared by
+  // specs/plugin.md#live-catalog: one live plugin catalog per extension instance, shared by
   // the run path, the catalog event, and the Script and Plugin tools of every session it serves.
   const liveCatalog = new LivePluginCatalog({
     pluginIndex: boot.pluginIndex,

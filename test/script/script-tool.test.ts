@@ -52,7 +52,7 @@ function makeFixture(
     extraEnv?: () => Record<string, string> | undefined;
     hostProvider?: () => HostSession | undefined;
     agentDir?: (host: HostSession) => string;
-    /** The fresh configuration read behind a plugin lookup (specs/plugin-ui.md#plugin-admission). */
+    /** The late configuration read behind a plugin lookup (specs/plugin.md#live-catalog). */
     read?: (cwd: string) => FreshPluginCatalog;
     /** The extension's diagnostic reporter, for a read's diagnostics and its failure. */
     reportDiagnostic?: (diagnostic: Diagnostic) => void;
@@ -337,8 +337,8 @@ test("source resolution: unknown plugin lists known namespaces", async () => {
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a namespace outside the boot catalog resolves from one
-// fresh configuration read, so a plugin a layer declares only after boot runs without a reload.
+// specs/plugin.md#live-catalog: a namespace outside the boot catalog resolves from one
+// late read, so a plugin a layer declares only after boot runs without a reload.
 test("source resolution: a plugin a configuration layer declares after boot runs", async () => {
   const reported: Diagnostic[] = [];
   const f = makeFixture({
@@ -362,7 +362,7 @@ test("source resolution: a plugin a configuration layer declares after boot runs
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a plugin a read resolves is remembered for the life of the
+// specs/plugin.md#live-catalog: a plugin a read resolves is remembered for the life of the
 // extension instance, so a second call for it reads nothing more.
 test("source resolution: a resolved plugin is remembered, so a second call reads nothing", async () => {
   const f = makeFixture({ read: readFreshPluginCatalog });
@@ -383,7 +383,7 @@ test("source resolution: a resolved plugin is remembered, so a second call reads
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a namespace the boot catalog holds never reads the layers.
+// specs/plugin.md#live-catalog: a namespace the boot catalog holds never reads the layers.
 test("source resolution: a boot catalog plugin resolves without a configuration read", async () => {
   const counter = countingRead();
   const f = makeFixture({ read: counter.read });
@@ -465,7 +465,7 @@ test("source resolution: an unknown plugin no configuration layer declares fails
   }
 });
 
-// specs/plugin-ui.md#plugin-admission: a read that throws is reported as one warning and the
+// specs/plugin.md#live-catalog: a read that throws is reported as one warning and the
 // failure carries no plugin.
 test("source resolution: a failed configuration read reports one warning and no plugin", async () => {
   const reported: Diagnostic[] = [];

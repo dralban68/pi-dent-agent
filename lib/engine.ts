@@ -1516,7 +1516,7 @@ export interface EngineDeps {
    */
   extensionShutdownTimeoutMs?: number | undefined;
   /**
-   * The extension instance's live plugin catalog (specs/plugin-ui.md#plugin-admission), shared with
+   * The extension instance's live plugin catalog (specs/plugin.md#live-catalog), shared with
    * every child and query engine so a child's `Script` and `Plugin` resolve what the instance did.
    * The engine's own when absent.
    */
@@ -1550,7 +1550,7 @@ export class DispatchEngine {
   /** The main session's usage tally, shared by every child engine (specs/agent-tool.md#usage). */
   readonly usageTally: UsageTally;
 
-  /** The extension instance's live plugin catalog, shared by every child engine (specs/plugin-ui.md#plugin-admission). */
+  /** The extension instance's live plugin catalog, shared by every child engine (specs/plugin.md#live-catalog). */
   readonly liveCatalog: LivePluginCatalog;
 
   constructor(
@@ -1569,7 +1569,7 @@ export class DispatchEngine {
     this.deps = { ...deps, reportWarning: deps.reportWarning ?? deps.reportNotification };
     this.bashSettings = deps.bashSettings;
     // Without one from the extension instance, the engine's own catalog reports its reads through
-    // the boot window's warnings (specs/plugin-ui.md#plugin-admission).
+    // the boot window's warnings (specs/plugin.md#live-catalog).
     const reportWarning = this.deps.reportWarning;
     this.liveCatalog =
       deps.liveCatalog ??
