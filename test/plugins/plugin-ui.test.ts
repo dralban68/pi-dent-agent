@@ -417,6 +417,7 @@ test("executes plugin scripts with input.ui, no bound tools, no stdout/stderr le
 });
 
 test("handles undefined return, process.exit(0), non-zero exit, thrown errors, non-JSON returns, and payload cap", async () => {
+  // specs/plugin-ui.md#dent-ui, specs/plugin-ui.md#ui-feed
   const fx = makePluginFixture();
   try {
     fx.writeScript("scripts/undef.ts", "const x = 1;");
@@ -425,6 +426,7 @@ test("handles undefined return, process.exit(0), non-zero exit, thrown errors, n
     fx.writeScript("scripts/throw.ts", 'throw new TypeError("boom");');
     fx.writeScript("scripts/nonjson-fn.ts", "export default () => 42;");
     fx.writeScript("scripts/nonjson-nan.ts", "export default NaN;");
+    fx.writeScript("scripts/nonjson-symbol.ts", 'export default Symbol("s");');
     fx.writeScript(
       "scripts/exact-cap.ts",
       `export default "a".repeat(${PLUGIN_UI_PAYLOAD_CAP_BYTES - 2});`,
@@ -437,7 +439,7 @@ test("handles undefined return, process.exit(0), non-zero exit, thrown errors, n
       "scripts/send-guards.ts",
       `
       const errors: string[] = [];
-      for (const bad of [undefined, NaN, () => {}, "x".repeat(${PLUGIN_UI_PAYLOAD_CAP_BYTES - 1})]) {
+      for (const bad of [undefined, Symbol("s"), NaN, () => {}, "x".repeat(${PLUGIN_UI_PAYLOAD_CAP_BYTES - 1})]) {
         try {
           dent.ui.send(bad);
         } catch (err) {
@@ -461,17 +463,19 @@ test("handles undefined return, process.exit(0), non-zero exit, thrown errors, n
       return feed.waitForReply(id);
     };
 
-    const [rUndef, rExit0, rExit2, rThrow, rFn, rNan, rExact, rOver, rSend] = await Promise.all([
-      run("r-undef", "scripts/undef.ts"),
-      run("r-exit0", "scripts/exit0.ts"),
-      run("r-exit2", "scripts/exit2.ts"),
-      run("r-throw", "scripts/throw.ts"),
-      run("r-fn", "scripts/nonjson-fn.ts"),
-      run("r-nan", "scripts/nonjson-nan.ts"),
-      run("r-exact", "scripts/exact-cap.ts"),
-      run("r-over", "scripts/over-cap.ts"),
-      run("r-send", "scripts/send-guards.ts"),
-    ]);
+    const [rUndef, rExit0, rExit2, rThrow, rFn, rNan, rSym, rExact, rOver, rSend] =
+      await Promise.all([
+        run("r-undef", "scripts/undef.ts"),
+        run("r-exit0", "scripts/exit0.ts"),
+        run("r-exit2", "scripts/exit2.ts"),
+        run("r-throw", "scripts/throw.ts"),
+        run("r-fn", "scripts/nonjson-fn.ts"),
+        run("r-nan", "scripts/nonjson-nan.ts"),
+        run("r-sym", "scripts/nonjson-symbol.ts"),
+        run("r-exact", "scripts/exact-cap.ts"),
+        run("r-over", "scripts/over-cap.ts"),
+        run("r-send", "scripts/send-guards.ts"),
+      ]);
 
     assert.equal(rUndef.ok, true);
     assert.equal(rUndef.value, null);
@@ -486,21 +490,32 @@ test("handles undefined return, process.exit(0), non-zero exit, thrown errors, n
     assert.match(rThrow.error ?? "", /TypeError: boom/);
 
     assert.equal(rFn.ok, false);
-    assert.match(rFn.error ?? "", /JSON/i);
+    assert.equal(
+      rFn.error,
+      "Return value must be a JSON value — it was a function; export the value itself (call the function top-level and export default its result)",
+    );
 
     assert.equal(rNan.ok, false);
-    assert.match(rNan.error ?? "", /JSON/i);
+    assert.equal(rNan.error, "Return value must be a JSON value (got number)");
+
+    assert.equal(rSym.ok, false);
+    assert.equal(rSym.error, "Return value must be a JSON value (got symbol)");
 
     assert.equal(rExact.ok, true);
     assert.equal(typeof rExact.value, "string");
     assert.equal((rExact.value as string).length, PLUGIN_UI_PAYLOAD_CAP_BYTES - 2);
 
     assert.equal(rOver.ok, false);
-    assert.match(rOver.error ?? "", /262144/);
+    assert.equal(rOver.error, `Return value exceeds ${PLUGIN_UI_PAYLOAD_CAP_BYTES} bytes`);
 
     assert.equal(rSend.ok, true);
-    assert.equal(Array.isArray(rSend.value), true);
-    assert.equal((rSend.value as string[]).length, 4);
+    assert.deepEqual(rSend.value, [
+      "UI message data must be a JSON value (got undefined)",
+      "UI message data must be a JSON value (got symbol)",
+      "UI message data must be a JSON value (got number)",
+      "UI message data must be a JSON value — it was a function; export the value itself (call the function top-level and export default its result)",
+      `UI message data exceeds ${PLUGIN_UI_PAYLOAD_CAP_BYTES} bytes`,
+    ]);
     const sentMessages = feed.records.filter((r) => r.id === "r-send" && r.type === "message");
     assert.equal(sentMessages.length, 1);
     assert.equal(sentMessages[0]?.data, "good");
