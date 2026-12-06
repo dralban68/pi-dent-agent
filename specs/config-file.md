@@ -105,9 +105,10 @@ or `fork` opens no window, though it starts a new extension instance
 ([billing.md, extension instance and held billing](billing.md#held-billing)).
 
 The plugin inventory ([plugin.md, plugin inventory](plugin.md#plugin-inventory)) is no consumer of
-the snapshot: each call reads the layers anew, and neither reads nor changes a window's image. A
-plugin UI `run` request and the `pi-dent:plugin-catalog:v1` extension event may consult a fresh
-read of the layers the same way ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission));
+the snapshot: each call reads the layers anew, and neither reads nor changes a window's image. The
+extension instance's plugin surfaces — a plugin UI `run` request, the `pi-dent:plugin-catalog:v1`
+extension event, the `Script` tool's `plugin`+`path` source and the `Plugin` tool — may consult a
+fresh read of the layers the same way ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission));
 that section states when, and such a read neither reads nor changes a window's image.
 
 ## 6. Diagnostics {#diagnostics}

@@ -1380,6 +1380,18 @@ terms:
     history:
       - date: 2026-11-15
         op: add
+  - id: live-catalog
+    label: live catalog
+    meaning: "The plugins one extension instance resolves: those the boot snapshot admitted and those a later read of the layers admitted after it"
+    owner: specs/plugin-ui.md
+    group: Plugins
+    key: shared
+    status: active
+    distinguish:
+      - plugin-catalog
+    history:
+      - date: 2026-12-06
+        op: add
   - id: live-session
     label: live session
     meaning: A session with a non-hidden record in the local session store whose owner process is not gone

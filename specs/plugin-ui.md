@@ -53,7 +53,11 @@ script execution and termination by [script-tool.md](script-tool.md).
 
 ### 2.1 Plugin admission {#plugin-admission}
 
-A `run` request's `namespace` resolves to a plugin in two tiers, in order:
+One live catalog per extension instance serves that instance's plugin surfaces — a `run` request,
+the `pi-dent:plugin-catalog:v1` extension event ([extension event seam](#extension-event-seam)),
+the `Script` tool's `plugin`+`path` source ([script-tool.md, validation](script-tool.md#validation))
+and the `Plugin` tool ([plugin-tool.md, execution contract](plugin-tool.md#execution-contract)) —
+which all resolve a namespace from it. A namespace resolves in two tiers, in order:
 
 1. The boot snapshot's plugin catalog ([plugin.md, plugin catalog](plugin.md#plugin-catalog)). A
    namespace it holds resolves to that entry, and the configuration MUST NOT be read again for it,
@@ -63,23 +67,21 @@ A `run` request's `namespace` resolves to a plugin in two tiers, in order:
    ([config-file.md, snapshot](config-file.md#snapshot), [plugin.md, discovery](plugin.md#discovery)),
    whose catalog then resolves the namespace.
 
-The `pi-dent:plugin-catalog:v1` extension event asks the same late read for the plugins the boot
-snapshot does not hold ([extension event seam](#extension-event-seam)).
-
-- A late read happens at most once per `run` request — only for a `namespace` that is a non-empty
-  string, after the checks of [`run`](#run) that precede it and before the `root` check — and at
-  most once per catalog event. It MUST leave the boot snapshot and the plugin catalog unchanged.
-- A plugin a late read resolves is remembered for the life of the extension instance, in one store
-  apart from the plugin catalog that both a `run` request and a catalog event read, so a later
-  request through that instance for such a namespace reads nothing. A new extension instance
-  starts with nothing remembered, so it reads again. A `run` request MUST remember the plugin its
-  read resolved for it, and MUST forget that entry when its `root` check fails. A catalog event
-  MUST remember every plugin its read resolves and MUST forget every remembered namespace that
-  read no longer declares. A boot entry is never remembered and never re-read.
-- The late read is synchronous, so two `run` requests for one namespace cannot overlap within one
-  extension instance: a request that resolves a namespace remembers it before its reply and a
-  second request through that instance for it reads nothing, while a request whose late read found
-  nothing remembers nothing and a second request reads again.
+- A late read happens at most once per resolution — for a `run` request only for a `namespace` that
+  is a non-empty string, after the checks of [`run`](#run) that precede it and before the `root`
+  check — and at most once per catalog event. It MUST leave the boot snapshot and the plugin
+  catalog unchanged.
+- A plugin a late read resolves is remembered for the life of the extension instance, in the live
+  catalog apart from the plugin catalog, so a later resolution of that namespace through any of
+  that instance's surfaces reads nothing. A new extension instance starts with nothing remembered,
+  so it reads again. A `run` request MUST remember the plugin its read resolved for it, and MUST
+  forget that entry when its `root` check fails. A catalog event MUST remember every plugin its
+  read resolves and MUST forget every remembered namespace that read no longer declares. A boot
+  entry is never remembered and never re-read.
+- The late read is synchronous, so two resolutions of one namespace cannot overlap within one
+  extension instance: a surface that resolves a namespace remembers it before it answers, and a
+  second resolution of that namespace through that instance reads nothing, while a resolution whose
+  late read found nothing remembers nothing and the next one reads again.
 - Every diagnostic of a late read — the configuration's and its plugin discovery's, in production
   order — MUST be reported once for that read through the extension instance's diagnostic reporter
   ([config-file.md, diagnostics](config-file.md#diagnostics)).
@@ -87,21 +89,27 @@ snapshot does not hold ([extension event seam](#extension-event-seam)).
   namespace; otherwise the reply's `error` is exactly `Plugin "<namespace>" root mismatch`, with
   `<namespace>` written verbatim. When this check fails for a late entry, the entry MUST be
   forgotten, so the next request for that namespace reads again; a boot entry is never re-read.
-- When the late read resolves no plugin for the namespace, the reply's `error` MUST be exactly
-  `Plugin "<namespace>" not found in the configuration`; when the late read produced diagnostics,
-  it MUST append `: <diagnostics>`, their messages in production order joined by `"; "`.
+- When a `run` request's namespace resolves to no plugin, the reply's `error` MUST be exactly
+  `Plugin "<namespace>" not found in the configuration`; when the read for it produced diagnostics,
+  it MUST append `: <diagnostics>`, their messages in production order joined by `"; "`. A tool
+  call's failure text follows its own spec ([script-tool.md, validation](script-tool.md#validation),
+  [plugin-tool.md, execution contract](plugin-tool.md#execution-contract)).
 - When the late read throws, the reply's `error` MUST be exactly
   `Failed to read the configuration for plugin "<namespace>": <message>`, where `<message>` is the
-  thrown value's `message` when that is a string, else the thrown value converted to a string.
-- A late read that resolves no plugin or throws remembers nothing, so the next request for that
+  thrown value's `message` when that is a string, else the thrown value converted to a string; a
+  tool call reports that failure as one `warning` diagnostic instead and fails as its own spec
+  says.
+- A late read that resolves no plugin or throws remembers nothing, so the next resolution of that
   namespace reads again.
-- The late read serves `run` and the catalog event only, and a plugin it resolves MUST NOT gain
-  plugin MCP servers ([plugin.md, plugin MCP servers](plugin.md#mcp-servers)), slash commands
+- A plugin a late read resolves MUST NOT gain plugin MCP servers
+  ([plugin.md, plugin MCP servers](plugin.md#mcp-servers)), slash commands
   ([plugin.md, slash commands](plugin.md#slash-commands)), plugin context
-  ([plugin.md, plugin context](plugin.md#plugin-context)), agents, skills, `Plugin` tool access
-  ([plugin-tool.md](plugin-tool.md)) or a plugin inventory entry
-  ([plugin.md, plugin inventory](plugin.md#plugin-inventory)): it is never part of the boot
-  snapshot or the plugin catalog.
+  ([plugin.md, plugin context](plugin.md#plugin-context)), agents, skills or a plugin inventory
+  entry ([plugin.md, plugin inventory](plugin.md#plugin-inventory)): it is never part of the boot
+  snapshot or the plugin catalog. Its own files are readable through the `Plugin` tool
+  ([plugin-tool.md, execution contract](plugin-tool.md#execution-contract)) and its scripts run
+  through the `Script` tool's `plugin`+`path` ([script-tool.md, validation](script-tool.md#validation)),
+  by the resolution rules above.
 
 ## 3. `cancel` {#cancel}
 
