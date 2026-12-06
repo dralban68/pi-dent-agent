@@ -824,7 +824,10 @@ async function bootExtensionAndProxyCall(trusted: boolean): Promise<ProxyRun> {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
     },
     registerTool() {},
-    registerCommand(name: string, options: { handler: (args: string, ctx: unknown) => Promise<void> }) {
+    registerCommand(
+      name: string,
+      options: { handler: (args: string, ctx: unknown) => Promise<void> },
+    ) {
       commands.set(name, options);
     },
     registerShortcut() {},
