@@ -9,6 +9,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import {
   contextOccupancy,
   DispatchEngine,
+  hostFromSessionBox,
   type BootSnapshot,
   type ToolResult,
 } from "../../lib/engine.ts";
@@ -290,4 +291,28 @@ test("a message whose provider reports no positive token total is measured by it
   );
   // An aborted message measures nothing, as a failed one does not.
   assert.equal(contextOccupancy({ stopReason: "aborted", usage } as never, 128_000).used, 0);
+});
+
+test("a routed (virtual-selection) child measures against the physical model's window", () => {
+  // specs/agent-tool.md#usage: the capacity is the child session's own context window, a routed
+  // model's included. The session's model is the virtual selection, which carries no window.
+  const virtual = { provider: "router", id: "auto", api: "pi-virtual", contextWindow: 0 };
+  const physical = { provider: "faux", id: "m", api: "faux", contextWindow: CHILD_CAPACITY };
+  const session = {
+    model: virtual,
+    routedModel: { model: physical, thinkingLevel: "off" },
+    // The host's own reading of the same window, so the fake behaves like the real session.
+    getContextUsage: () => ({ tokens: 10, contextWindow: CHILD_CAPACITY, percent: 1 }),
+  };
+  const host = hostFromSessionBox({ current: session as never });
+  assert.equal(
+    host.contextWindow(),
+    CHILD_CAPACITY,
+    "the routed model's window, not the virtual 0",
+  );
+  const message = { stopReason: "stop", usage: { input: 10, output: 1 } } as never;
+  assert.deepEqual(contextOccupancy(message, host.contextWindow()), {
+    used: 11,
+    capacity: CHILD_CAPACITY,
+  });
 });
