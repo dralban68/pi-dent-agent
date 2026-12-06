@@ -56,8 +56,14 @@ export interface PluginUiCancelTagPayload {
   reason?: string;
 }
 
+/** One plugin of `pi-dent:plugin-catalog:v1`'s payload (specs/plugin-ui.md#extension-event-seam). */
+export interface PluginCatalogEntry {
+  namespace: string;
+  root: string;
+}
+
 export interface PluginCatalogEventPayload {
-  plugins?: Array<{ namespace: string; root: string }>;
+  plugins?: PluginCatalogEntry[];
 }
 
 export interface PluginUiEventEmitter {
@@ -247,6 +253,9 @@ export interface PluginUiLateAdmission {
 }
 
 type PluginResolution = { ok: true; plugin: PluginEntry } | { ok: false; error: string };
+
+/** The outcome of one late configuration read: its result, or the text of the value it threw. */
+type LateReadOutcome = { ok: true; read: PluginUiLateRead } | { ok: false; error: string };
 
 /**
  * The text of a thrown value for a reply: its string `message` when it has one, else the value as a
@@ -508,6 +517,22 @@ export class PluginUiController {
   }
 
   /**
+   * The plugin catalog a synchronous extension event answers with: the boot entries in plugin
+   * admission order, then the plugins one fresh read resolves for a namespace outside the boot
+   * catalog, sorted by namespace (specs/plugin-ui.md#extension-event-seam).
+   */
+  catalog(): PluginCatalogEntry[] {
+    this.refreshLatePlugins();
+    const entries: PluginCatalogEntry[] = [];
+    for (const [namespace, plugin] of this.pluginIndex) {
+      entries.push({ namespace, root: plugin.root });
+    }
+    const late = [...this.latePlugins].toSorted((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    for (const [namespace, plugin] of late) entries.push({ namespace, root: plugin.root });
+    return entries;
+  }
+
+  /**
    * The plugin a `run` request names: the boot entry when the catalog holds one, else a namespace
    * resolved from a fresh configuration read and remembered for the life of this extension
    * instance (specs/plugin-ui.md#plugin-admission).
@@ -517,32 +542,19 @@ export class PluginUiController {
     if (boot !== undefined) return { ok: true, plugin: boot };
     const remembered = this.latePlugins.get(namespace);
     if (remembered !== undefined) return { ok: true, plugin: remembered };
-    const late = this.lateAdmission;
-    if (late === undefined) {
+    const outcome = this.readLateConfiguration();
+    if (outcome === undefined) {
       return { ok: false, error: `Plugin "${namespace}" not found in the configuration` };
     }
-    let read: PluginUiLateRead;
-    try {
-      read = late.read(late.cwd);
-    } catch (error) {
+    if (!outcome.ok) {
       return {
         ok: false,
-        error: `Failed to read the configuration for plugin "${namespace}": ${thrownMessage(error)}`,
+        error: `Failed to read the configuration for plugin "${namespace}": ${outcome.error}`,
       };
     }
-    for (const diagnostic of read.diagnostics) {
-      try {
-        late.reportDiagnostic(diagnostic);
-      } catch (error) {
-        // A failed notification must not take the request down (specs/plugin-ui.md#plugin-admission).
-        process.stderr.write(
-          `pi-dent: failed to report the plugin UI diagnostic: ${errorMessage(error)}\n`,
-        );
-      }
-    }
-    const plugin = read.byNamespace.get(namespace);
+    const plugin = outcome.read.byNamespace.get(namespace);
     if (plugin === undefined) {
-      const detail = read.diagnostics.map((diagnostic) => diagnostic.message).join("; ");
+      const detail = outcome.read.diagnostics.map((diagnostic) => diagnostic.message).join("; ");
       return {
         ok: false,
         error: `Plugin "${namespace}" not found in the configuration${detail === "" ? "" : `: ${detail}`}`,
@@ -550,6 +562,62 @@ export class PluginUiController {
     }
     this.latePlugins.set(namespace, plugin);
     return { ok: true, plugin };
+  }
+
+  /**
+   * One fresh configuration read of the late tier, with every diagnostic reported through the
+   * extension instance's reporter; `undefined` when this instance holds no late read
+   * (specs/plugin-ui.md#plugin-admission).
+   */
+  private readLateConfiguration(): LateReadOutcome | undefined {
+    const late = this.lateAdmission;
+    if (late === undefined) return undefined;
+    let read: PluginUiLateRead;
+    try {
+      read = late.read(late.cwd);
+    } catch (error) {
+      return { ok: false, error: thrownMessage(error) };
+    }
+    for (const diagnostic of read.diagnostics) this.reportLateDiagnostic(diagnostic);
+    return { ok: true, read };
+  }
+
+  /** Report one diagnostic of a late read without letting a failed notification escape. */
+  private reportLateDiagnostic(diagnostic: Diagnostic): void {
+    const late = this.lateAdmission;
+    if (late === undefined) return;
+    try {
+      late.reportDiagnostic(diagnostic);
+    } catch (error) {
+      // A failed notification must not take the request down (specs/plugin-ui.md#plugin-admission).
+      process.stderr.write(
+        `pi-dent: failed to report the plugin UI diagnostic: ${errorMessage(error)}\n`,
+      );
+    }
+  }
+
+  /**
+   * One fresh read for the catalog event: it replaces the remembered entry of every namespace the
+   * read declares outside the boot catalog and forgets the remembered ones it no longer declares
+   * (specs/plugin-ui.md#extension-event-seam).
+   */
+  private refreshLatePlugins(): void {
+    const outcome = this.readLateConfiguration();
+    if (outcome === undefined) return;
+    if (!outcome.ok) {
+      this.reportLateDiagnostic({
+        level: "warning",
+        message: `plugin-ui: failed to read the configuration for the plugin catalog: ${outcome.error}`,
+      });
+      return;
+    }
+    const declared = outcome.read.byNamespace;
+    const forgotten = [...this.latePlugins.keys()].filter((namespace) => !declared.has(namespace));
+    for (const namespace of forgotten) this.latePlugins.delete(namespace);
+    for (const [namespace, plugin] of declared) {
+      if (this.pluginIndex.has(namespace)) continue;
+      this.latePlugins.set(namespace, plugin);
+    }
   }
 
   private handleRun(rawJson: string, ctx: PluginUiCommandContext): void {
