@@ -3,7 +3,7 @@
 A complete `pi-dent.conf` covering every root key; read it when writing yours. The format, layers,
 merge, diagnostics, and `${…}` substitution are specified in
 [specs/config-file.md](../specs/config-file.md); the table of root keys and the layer paths are
-in the [README](../README.md#configure-pi-dent-in-pi).
+in the [README](../README.md#configure).
 
 ```jsonc
 // ~/.pi/pi-dent/pi-dent.conf — the global layer; machine-wide values.
