@@ -34,7 +34,7 @@ window:
 Press `shift+right` (or run `/tasks`) to open the full-screen task browser
 ([task-browser.md](specs/task-browser.md)):
 
-- **List page:** inspect the full task tree (running and settled), filter to running tasks with `f`,
+- **List page:** the running tasks at open, the full tree (running and settled) with `f`,
   and jump across rows with `↑`/`↓` or `g`/`G`.
 - **Details page (`enter`):** follow a running child session's live session events (tool calls,
   results, thinking, assistant replies), expand any event with `enter` or all with `e`/`c`, read

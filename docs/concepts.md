@@ -147,7 +147,8 @@ session (main or child)
   nor `resume`, and nothing deletes its rows.
 - The browser stack is the open full-screen browsers, newest on top; the task browser is one of
   them, and only the top one takes keys.
-- The task browser's list page lists the task tree; `enter` opens the details page of the selected
+- The task browser's list page lists the running tasks of the task tree at open, and the whole
+  tree under its `f` filter; `enter` opens the details page of the selected
   row, which renders that row.
 - The events on an `agent` row's details page are its session events, each derived from one content
   block of a session entry.
