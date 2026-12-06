@@ -1117,8 +1117,14 @@ export function hostFromSessionBox(
     },
     inventory: () => session()?.modelRuntime.getModels() ?? [],
     configuredModels: () => session()?.modelRuntime.getAvailableSnapshot() ?? [],
-    // The session's own reading covers a virtual selection's routed model (specs/task.md#task-tree-widget).
-    contextWindow: () => session()?.getContextUsage()?.contextWindow,
+    // The session's own model, a virtual selection's routed model included, without building the
+    // whole-session token estimate `getContextUsage` costs (specs/task.md#task-tree-widget).
+    contextWindow: () => {
+      const current = session();
+      const window = (current?.routedModel?.model ?? current?.model)?.contextWindow;
+      // The host reports no window when it has none or one that is not positive.
+      return window !== undefined && window > 0 ? window : undefined;
+    },
     compaction: () => {
       // The compaction the child session actually runs with, which a nested dispatch
       // inherits (specs/agent-tool.md#compaction); reading it back cannot fail.
