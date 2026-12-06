@@ -1643,7 +1643,7 @@ test("progress entries count Unicode code points across writes and use singular 
   }
 });
 
-test("description tells the model to run plainly and keeps the background warning", () => {
+test("description tells the model to run plainly and keeps the background warning (specs/bash-tool.md#parameter-schema)", () => {
   const f = makeFixture();
   try {
     const tool = makeBashTool(f.deps);
