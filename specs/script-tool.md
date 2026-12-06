@@ -135,8 +135,14 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   | A `.` export names no file                                                   | `<key>: its "." export <path> is not a file`                                                 |
   | The path of a `/<subpath>` key is not an existing file                       | `<key>: <path> is not a file`                                                                |
 
-  A plugin UI call ([plugin-ui.md](plugin-ui.md)) imports the same host packages; its problems
-  are reported by `Script` calls.
+  A plugin UI call ([plugin-ui.md, `run`](plugin-ui.md#run)) imports the host packages of the same
+  value, and its problems are `warning` diagnostics ([config-file.md, diagnostics](config-file.md#diagnostics)),
+  not `stderr` lines: the call MUST report each distinct problem line
+  `PI_DENT_SCRIPT_PACKAGES: <problem>` as one diagnostic whose message is exactly that line, in
+  production order, and MUST NOT report a problem line that it or an earlier plugin UI call of the
+  same extension instance already reported. The problems MUST NOT change the host packages the call
+  imports, which are those of the entries not refused, or its reply. A `Script` call writes its
+  problems to its `stderr` on every call, whether or not a plugin UI call reported the same line.
 
 - The tool description lists the bundled packages, and, by specifier, the host packages of the
   entries not refused when the tool is registered, each followed by its trimmed `note` in
@@ -669,8 +675,6 @@ Keep `Bash` for running existing programs (builds, tests, git, CLIs); run JavaSc
   `undefined` ([module contract](#module-contract)); which such bodies do is unspecified.
 - The text of a parse error before its location, and its column numbering, are the parser's
   ([module contract](#module-contract)); only the `(<file>:<line>:<column>)` form is specified.
-- Whether a plugin UI call reports its own host-package problems ([execution model](#execution-model)),
-  rather than leaving them to a `Script` call, is unspecified.
 - The grace periods of [timeout and delivery](#timeout-delivery) use host timers; delays in servicing those timers, and in
   starting worker termination after draining, have no specified upper bound.
 - Windows: the termination of a script's spawned process tree ([timeout and delivery](#timeout-delivery)) is unverified, the

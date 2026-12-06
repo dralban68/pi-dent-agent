@@ -252,6 +252,8 @@ export class PluginUiController {
   private readonly toolDeps: PluginUiToolDeps | undefined;
   private readonly events: PluginUiEventEmitter | undefined;
   private readonly active = new Map<string, ActiveUiCall>();
+  /** Host-package problem lines this instance reported, so each is one diagnostic (specs/script-tool.md#execution-model). */
+  private readonly reportedHostPackageProblems = new Set<string>();
   private proxy: PluginUiToolProxy | undefined;
 
   constructor(
@@ -640,6 +642,15 @@ export class PluginUiController {
       overrideStateDir === undefined ? ctx.cwd : join(overrideStateDir, "workspace");
     const stateUserRoot =
       overrideStateDir === undefined ? undefined : join(overrideStateDir, "user");
+    // specs/script-tool.md#execution-model: a plugin UI call's host-package problems are warning
+    // diagnostics, each distinct line once per extension instance, and leave the call unchanged.
+    const imports = scriptImports();
+    for (const problem of imports.problems) {
+      if (this.reportedHostPackageProblems.has(problem)) continue;
+      this.reportedHostPackageProblems.add(problem);
+      this.live.report({ level: "warning", message: problem });
+    }
+
     let handle: ScriptRunHandle;
     try {
       handle = runScript({
@@ -647,7 +658,7 @@ export class PluginUiController {
         filename: resolved.path,
         cwd: ctx.cwd,
         input: { ui: data },
-        aliases: scriptImports().aliases,
+        aliases: imports.aliases,
         uiCall: true,
         pluginNamespace: plugin.name,
         stateWorkspaceRoot,
