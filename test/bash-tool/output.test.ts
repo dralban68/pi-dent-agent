@@ -105,14 +105,14 @@ test("body: truncated excerpts start with the header and join status and leftove
     {
       text: "x".repeat(501),
       excerpt:
-        `[The output's end is shown (1 line, 501 bytes), long lines cut to their last 500 characters; full output: ${OUTPUT}. Search it with rg or Read it.]\n` +
+        `[The output's end is shown (1 line, 501 bytes), long lines cut to their last 500 characters; full output: ${OUTPUT}. Search it with rg or read it.]\n` +
         "… " +
         "x".repeat(500),
     },
     {
       text: "x\n".repeat(51),
       excerpt:
-        `[Line 1 of 51 not shown; full output: ${OUTPUT}. Search it with rg or Read it.]\n` +
+        `[Line 1 of 51 not shown; full output: ${OUTPUT}. Search it with rg or read it.]\n` +
         repeated,
     },
   ];

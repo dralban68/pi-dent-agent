@@ -68,7 +68,7 @@ test("read of an agent row whose result quotes a header keeps its own path and c
   const dir = mkdtempSync(join(tmpdir(), "task-tool-quoted-"));
   try {
     const resultPath = join(dir, "REAL.result.md");
-    const quoted = `[The output's end is shown (2 lines, 9 bytes), long lines cut to their last 500 characters; full output: ${join(dir, "other", "x.log")}. Search it with rg or Read it.]`;
+    const quoted = `[The output's end is shown (2 lines, 9 bytes), long lines cut to their last 500 characters; full output: ${join(dir, "other", "x.log")}. Search it with rg or read it.]`;
     const registry = reg();
     const row = registry.register({
       kind: "agent",

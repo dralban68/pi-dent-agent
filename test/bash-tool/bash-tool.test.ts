@@ -903,7 +903,7 @@ test("redirect notice: recognizes file redirects and excludes non-redirects", as
     const pipeNotice =
       "Note: the saved output holds only what the final pipe printed; rerun without the pipe to keep it all.";
     const redirectNotice =
-      "Note: output redirected to a file is not shown or saved by Bash; run the command plainly to have its output saved for Read or rg.";
+      "Note: output redirected to a file is not shown or saved by Bash; run the command plainly to have its output saved for read or rg.";
     assert.equal(textOf(await call(f, { command: "printf a | grep a > f" })), redirectNotice);
     assert.equal(
       textOf(await call(f, { command: "printf a | grep a 2> e" })),
@@ -1166,7 +1166,7 @@ test("excerpt: fifty lines come back whole, fifty-one show only the last fifty",
       const cut = await emitOutput(f, lines.join("\n") + finalNewline);
       assert.equal(
         textOf(cut),
-        `[Line 1 of 51 not shown; full output: ${cut.details.outputPath}. Search it with rg or Read it.]\n` +
+        `[Line 1 of 51 not shown; full output: ${cut.details.outputPath}. Search it with rg or read it.]\n` +
           lines.slice(1).join("\n"),
       );
       assert.equal(cut.details.truncated, true);
@@ -1200,7 +1200,7 @@ test("excerpt: the header names a file that exists and holds the full output", a
     const path = String(result.details.outputPath);
     assert.equal(
       textOf(result).split("\n")[0],
-      `[Lines 1–10 of 60 not shown; full output: ${path}. Search it with rg or Read it.]`,
+      `[Lines 1–10 of 60 not shown; full output: ${path}. Search it with rg or read it.]`,
     );
     assert.equal(readFileSync(path, "utf8"), text);
     assert.ok(!readFileSync(path, "utf8").includes("not shown"));
@@ -1216,7 +1216,7 @@ test("excerpt: 59 lines name the 9 lines not shown at the start", async () => {
     const result = await emitOutput(f, lines.join("\n"));
     assert.equal(
       textOf(result),
-      `[Lines 1–9 of 59 not shown; full output: ${result.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[Lines 1–9 of 59 not shown; full output: ${result.details.outputPath}. Search it with rg or read it.]\n` +
         lines.slice(9).join("\n"),
     );
   } finally {
@@ -1233,7 +1233,7 @@ test("excerpt: a few very long lines show the end-of-output header form", async 
     const path = result.details.outputPath;
     assert.equal(
       textOf(result),
-      `[The output's end is shown (3 lines, ${Buffer.byteLength(text)} bytes), long lines cut to their last 500 characters; full output: ${path}. Search it with rg or Read it.]\n` +
+      `[The output's end is shown (3 lines, ${Buffer.byteLength(text)} bytes), long lines cut to their last 500 characters; full output: ${path}. Search it with rg or read it.]\n` +
         ["a", "b", "c"].map((c) => `… ${c.repeat(500)}`).join("\n"),
     );
   } finally {
@@ -1256,7 +1256,7 @@ test("excerpt: six and seven lines come back whole, and fourteen 300-character l
     const tail = await emitOutput(f, lines.join("\n"));
     assert.equal(
       textOf(tail),
-      `[Line 1 of 14 not shown; full output: ${tail.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[Line 1 of 14 not shown; full output: ${tail.details.outputPath}. Search it with rg or read it.]\n` +
         lines.slice(-13).join("\n"),
     );
   } finally {
@@ -1284,7 +1284,7 @@ test("excerpt: an empty last line of a CRLF tail is shown as an empty line", asy
     });
     assert.equal(
       textOf(result),
-      `[Lines 1–11 of 61 not shown; full output: ${result.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[Lines 1–11 of 61 not shown; full output: ${result.details.outputPath}. Search it with rg or read it.]\n` +
         [...lines.slice(11), ""].join("\n"),
     );
   } finally {
@@ -1303,7 +1303,7 @@ test("excerpt: 500 code points fit, and a cut single line keeps its last 500 wit
     const cut = await emitOutput(f, text);
     assert.equal(
       textOf(cut),
-      `[The output's end is shown (1 line, ${Buffer.byteLength(text)} bytes), long lines cut to their last 500 characters; full output: ${cut.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[The output's end is shown (1 line, ${Buffer.byteLength(text)} bytes), long lines cut to their last 500 characters; full output: ${cut.details.outputPath}. Search it with rg or read it.]\n` +
         "… " +
         "a".repeat(248) +
         "😀é🚀" +
@@ -1322,7 +1322,7 @@ test("excerpt: a multiline cut keeps the last 500 code points of its line", asyn
     const cut = await emitOutput(f, text);
     assert.equal(
       textOf(cut),
-      `[The output's end is shown (2 lines, ${Buffer.byteLength(text)} bytes), long lines cut to their last 500 characters; full output: ${cut.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[The output's end is shown (2 lines, ${Buffer.byteLength(text)} bytes), long lines cut to their last 500 characters; full output: ${cut.details.outputPath}. Search it with rg or read it.]\n` +
         "… " +
         "a".repeat(498) +
         "😀é\nshort",
@@ -1341,7 +1341,7 @@ test("excerpt: one MB without a newline and three 100 KB lines stay bounded", as
     const cut = await emitOutput(f, text);
     assert.equal(
       textOf(cut),
-      `[The output's end is shown (1 line, ${size} bytes), long lines cut to their last 500 characters; full output: ${cut.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[The output's end is shown (1 line, ${size} bytes), long lines cut to their last 500 characters; full output: ${cut.details.outputPath}. Search it with rg or read it.]\n` +
         "… " +
         "a".repeat(497) +
         "END",
@@ -1352,7 +1352,7 @@ test("excerpt: one MB without a newline and three 100 KB lines stay bounded", as
     const multi = await emitOutput(f, lines.join("\n"));
     assert.equal(
       textOf(multi),
-      `[The output's end is shown (3 lines, ${Buffer.byteLength(lines.join("\n"))} bytes), long lines cut to their last 500 characters; full output: ${multi.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[The output's end is shown (3 lines, ${Buffer.byteLength(lines.join("\n"))} bytes), long lines cut to their last 500 characters; full output: ${multi.details.outputPath}. Search it with rg or read it.]\n` +
         ["a", "b", "c"].map((c) => `… ${c.repeat(500)}`).join("\n"),
     );
     assert.equal(multi.details.truncated, true);
@@ -1369,7 +1369,7 @@ test("header: a 1500-character line shows its last 500, and the header form coun
     const cutOnly = await emitOutput(f, "y".repeat(1500));
     assert.equal(
       textOf(cutOnly),
-      `[The output's end is shown (1 line, 1500 bytes), long lines cut to their last 500 characters; full output: ${cutOnly.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[The output's end is shown (1 line, 1500 bytes), long lines cut to their last 500 characters; full output: ${cutOnly.details.outputPath}. Search it with rg or read it.]\n` +
         "… " +
         "y".repeat(500),
     );
@@ -1380,7 +1380,7 @@ test("header: a 1500-character line shows its last 500, and the header form coun
     );
     assert.equal(
       textOf(omittedOnly),
-      `[Lines 1–10 of 60 not shown; full output: ${omittedOnly.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[Lines 1–10 of 60 not shown; full output: ${omittedOnly.details.outputPath}. Search it with rg or read it.]\n` +
         Array.from({ length: 50 }, (_, i) => `l${i + 10}`).join("\n"),
     );
 
@@ -1389,7 +1389,7 @@ test("header: a 1500-character line shows its last 500, and the header form coun
     const both = await emitOutput(f, lines.join("\n"));
     assert.equal(
       textOf(both),
-      `[Lines 1–2 of 52 not shown, long lines cut to their last 500 characters; full output: ${both.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[Lines 1–2 of 52 not shown, long lines cut to their last 500 characters; full output: ${both.details.outputPath}. Search it with rg or read it.]\n` +
         [...lines.slice(2, 51), `… ${"z".repeat(500)}`].join("\n"),
     );
   } finally {
@@ -1412,7 +1412,7 @@ test("pipe notice: a head, tail, or grep last stage adds one line after the exce
     const grep = await call(f, { command: "seq 60 | grep ''; exit 2" });
     assert.equal(
       textOf(grep),
-      `[Lines 1–10 of 60 not shown; full output: ${grep.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[Lines 1–10 of 60 not shown; full output: ${grep.details.outputPath}. Search it with rg or read it.]\n` +
         Array.from({ length: 50 }, (_, i) => String(i + 11)).join("\n") +
         `\n\n${notice}\n\nCommand exited with code 2`,
     );
@@ -1483,7 +1483,7 @@ test("excerpt: the character budget keeps the last eight 700-character lines of 
     const result = await emitOutput(f, lines.join("\n"));
     assert.equal(
       textOf(result),
-      `[Lines 1–44 of 52 not shown, long lines cut to their last 500 characters; full output: ${result.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[Lines 1–44 of 52 not shown, long lines cut to their last 500 characters; full output: ${result.details.outputPath}. Search it with rg or read it.]\n` +
         lines
           .slice(-8)
           .map((line) => `… ${line.slice(-500)}`)
@@ -1502,7 +1502,7 @@ test("excerpt: 100 lines of 300 characters show the last 13 within the budget", 
     const result = await emitOutput(f, lines.join("\n"));
     assert.equal(
       textOf(result),
-      `[Lines 1–87 of 100 not shown; full output: ${result.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[Lines 1–87 of 100 not shown; full output: ${result.details.outputPath}. Search it with rg or read it.]\n` +
         lines.slice(-13).join("\n"),
     );
     assert.equal(result.details.truncated, true);
@@ -1553,7 +1553,7 @@ test("capture: a 200 MB unterminated line streams to disk with bounded excerpts 
     assert.equal(result.details.truncated, true);
     assert.equal(
       textOf(result),
-      `[The output's end is shown (1 line, 200000000 bytes), long lines cut to their last 500 characters; full output: ${result.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[The output's end is shown (1 line, 200000000 bytes), long lines cut to their last 500 characters; full output: ${result.details.outputPath}. Search it with rg or read it.]\n` +
         "… " +
         "x".repeat(500),
     );
@@ -1595,7 +1595,7 @@ test("partial results during a long unterminated line remain bounded and preserv
     assert.equal(invalidUpdate, false);
     assert.equal(
       textOf(result),
-      `[The output's end is shown (1 line, 8000003 bytes), long lines cut to their last 500 characters; full output: ${result.details.outputPath}. Search it with rg or Read it.]\n` +
+      `[The output's end is shown (1 line, 8000003 bytes), long lines cut to their last 500 characters; full output: ${result.details.outputPath}. Search it with rg or read it.]\n` +
         "… " +
         "x".repeat(497) +
         "END",

@@ -165,12 +165,12 @@ checked in this order, the first failure reported:
   as received, which equals the output file's size once the file is written, and `<cut>` the line-cut
   length the cut rule above states. The header is one of these three verbatim forms; the dash in the
   first is U+2013:
-  - `[Lines 1–<omitted> of <total> not shown; full output: <outputPath>. Search it with rg or Read it.]`
+  - `[Lines 1–<omitted> of <total> not shown; full output: <outputPath>. Search it with rg or read it.]`
     when lines are omitted and no shown line is cut. When `<omitted>` is 1, the form is
-    `[Line 1 of <total> not shown; full output: <outputPath>. Search it with rg or Read it.]`.
-  - `[The output's end is shown (<total> lines, <bytes> bytes), long lines cut to their last <cut> characters; full output: <outputPath>. Search it with rg or Read it.]`
+    `[Line 1 of <total> not shown; full output: <outputPath>. Search it with rg or read it.]`.
+  - `[The output's end is shown (<total> lines, <bytes> bytes), long lines cut to their last <cut> characters; full output: <outputPath>. Search it with rg or read it.]`
     when a shown line is cut and no line is omitted. `lines` reads `line` when `<total>` is 1.
-  - `[Lines 1–<omitted> of <total> not shown, long lines cut to their last <cut> characters; full output: <outputPath>. Search it with rg or Read it.]`
+  - `[Lines 1–<omitted> of <total> not shown, long lines cut to their last <cut> characters; full output: <outputPath>. Search it with rg or read it.]`
     when a shown line is cut and lines are omitted. When `<omitted>` is 1, the form reads
     `[Line 1 of <total> not shown, long lines cut to their last <cut> characters; ...]` with the same
     tail.
@@ -234,7 +234,7 @@ checked in this order, the first failure reported:
 
 - The body is these parts, each present as stated, joined by one empty line (`\n\n`), in the order listed: 1. the excerpt
   ([output capture](#output-capture)), when it is non-empty, which begins with its header when truncated; 2. the pipe notice `Note: the saved output holds only what the final pipe printed; rerun without the pipe to keep it all.`
-  when the call is filter-piped and the call is not stdout-redirected, whether or not the excerpt is truncated; the pipe notice is omitted when the call is stdout-redirected; 3. the redirect notice `Note: output redirected to a file is not shown or saved by Bash; run the command plainly to have its output saved for Read or rg.` when the call is file-redirected; 4. the status line, when the table gives one; 5. the leftover notice
+  when the call is filter-piped and the call is not stdout-redirected, whether or not the excerpt is truncated; the pipe notice is omitted when the call is stdout-redirected; 3. the redirect notice `Note: output redirected to a file is not shown or saved by Bash; run the command plainly to have its output saved for read or rg.` when the call is file-redirected; 4. the status line, when the table gives one; 5. the leftover notice
   `Command left a process running; it was terminated. Use background: true, not & or nohup.` when the run has a
   leftover process ([execution model](#execution-model)). With no part present the body is `(no output)`.
 - A foreground call returns once the run has ended, with the body as `content[0].text` and
