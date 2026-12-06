@@ -575,6 +575,10 @@ The tool's `description` MUST contain, after its first sentence, the sentence
 followed by the sentence
 ``Example: instead of `python3 -c 'import json; print(len(json.load(open("data.json"))["items"]))'`, run `import { readFileSync } from "node:fs"; export default JSON.parse(readFileSync("data.json", "utf8")).items.length;`.``
 
+The tool's `description` MUST also contain the sentence
+``Inline `code` is an ES module, not a function body: a top-level `return` is a syntax error; deliver the result with `export default <expr>` or a final top-level expression.``
+([module contract](#module-contract)), and the sentence `` `tools` never contains `Script` itself: a script cannot call Script.`` ([bound tools](#bound-tools)).
+
 The `promptSnippet` MUST be
 `Run a JavaScript or TypeScript program in-process, instead of a python or node one-liner or a long shell pipeline`.
 
