@@ -26,7 +26,7 @@ The `command` description MUST be exactly
 An empty or whitespace-only `description` is treated as absent.
 
 The tool's `description` MUST begin with the sentence
-`` `Bash` output is captured to a file by default: never cut it with `| tail`, `| head` or `| grep` or redirect it, and `Read` or `rg` that file instead of rerunning the command. ``
+`` `Bash` output is captured to a file by default: never cut it with `| tail`, `| head` or `| grep` or redirect it, and `read` or `rg` that file instead of rerunning the command. ``
 It MUST contain the sentence
 `Do not start processes with & or nohup: use background: true.`
 It MUST also contain the sentence
