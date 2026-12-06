@@ -85,10 +85,10 @@ changes take effect at the next boot, or on the agent view's **Reload pi-dent-ag
 mid-window ([config-file.md, snapshot](../specs/config-file.md#snapshot), [config-file.md, diagnostics](../specs/config-file.md#diagnostics)).
 
 One plugin path needs no reload: a plugin a layer declares after the agent started runs when the
-agent view sends `/dent-ui run` for it, and that run alone
-([plugin-ui.md, plugin admission](../specs/plugin-ui.md#plugin-admission)). Everything else the
-plugin offers — MCP servers, slash commands, context, agents, skills — arrives at the next boot or
-reload.
+agent view sends `/dent-ui run` for it and is listed by the `pi-dent:plugin-catalog:v1` extension
+event ([plugin-ui.md, plugin admission](../specs/plugin-ui.md#plugin-admission)). Everything else
+the plugin offers — MCP servers, slash commands, context, agents, skills — arrives at the next boot
+or reload.
 
 ## The configuration pi-dent is developed with
 

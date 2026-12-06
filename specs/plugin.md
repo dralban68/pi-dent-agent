@@ -160,9 +160,9 @@ A path that is not contained MUST be rejected.
 
 - The plugin catalog is the boot-snapshot index of admitted plugins by namespace. Namespace
   changes, admission, and removal take effect only at the next boot; they MUST NOT be observed
-  mid-window, except that a plugin UI `run` request may resolve a namespace from a fresh read of the
-  layers, without changing the catalog ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission),
-  which states when).
+  mid-window, except that a plugin UI `run` request and the `pi-dent:plugin-catalog:v1` extension
+  event may resolve a namespace from a fresh read of the layers, without changing the catalog
+  ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission), which states when).
 - A `Plugin` or `Script` call naming a namespace not in the plugin catalog MUST fail as a tool
   error naming the namespace and listing the namespaces in the plugin catalog, sorted in
   ascending ASCII order and joined by `", "` (`(none)` when the catalog is empty).
