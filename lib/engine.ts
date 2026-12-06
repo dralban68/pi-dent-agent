@@ -623,15 +623,12 @@ export function contextOccupancy(
 ): ContextOccupancy {
   const failed = message.stopReason === "aborted" || message.stopReason === "error";
   const usage = message.usage;
-  // A provider may report 0 for the total; the token counts are then the sum pi's own compaction uses.
-  const used = failed
-    ? 0
-    : usage?.totalTokens ||
-      0 ||
-      (usage?.input ?? 0) +
-        (usage?.output ?? 0) +
-        (usage?.cacheRead ?? 0) +
-        (usage?.cacheWrite ?? 0);
+  const total = usage?.totalTokens ?? 0;
+  // A provider may report 0 or a negative total; the token counts are then the sum pi's own
+  // compaction uses.
+  const sum =
+    (usage?.input ?? 0) + (usage?.output ?? 0) + (usage?.cacheRead ?? 0) + (usage?.cacheWrite ?? 0);
+  const used = failed ? 0 : total > 0 ? total : sum;
   return {
     used: used > 0 ? used : 0,
     capacity: capacity !== undefined && capacity > 0 ? capacity : 0,
