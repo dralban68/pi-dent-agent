@@ -142,6 +142,36 @@ test("reads a resource of a plugin a configuration layer declares after boot", a
   }
 });
 
+// specs/plugin.md#live-catalog and specs/plugin.md#plugin-readme: a late read discovers its plugins
+// as at boot, so it reads no README and reports no README diagnostic, while `Plugin` reads the
+// README itself at call time.
+test("a late read reads no plugin README; the tool reads it at call time", async () => {
+  const fixture = makeFixture(["alpha"], { read: readFreshPluginCatalog });
+  try {
+    const { home, pluginRoot } = writeConfigLayer(fixture.root, "late");
+    writeFileSync(join(pluginRoot, "README.md"), "# Late\n");
+    await withConfigHome(home, async () => {
+      const read = await call(fixture, { plugin: "late", path: "README.md" });
+      assert.equal(read.isError, undefined, textOf(read));
+      assert.equal(textOf(read), "# Late\n");
+      // Bytes that are not valid UTF-8 are a README diagnostic to whoever decodes them, so a read
+      // whose diagnostics name no README is proof that it read none.
+      writeFileSync(join(pluginRoot, "README.md"), Buffer.from([0xff, 0xfe, 0xfd]));
+      const fresh = readFreshPluginCatalog(fixture.root);
+      assert.ok(
+        fresh.diagnostics.some((diagnostic) => diagnostic.message.includes("lateKey")),
+        `the read happened: ${JSON.stringify(fresh.diagnostics)}`,
+      );
+      assert.deepEqual(
+        fresh.diagnostics.filter((diagnostic) => diagnostic.message.includes("README.md")),
+        [],
+      );
+    });
+  } finally {
+    fixture.cleanup();
+  }
+});
+
 // specs/plugin.md#live-catalog: a namespace the boot catalog holds never reads the layers.
 test("reads a boot catalog plugin without a configuration read", async () => {
   const counter = countingRead();

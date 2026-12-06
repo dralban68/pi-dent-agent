@@ -237,6 +237,8 @@ test("inventory: each skip kind reports its skip text, root, and plugin null", (
   withFixture((fixture) => {
     const first = pluginDir(fixture.projectLayer, "plugins/first", { name: "same" });
     const dup = pluginDir(fixture.projectLayer, "plugins/dup", { name: "same" });
+    // A skipped candidate has no README, so this one is never read (specs/plugin.md#plugin-readme).
+    writeFileSync(join(dup, "README.md"), Buffer.from([0xff, 0xfe, 0xfd]));
     const unparseable = pluginDir(fixture.projectLayer, "plugins/unparseable", "{ not json");
     const noManifest = pluginDir(fixture.projectLayer, "plugins/no-manifest");
     const badName = pluginDir(fixture.projectLayer, "plugins/bad-name", { name: "a b" });
@@ -297,6 +299,11 @@ test("inventory: each skip kind reports its skip text, root, and plugin null", (
       "b-dup",
       dup,
       `plugins: ${dup}: skipped (namespace "same" already admitted from ${first})`,
+    );
+    assert.deepEqual(
+      candidateOf(inventory, "b-dup").diagnostics,
+      [`plugins: ${dup}: skipped (namespace "same" already admitted from ${first})`],
+      "the skip alone: a skipped candidate's README adds no diagnostic",
     );
     const admitted = candidateOf(inventory, "a-first");
     assert.notEqual(admitted.plugin, null);
@@ -840,6 +847,75 @@ test("inventory: an invalid displayName or icon is null with one warning each; t
   });
 });
 
+// specs/plugin.md#plugin-readme: no boot reads a README, so no boot diagnostic names one; the
+// inventory reads it itself and reports its own (specs/plugin.md#plugin-inventory).
+test("boot: a plugin README is not read and adds no boot diagnostic", () => {
+  withFixture((fixture) => {
+    const dir = pluginDir(fixture.projectLayer, "plugins/documented", { name: "documented" });
+    writeConf(fixture.projectConf, { plugins: { documented: { path: "plugins/documented" } } });
+    writeFileSync(join(dir, "context.md"), "Context.");
+    // Bytes that are not valid UTF-8 are a README diagnostic to whoever decodes them, so boot's
+    // silence shows that no boot read the file.
+    writeFileSync(join(dir, "README.md"), Buffer.from([0xff, 0xfe, 0xfd]));
+    const decoded = readBootSnapshot(fixture.project);
+    assert.deepEqual(
+      decoded.plugins.map((plugin) => plugin.name),
+      ["documented"],
+      "the plugin is admitted",
+    );
+    assert.deepEqual(decoded.diagnostics, []);
+    // Unreadable: a directory in its place is a diagnostic of the inventory's read alone.
+    rmSync(join(dir, "README.md"));
+    mkdirSync(join(dir, "README.md"));
+    const unreadable = readBootSnapshot(fixture.project);
+    assert.deepEqual(
+      unreadable.plugins.map((plugin) => plugin.name),
+      ["documented"],
+      "the plugin is still admitted",
+    );
+    assert.deepEqual(unreadable.diagnostics, []);
+
+    // The inventory for the same state reads the README and reports it on the candidate.
+    const documented = candidateOf(readPluginInventory(fixture.project), "documented");
+    assert.equal(must(documented.plugin).context, true);
+    assert.equal(must(documented.plugin).readme, null);
+    assert.deepEqual(documented.diagnostics, [
+      `plugins: ${join(dir, "README.md")}: readme skipped (path must name a regular file; received "README.md")`,
+    ]);
+  });
+});
+
+// specs/plugin.md#shape: a candidate's README diagnostics come immediately after those of plugin
+// context and before those of catalog composition (specs/plugin.md#plugin-readme).
+test("inventory: a README diagnostic follows the plugin context ones and precedes composition's", () => {
+  withFixture((fixture) => {
+    const dir = pluginDir(fixture.projectLayer, "plugins/ordered", { name: "ordered" });
+    writeConf(fixture.projectConf, { plugins: { ordered: { path: "plugins/ordered" } } });
+    mkdirSync(join(dir, "agents"));
+    // An empty context is a discovery diagnostic, an invalid README one of the inventory's own, and
+    // a duplicate agent name one of catalog composition.
+    writeFileSync(join(dir, "context.md"), "  \n");
+    writeFileSync(join(dir, "README.md"), Buffer.from([0xff, 0xfe, 0xfd]));
+    writeFileSync(
+      join(dir, "agents", "first.md"),
+      "---\nname: same\ndescription: First\n---\nOne.\n",
+    );
+    writeFileSync(
+      join(dir, "agents", "second.md"),
+      "---\nname: same\ndescription: Second\n---\nTwo.\n",
+    );
+    const ordered = candidateOf(readPluginInventory(fixture.project), "ordered");
+    assert.deepEqual(ordered.diagnostics, [
+      `plugins: ${join(dir, "context.md")}: context skipped (empty)`,
+      `plugins: ${join(dir, "README.md")}: readme skipped (not valid UTF-8)`,
+      `agents: ${join(dir, "agents", "second.md")}: skipped (duplicate name "ordered:same")`,
+    ]);
+    assert.equal(must(ordered.plugin).readme, null);
+  });
+});
+
+// specs/plugin.md#plugin-readme: the inventory returns the README text of an admitted plugin and
+// reports its diagnostics on the candidate (specs/plugin.md#shape).
 test("inventory: readme is the plugin README text, or null; its diagnostics belong to the candidate (specs/plugin.md#plugin-readme)", () => {
   withFixture((fixture) => {
     const dir = pluginDir(fixture.projectLayer, "plugins/documented", { name: "documented" });
