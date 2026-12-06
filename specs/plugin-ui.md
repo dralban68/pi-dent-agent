@@ -173,9 +173,8 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
 - A proxied tool whose declared exposure is `codemode` or `deferred`, whatever its source, MUST be
   active in the proxy session for its call, its previous activation restored afterwards.
 - A proxied call is an MCP call when the host reports its tool's source as the built-in MCP
-  extension, or, when the host reports no source for that tool or has not registered it yet, when
-  its name matches `mcp__<server>__<tool>`. Only an MCP call waits for registration and can
-  reconnect.
+  extension, or when its name matches `mcp__<server>__<tool>`, whether the host registered the tool
+  or not. Only an MCP call waits for registration and can reconnect.
 - The proxy MUST start when an eligible MCP name lookup starts waiting for host registration,
   so both sessions can connect concurrently. Before entering the FIFO queue, a proxied MCP call
   MUST wait for the tool to register in the proxy session, sharing the deadline and cancellation
