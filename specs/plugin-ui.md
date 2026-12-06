@@ -63,12 +63,19 @@ A `run` request's `namespace` resolves to a plugin in two tiers, in order:
    ([config-file.md, snapshot](config-file.md#snapshot), [plugin.md, discovery](plugin.md#discovery)),
    whose catalog then resolves the namespace.
 
-- The late read happens only for a `namespace` that is a non-empty string, at most once per request,
-  after the checks of [`run`](#run) that precede it and before the `root` check. It MUST leave the
-  boot snapshot and the plugin catalog unchanged, and MUST remember a plugin it resolves for the
-  life of the extension instance, unless a root mismatch forgets it, in a store apart from the
-  plugin catalog, so a later request through that instance for the namespace reads nothing. A new
-  extension instance starts with nothing remembered, so it reads again.
+The `pi-dent:plugin-catalog:v1` extension event asks the same late read for the plugins the boot
+snapshot does not hold ([extension event seam](#extension-event-seam)).
+
+- A late read happens at most once per `run` request — only for a `namespace` that is a non-empty
+  string, after the checks of [`run`](#run) that precede it and before the `root` check — and at
+  most once per catalog event. It MUST leave the boot snapshot and the plugin catalog unchanged.
+- A plugin a late read resolves is remembered for the life of the extension instance, in one store
+  apart from the plugin catalog that both a `run` request and a catalog event read, so a later
+  request through that instance for such a namespace reads nothing. A new extension instance
+  starts with nothing remembered, so it reads again. A `run` request MUST remember the plugin its
+  read resolved for it, and MUST forget that entry when its `root` check fails. A catalog event
+  MUST remember every plugin its read resolves and MUST forget every remembered namespace that
+  read no longer declares. A boot entry is never remembered and never re-read.
 - The late read is synchronous, so two `run` requests for one namespace cannot overlap within one
   extension instance: a request that resolves a namespace remembers it before its reply and a
   second request through that instance for it reads nothing, while a request whose late read found
@@ -88,8 +95,8 @@ A `run` request's `namespace` resolves to a plugin in two tiers, in order:
   thrown value's `message` when that is a string, else the thrown value converted to a string.
 - A late read that resolves no plugin or throws remembers nothing, so the next request for that
   namespace reads again.
-- The late read serves `run` only, and a plugin it resolves MUST NOT gain plugin MCP servers
-  ([plugin.md, plugin MCP servers](plugin.md#mcp-servers)), slash commands
+- The late read serves `run` and the catalog event only, and a plugin it resolves MUST NOT gain
+  plugin MCP servers ([plugin.md, plugin MCP servers](plugin.md#mcp-servers)), slash commands
   ([plugin.md, slash commands](plugin.md#slash-commands)), plugin context
   ([plugin.md, plugin context](plugin.md#plugin-context)), agents, skills, `Plugin` tool access
   ([plugin-tool.md](plugin-tool.md)) or a plugin inventory entry
@@ -241,7 +248,7 @@ call settles with `ok: false` and an `error` naming the session shutdown.
 ## 7. Extension event seam {#extension-event-seam}
 
 Other extensions loaded in the same Pi instance MAY integrate with plugin UI script calls and the
-boot plugin catalog through three synchronous `pi.events` channels:
+plugin catalog through three synchronous `pi.events` channels:
 
 - `pi-dent:plugin-ui-run-override:v1` — emitted synchronously by `/dent-ui run` when the payload
   carries a string `check`, with `{ check, round?, sessionToolNames }`. A listener MAY set
@@ -252,8 +259,21 @@ boot plugin catalog through three synchronous `pi.events` channels:
 - `pi-dent:plugin-ui-cancel-tag:v1` — handled by pi-dent; a payload `{ check, reason? }` with a
   string `check` cancels every executing plugin UI call tagged with that `check` ([`cancel`](#cancel)).
 - `pi-dent:plugin-catalog:v1` — handled by pi-dent; populates `payload.plugins` synchronously
-  with `Array<{ namespace, root }>` from the boot snapshot's admitted plugins
-  ([plugin.md, plugin catalog](plugin.md#plugin-catalog)).
+  with `Array<{ namespace, root }>`: the boot snapshot's admitted plugins
+  ([plugin.md, plugin catalog](plugin.md#plugin-catalog)) in plugin admission order
+  ([plugin.md, discovery](plugin.md#discovery)), then the plugins of one late read
+  ([plugin admission](#plugin-admission)) whose `namespace` the boot snapshot does not hold, sorted
+  in ascending ASCII order by `namespace`, so a namespace the snapshot holds appears once, with the
+  boot entry's `root`. Each event performs its own late read, remembering every plugin that read
+  resolves and forgetting every remembered namespace it no longer declares
+  ([plugin admission](#plugin-admission)).
+  - When that read throws, pi-dent MUST report one diagnostic of level `warning` through the
+    extension instance's diagnostic reporter ([config-file.md, diagnostics](config-file.md#diagnostics))
+    whose message is exactly
+    `plugin-ui: failed to read the configuration for the plugin catalog: <message>`, `<message>`
+    read as in the `run` reply's failure text ([plugin admission](#plugin-admission)), and MUST
+    populate `payload.plugins` with the boot entries in plugin admission order followed by the
+    entries remembered so far, sorted as above.
 
 ## 8. Specification gaps {#gaps}
 
