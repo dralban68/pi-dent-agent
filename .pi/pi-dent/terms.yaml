@@ -389,6 +389,18 @@ terms:
     history:
       - date: 2026-11-26
         op: add
+  - id: bundled-package
+    label: bundled package
+    meaning: A package shipped as a dependency of pi-dent that a script run by Script or a plugin UI call imports by name
+    owner: specs/script-tool.md
+    group: Tools
+    key: shared
+    status: active
+    distinguish:
+      - bundled-extension
+    history:
+      - date: 2026-12-06
+        op: add
   - id: caller-supplied-environment
     label: caller-supplied environment
     meaning: The extra environment variables a tool call receives from the session that invokes it
@@ -1117,6 +1129,18 @@ terms:
     status: active
     history:
       - date: 2026-11-15
+        op: add
+  - id: host-package
+    label: host package
+    meaning: A package or file outside pi-dent that an entry of PI_DENT_SCRIPT_PACKAGES makes importable by name in a script run by Script or a plugin UI call
+    owner: specs/script-tool.md
+    group: Tools
+    key: shared
+    status: active
+    distinguish:
+      - bundled-package
+    history:
+      - date: 2026-12-06
         op: add
   - id: idle
     label: idle
