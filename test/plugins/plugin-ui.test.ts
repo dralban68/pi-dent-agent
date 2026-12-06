@@ -182,6 +182,15 @@ function makeEnvironmentRoot(prefix: string): { root: string; home: string; proj
   return { root, home, project };
 }
 
+// The boot window the file's first extension-level test opens serves the later extension-level
+// tests, so its project is removed by this file-level hook, not when that test ends.
+const bootWindowRootHolder: { root: string | undefined } = { root: undefined };
+after(() => {
+  if (bootWindowRootHolder.root !== undefined) {
+    rmSync(bootWindowRootHolder.root, { recursive: true, force: true });
+  }
+});
+
 /** A plugin directory `dir` in `parent` declaring the namespace `name` (default: `dir`), with an empty `scripts` folder. */
 function makePluginDir(parent: string, dir: string, name = dir): PluginEntry {
   const root = join(parent, dir);
@@ -222,7 +231,7 @@ function makeLateRead(answer: (index: number) => PluginUiLateRead): LateReadStub
 // opens it in its own project and keeps that project until the file ends, for the later boots.
 test("lists a plugin a configuration layer declares after boot on the catalog event", async () => {
   const env = makeEnvironmentRoot("pi-dent-plugin-catalog-late-");
-  after(() => rmSync(env.root, { recursive: true, force: true }));
+  bootWindowRootHolder.root = env.root;
   await withConfigEnvironment(env.home, () =>
     withProjectDirectory(env.project, async () => {
       const listeners = new Map<string, Array<(data: unknown) => void>>();
@@ -563,8 +572,10 @@ test("cancel and cancelAll terminate executing UI calls and ignore unknown ids",
 test("extension registers dent-ui command and gates execution to RPC mode", async () => {
   const env = makeEnvironmentRoot("pi-dent-plugin-ui-extension-");
   try {
-    // The boot window is opened here, so the boot cwd and every later configuration read see the
-    // temporary layers alone (specs/plugin-ui.md#plugin-admission).
+    // The boot window is already open: the catalog-event test above opened it with its own
+    // isolated boot project, whose layers alone every later configuration read sees
+    // (specs/plugin-ui.md#plugin-admission). This test asserts registration, gating and the
+    // not-found reply against that boot cwd.
     await withConfigEnvironment(env.home, () =>
       withProjectDirectory(env.project, async () => {
         const commands = new Map<

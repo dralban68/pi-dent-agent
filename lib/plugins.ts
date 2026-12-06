@@ -692,7 +692,8 @@ export interface FreshPluginCatalog {
 
 /**
  * Read the configuration from disk and discover its plugins, ignoring the boot snapshot: the
- * late admission tier of a plugin UI `run` (specs/plugin-ui.md#plugin-admission).
+ * late admission tier of a plugin UI `run` and the plugin catalog event
+ * (specs/plugin-ui.md#plugin-admission, specs/plugin-ui.md#extension-event-seam).
  */
 export function readFreshPluginCatalog(cwd: string): FreshPluginCatalog {
   const { config } = readConfigDetailed(cwd);
