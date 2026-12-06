@@ -5,7 +5,8 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import type { InlineExtension } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { type ExtensionFactory, type InlineExtension } from "@earendil-works/pi-coding-agent";
 import { PluginUiToolProxy } from "../../lib/plugin-ui-proxy.ts";
 import { mcpRegistrationDeadline } from "../../lib/plugin-ui/registration.ts";
 import { PLUGIN_UI_WIDGET_KEY, PluginUiController } from "../../lib/plugin-ui.ts";
@@ -99,7 +100,10 @@ async function serveMcp(t: TestContext, state: 200 | 401 | 501, holdAt = 0) {
 function makeProxy(
   t: TestContext,
   servers: Record<string, { url: string }>,
-  builtinExtensions?: readonly InlineExtension[],
+  options: {
+    builtinExtensions?: readonly InlineExtension[];
+    extraExtensionFactories?: readonly ExtensionFactory[];
+  } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "pi-dent-ui-mcp-reconnect-"));
   const agentDir = join(dir, "agent");
@@ -110,7 +114,12 @@ function makeProxy(
     cwd: dir,
     isProjectTrusted: true,
     extensions: { sources: ["builtin:mcp"], tools: [] },
-    ...(builtinExtensions === undefined ? {} : { builtinExtensions: [...builtinExtensions] }),
+    ...(options.builtinExtensions === undefined
+      ? {}
+      : { builtinExtensions: [...options.builtinExtensions] }),
+    ...(options.extraExtensionFactories === undefined
+      ? {}
+      : { extraExtensionFactories: [...options.extraExtensionFactories] }),
   });
   t.after(async () => {
     try {
@@ -280,7 +289,7 @@ for (const { reported, reason } of RECONNECT_FAILURES) {
       servers: [{ label: "local-server", description: "failed: unreachable" }],
       reconnectMessage: reported,
     });
-    const { proxy } = makeProxy(t, {}, [fake.extension]);
+    const { proxy } = makeProxy(t, {}, { builtinExtensions: [fake.extension] });
     const deadline = controlDeadline(t);
     const pending = rejection(
       proxy.call(TOOL, {}, new AbortController().signal, deadline.deadline, undefined),
@@ -299,7 +308,7 @@ for (const { reported, reason } of RECONNECT_FAILURES) {
 // specs/plugin-ui.md#tool-proxy
 test("an unreadable proxy MCP status is reported as one of the sanitized reasons", async (t) => {
   const fake = fakeMcp({ statusUnreadable: true, readsNeeded: 2 });
-  const { proxy } = makeProxy(t, {}, [fake.extension]);
+  const { proxy } = makeProxy(t, {}, { builtinExtensions: [fake.extension] });
   const deadline = controlDeadline(t);
   const pending = rejection(
     proxy.call(TOOL, {}, new AbortController().signal, deadline.deadline, undefined),
@@ -323,7 +332,7 @@ test("a proxied tool whose source reports no MCP server is never reconnected", a
   const fake = fakeMcp({
     servers: [{ label: "local-server", description: "failed: unreachable" }],
   });
-  const { proxy } = makeProxy(t, {}, [fake.extension]);
+  const { proxy } = makeProxy(t, {}, { builtinExtensions: [fake.extension] });
   // No owner means no status read and no reconnect at all, so the call only waits out its window.
   const error = await rejection(
     proxy.call(TOOL, {}, new AbortController().signal, performance.now() + 500, null),
@@ -343,7 +352,7 @@ test("an MCP name its servers match ambiguously is never reconnected", async (t)
     ],
     readsNeeded: 2,
   });
-  const { proxy } = makeProxy(t, {}, [fake.extension]);
+  const { proxy } = makeProxy(t, {}, { builtinExtensions: [fake.extension] });
   const deadline = controlDeadline(t);
   const pending = rejection(
     proxy.call(
@@ -373,7 +382,7 @@ test("an unattributed shortened MCP name names no server and is never reconnecte
     servers: [{ label: "docs", description: "failed: unreachable" }],
     readsNeeded: 2,
   });
-  const { proxy } = makeProxy(t, {}, [fake.extension]);
+  const { proxy } = makeProxy(t, {}, { builtinExtensions: [fake.extension] });
   const deadline = controlDeadline(t);
   const pending = rejection(
     proxy.call(tool, {}, new AbortController().signal, deadline.deadline, undefined),
@@ -497,9 +506,11 @@ async function callThroughUi(options: {
   proxy: PluginUiToolProxy;
   tool: string;
   aliases: readonly string[];
+  /** The host-reported source of the tool; a source other than `builtin:mcp` has no MCP owner. */
+  source?: string;
   id: string;
 }): Promise<{ value?: unknown; error?: string }> {
-  const { dir, proxy, tool, aliases, id } = options;
+  const { dir, proxy, tool, aliases, source = "builtin:mcp", id } = options;
   mkdirSync(join(dir, "scripts"), { recursive: true });
   writeFileSync(
     join(dir, "scripts/caller.ts"),
@@ -513,7 +524,7 @@ async function callThroughUi(options: {
         {
           name: tool,
           parameters: { type: "object" },
-          sourceInfo: { path: "builtin:mcp" },
+          sourceInfo: { path: source },
           namespace: { aliases: [...aliases] },
         },
       ],
@@ -570,4 +581,44 @@ test("a server name too long for the tool name to keep its second separator stil
 
   assert.equal(result.value, "pong after reconnect", result.error);
   assert.equal(mcp.count(), 2);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a tool of another source with an MCP name waits for proxy registration and is not reconnected", async (t) => {
+  const fake = fakeMcp({ servers: [{ label: "docs", description: "failed: unreachable" }] });
+  const { proxy, dir } = makeProxy(
+    t,
+    {},
+    {
+      builtinExtensions: [fake.extension],
+      extraExtensionFactories: [
+        (pi) => {
+          // The extension supplying the tool registers it only after the call started waiting.
+          setTimeout(() => {
+            pi.registerTool({
+              name: "mcp__docs__late",
+              label: "mcp__docs__late",
+              description: "A tool of an extension that is no MCP server",
+              parameters: Type.Object({}),
+              async execute() {
+                return { content: [{ type: "text", text: "late tool ran" }], details: {} };
+              },
+            });
+          }, 150);
+        },
+      ],
+    },
+  );
+
+  const result = await callThroughUi({
+    dir,
+    proxy,
+    tool: "mcp__docs__late",
+    aliases: [],
+    source: "extension:other.ts",
+    id: "other-source-mcp-name",
+  });
+
+  assert.equal(result.value, "late tool ran", result.error);
+  assert.deepEqual(fake.reconnects, []);
 });
