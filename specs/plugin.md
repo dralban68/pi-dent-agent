@@ -160,9 +160,9 @@ A path that is not contained MUST be rejected.
 ## 8. Plugin catalog {#plugin-catalog}
 
 - The plugin catalog is the boot-snapshot index of admitted plugins by namespace. Namespace
-  changes, admission, and removal take effect in it only at the next boot. A namespace it does not
-  hold is resolved, for a plugin surface that asks, by a late read that leaves the catalog
-  unchanged ([live catalog](#live-catalog), which states when).
+  changes, admission, and removal MUST take effect only at the next boot and MUST NOT be observed
+  mid-window, except that a namespace the catalog does not hold is resolved, for a plugin surface
+  that asks, by a late read that leaves the catalog unchanged ([live catalog](#live-catalog), which states when).
 - A `Plugin` or `Script` call naming a namespace the live catalog ([live catalog](#live-catalog))
   does not resolve MUST fail as a tool error whose message is
   `unknown plugin "<namespace>". Known namespaces: <list>`, `<list>`
@@ -468,7 +468,7 @@ only it does.
 
 ## 14. Plugin MCP servers {#mcp-servers}
 
-Three sessions register the valid `mcpServers` entries of the admitted plugins
+Three kinds of session register the valid `mcpServers` entries of the admitted plugins
 ([plugin manifest](#plugin-manifest)): the main session, every `Agent` child session
 ([agent-tool.md, tools](agent-tool.md#tools)) and the plugin UI tool proxy session
 ([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)). No other session registers one: a `Fleet`
@@ -481,14 +481,15 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
   failed registration.
 - Registration runs in plugin admission order ([discovery](#discovery)), and within each plugin in ascending
   UTF-16 code-unit order of `<name>`.
-- Each of those sessions MUST enable the host's MCP extension (`builtin:mcp`) in its loader even
-  when its inherited sources do not name it yet: the built-in extension registers tools only once
-  a server connects. The main session registers into the host it runs in and adds nothing to its
-  own loader.
+- An `Agent` child session or the plugin UI tool proxy session that has at least one valid server
+  to register, and whose settings do not name `-builtin:mcp`, MUST enable the host's MCP extension
+  (`builtin:mcp`) in its loader even when its inherited sources do not name it yet: the built-in
+  extension registers tools only once a server connects. The main session registers into the host
+  it runs in and adds nothing to its own loader.
 - When the host settings that apply to an `Agent` child session's or the plugin UI tool proxy
-  session's working directory name `-builtin:mcp` in their `extensions` setting, that session
-  MUST NOT register plugin servers and MUST report that once as one warning diagnostic naming
-  `-builtin:mcp`. The main session reads no such setting: it registers its servers whatever that
+  session's working directory name `-builtin:mcp` in their `extensions` setting and at least one
+  admitted plugin declares a valid server, that session MUST NOT register plugin servers and MUST
+  report that once as one warning diagnostic naming `-builtin:mcp`. The main session reads no such setting: it registers its servers whatever that
   setting names.
 - At `session_start`, a session that registers MUST register each server by calling the host's
   `registerMcpServer` with the registered name and a config of `{ url, headers?, oauth?,

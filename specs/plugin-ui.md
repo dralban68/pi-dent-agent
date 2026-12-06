@@ -184,7 +184,8 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
   takes place in the host session.
 - The owner of a proxied MCP tool is the server that registers it. The proxy MUST use the server
   name the host reports for a tool whose source is the built-in MCP extension — a tool of that
-  source that reports no server name has no owner — and otherwise the one enabled server whose name,
+  source that reports no server name, and a tool of any other source, has no owner — and, for a
+  tool whose source the host does not report, the one enabled server whose name,
   with every character other than a letter, a digit or `_` replaced by `_`, makes
   `mcp__<server>__` a prefix of the tool name; it MUST NOT attempt a reconnect when that names no
   server or several, and MUST NOT take an owner from a shortened name. The host shortens a
