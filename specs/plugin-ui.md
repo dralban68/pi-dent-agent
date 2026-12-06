@@ -170,6 +170,8 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
   proxy, the proxied call MUST reject as a `ToolError` naming the cause; a failed startup clears
   the pending startup state so a subsequent proxied call may retry, and direct tools MUST remain
   unaffected.
+- A proxied tool whose declared exposure is `codemode` or `deferred`, whatever its source, MUST be
+  active in the proxy session for its call, its previous activation restored afterwards.
 - The proxy MUST start when an eligible MCP name lookup starts waiting for host registration,
   so both sessions can connect concurrently. Before entering the FIFO queue, a proxied MCP call
   MUST wait for the tool to register in the proxy session, sharing the deadline and cancellation
