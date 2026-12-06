@@ -80,9 +80,12 @@ diagnostic and the value is absent, so a lower layer's value can stand in
 
 `<repo>/.pi/pi-dent/pi-dent.conf` is the project layer and wins every conflict; put what only one
 repository needs there, and keep the rest here. The layer directories also hold `agents/` and
-`skills/` folders. Diagnostics appear once per boot as `pi-dent: …` notifications; configuration
-changes take effect at the next boot, or on the agent view's ↻ reload button (tooltip: Reload
-pi-dent-agent), never mid-window ([config-file.md, snapshot](../specs/config-file.md#snapshot), [config-file.md, diagnostics](../specs/config-file.md#diagnostics)).
+`skills/` folders. The boot's diagnostics appear once, at boot, as `pi-dent: …` notifications; a
+later read of the layers on an error path — the hint an unknown plugin gains — reports its own
+diagnostics as well ([config-file.md, diagnostics](../specs/config-file.md#diagnostics),
+[plugin-ui.md, plugin admission](../specs/plugin-ui.md#plugin-admission)). Configuration changes
+take effect at the next boot, or on the agent view's ↻ reload button (tooltip: Reload
+pi-dent-agent), never mid-window ([config-file.md, snapshot](../specs/config-file.md#snapshot)).
 
 One plugin path needs no reload: a plugin a layer declares after the agent started runs when the
 agent view sends `/dent-ui run` for it and is listed by the `pi-dent:plugin-catalog:v1` extension

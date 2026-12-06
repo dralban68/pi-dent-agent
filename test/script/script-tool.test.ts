@@ -24,6 +24,7 @@ import {
   scriptParameterSchema,
 } from "../../lib/script-tool.ts";
 import { safeName } from "../../lib/util.ts";
+import { withConfigHome, writeConfigLayer } from "../support/config-layer.ts";
 import { at, must } from "../support/must.ts";
 
 /**
@@ -48,6 +49,8 @@ function makeFixture(
     hostProvider?: () => HostSession | undefined;
     agentDir?: (host: HostSession) => string;
     reportDiagnostic?: (diagnostic: Diagnostic) => void;
+    /** The boot snapshot's `cwd`; overridden where a configuration read must fail (specs/script-tool.md#validation). */
+    bootCwd?: unknown;
   },
   sessionId = "sess-test",
 ): Fixture {
@@ -59,7 +62,10 @@ function makeFixture(
     `export default input === undefined ? { help: true } : { echoed: input };`,
   );
   const plugin: PluginEntry = { name: "plug", root: pluginRoot, commands: [] };
-  const boot = { pluginIndex: new Map([["plug", plugin]]), cwd: root } as unknown as BootSnapshot;
+  const boot = {
+    pluginIndex: new Map([["plug", plugin]]),
+    cwd: extraDeps?.bootCwd ?? root,
+  } as unknown as BootSnapshot;
   const host: HostSession = {
     cwd: () => root,
     sessionId: () => sessionId,
@@ -319,50 +325,6 @@ test("source resolution: unknown plugin lists known namespaces", async () => {
   }
 });
 
-/**
- * The environment a configuration read consults (lib/config.ts): the layers' home, the bundled
- * layer, and the two liveness overrides, so a read inside a test sees its own layers only.
- */
-const CONFIG_ENV_KEYS = [
-  "HOME",
-  "PI_DENT_BUNDLED_CONF",
-  "PI_DENT_AGENT_IDLE_TIMEOUT_MS",
-  "PI_DENT_AGENT_ABSOLUTE_TIMEOUT_MS",
-] as const;
-
-/** Runs `fn` with `home` as the configuration read's home and no override, restoring it afterwards. */
-async function withConfigHome<T>(home: string, fn: () => Promise<T>): Promise<T> {
-  const saved = CONFIG_ENV_KEYS.map((key) => [key, process.env[key]] as const);
-  process.env.HOME = home;
-  for (const key of CONFIG_ENV_KEYS) {
-    if (key !== "HOME") delete process.env[key];
-  }
-  try {
-    return await fn();
-  } finally {
-    for (const [key, value] of saved) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  }
-}
-
-/** A private home and a project layer declaring `namespace`, under the fixture's root. */
-function writeConfigLayer(root: string, namespace: string): { home: string } {
-  const home = join(root, "home");
-  mkdirSync(join(home, ".pi", "pi-dent"), { recursive: true });
-  const layerDir = join(root, ".pi", "pi-dent");
-  mkdirSync(layerDir, { recursive: true });
-  writeFileSync(
-    join(layerDir, "pi-dent.conf"),
-    JSON.stringify({ plugins: { [namespace]: { path: `../../${namespace}-plugin` } }, lateKey: 1 }),
-  );
-  const pluginRoot = join(root, `${namespace}-plugin`);
-  mkdirSync(join(pluginRoot, "scripts"), { recursive: true });
-  writeFileSync(join(pluginRoot, "plugin.json"), JSON.stringify({ name: namespace }));
-  return { home };
-}
-
 // specs/script-tool.md#validation: a namespace in no boot entry that a fresh configuration read
 // declares is hinted, and the read's diagnostics are reported.
 test("source resolution: an unknown plugin the configuration declares gains the reload hint", async () => {
@@ -403,6 +365,37 @@ test("source resolution: an unknown plugin no configuration layer declares gains
         `the read still happens and reports: ${JSON.stringify(reported)}`,
       );
     });
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/script-tool.md#validation: a fresh read that fails reports one warning and the error gains no hint.
+test("source resolution: a failed configuration read reports one warning and no hint", async () => {
+  const reported: Diagnostic[] = [];
+  // Every on-disk shape of a broken layer (a directory, an unreadable entry, a symlink loop) is a
+  // diagnostic of the layer read, not a throw; the catch guards a read it cannot perform at all.
+  const f = makeFixture({
+    reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+    bootCwd: 42 as unknown as string,
+  });
+  try {
+    const r = await call(f, { plugin: "ghost", path: "scripts/x.ts" });
+    assert.equal(r.isError, true);
+    assert.equal(textOf(r), 'unknown plugin "ghost". Known namespaces: plug');
+    assert.equal(reported.length, 1);
+    const warning = must(reported[0]);
+    assert.equal(warning.level, "warning");
+    assert.ok(
+      warning.message.startsWith(
+        "plugin-ui: failed to read the configuration for the plugin hint: ",
+      ),
+      warning.message,
+    );
+    assert.ok(
+      warning.message.length >
+        "plugin-ui: failed to read the configuration for the plugin hint: ".length,
+    );
   } finally {
     f.cleanup();
   }

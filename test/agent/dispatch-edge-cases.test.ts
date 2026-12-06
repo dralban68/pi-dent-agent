@@ -22,6 +22,7 @@ import {
   type ToolResult,
 } from "../../lib/engine.ts";
 import { engineDeps } from "../support/engine-deps.ts";
+import { withConfigHome, writeConfigLayer } from "../support/config-layer.ts";
 import type { AgentDefinition } from "../../lib/catalogs.ts";
 import type { BillingService } from "../../lib/billing.ts";
 import type { HostSession } from "../../lib/host.ts";
@@ -113,7 +114,12 @@ function newRoot(): { root: string; sessionFile: string; agentsDir: string } {
   return { root, sessionFile: join(dir, "main.jsonl"), agentsDir: join(dir, "main.agents") };
 }
 
-function makeHost(sessionFile: string, sessionId: string, root: string): HostSession {
+function makeHost(
+  sessionFile: string,
+  sessionId: string,
+  root: string,
+  options: { warnings?: string[]; tools?: string[] } = {},
+): HostSession {
   return {
     cwd: () => root,
     sessionId: () => sessionId,
@@ -121,12 +127,13 @@ function makeHost(sessionFile: string, sessionId: string, root: string): HostSes
     sessionDir: () => root,
     model: () => ({ provider: model.provider, id: model.id }),
     thinking: () => undefined,
-    activeTools: () => ["Agent", "Bash"],
+    activeTools: () => options.tools ?? ["Agent", "Bash"],
     inventory: () => [model as never],
     configuredModels: () => [model as never],
     contextWindow: () => undefined,
     compaction: () => undefined,
     notify: () => {},
+    ...(options.warnings === undefined ? {} : { warn: (m: string) => options.warnings?.push(m) }),
   };
 }
 
@@ -983,4 +990,78 @@ test("a dispatch that fails after its registry ended settles the adopted row", a
   assert.match(textOf(result), /billing unavailable/);
   assert.equal(parent.get(row.taskId), row);
   assert.equal(row.status, "failed", "the adopted row is settled, not left running");
+});
+
+// --- specs/agent-tool.md#child-session: the child's warning channel ----------------------------------
+
+// specs/script-tool.md#validation, specs/plugin-tool.md#execution-contract: the child's Plugin and
+// Script tools report a fresh configuration read through the child's warning channel, and their
+// unknown-plugin error carries the hint (the reporter lib/engine.ts hands both tools).
+test("a child's Plugin and Script tools report a fresh read to its warning channel", async () => {
+  const { root, sessionFile } = newRoot();
+  // A project layer the fresh read finds: it admits `ghost` and carries one unknown root key, so each
+  // call reports a diagnostic and its error gains the reload hint.
+  const { home: configHome } = writeConfigLayer(root, "ghost");
+  const warnings: string[] = [];
+  // The child's model sees each tool result on the turn after its call.
+  const toolResults: string[] = [];
+  const bootSnapshot = bootWith();
+  const boot = {
+    ...bootSnapshot,
+    cwd: root,
+    config: { ...bootSnapshot.config, projectRoot: root },
+  } as unknown as BootSnapshot;
+  await withConfigHome(configHome, async () => {
+    faux.setResponses([
+      () =>
+        fauxAssistantMessage([fauxToolCall("Plugin", { plugin: "ghost", path: "commands/a.md" })], {
+          stopReason: "toolUse",
+        }),
+      (context) => {
+        toolResults.push(JSON.stringify(context.messages.at(-1)));
+        return fauxAssistantMessage(
+          [fauxToolCall("Script", { plugin: "ghost", path: "scripts/x.ts" })],
+          {
+            stopReason: "toolUse",
+          },
+        );
+      },
+      (context) => {
+        toolResults.push(JSON.stringify(context.messages.at(-1)));
+        return fauxAssistantMessage("done");
+      },
+    ]);
+    const engine = new DispatchEngine(
+      boot,
+      () => undefined,
+      undefined,
+      undefined,
+      undefined,
+      engineDeps(),
+    );
+    const result = await engine.dispatch({
+      toolCallId: "call-1",
+      params: { prompt: "P", task: "go" },
+      host: makeHost(sessionFile, "main-id", root, {
+        warnings,
+        tools: ["Agent", "Plugin", "Script"],
+      }),
+      cohortId: "cohort-1",
+    });
+    assert.equal(result.isError, undefined, textOf(result));
+  });
+
+  // One report per call, on the child's warning channel, under the dispatching session's prefix.
+  const reported = warnings.filter((message) => message.includes("lateKey"));
+  assert.equal(reported.length, 2, warnings.join("\n"));
+  for (const message of reported) {
+    assert.match(message, /^pi-dent: config: .*unknown root keys "lateKey"; /);
+  }
+  assert.equal(toolResults.length, 2);
+  for (const text of toolResults) {
+    assert.match(
+      text,
+      /unknown plugin \\"ghost\\"\. Known namespaces: \(none\); the configuration registers it — reload the agent to admit it/,
+    );
+  }
 });
