@@ -116,7 +116,8 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   before the script's output. `<problem>` is one of these, `<key>` the entry's key as written,
   `<path>` the value's path, `<name>` the manifest's `name` in its JSON form (`undefined` when
   absent), `<manifest>` the directory's `package.json`, and `<message>` the first
-  line of the error the system or the JSON parser raised, which is not pi-dent's text:
+  line of the error the system or the JSON parser raised, which is not pi-dent's text, or
+  `not a JSON object` for a `<manifest>` that parses to anything but a JSON object:
 
   | Case                                                                         | `<problem>`                                                                                  |
   | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
