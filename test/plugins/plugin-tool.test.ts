@@ -572,3 +572,22 @@ test("README.md is a resource: read fresh, verbatim, never substituted (specs/pl
     fixture.cleanup();
   }
 });
+
+// specs/plugin-tool.md#path-rules and specs/plugin.md#plugin-readme: `README.md` is a resource only
+// as a contained path of the plugin root, so one that links outside the root is refused before any
+// read.
+test("path: a README.md symlinked outside the plugin root escapes its root", async () => {
+  const fixture = makeFixture(["alpha"]);
+  const outside = mkdtempSync(join(tmpdir(), "pi-dent-outside-"));
+  try {
+    const root = fixture.entry("alpha").root;
+    writeFileSync(join(outside, "README.md"), "outside readme\n");
+    symlinkSync(join(outside, "README.md"), join(root, "README.md"));
+    const result = await call(fixture, { plugin: "alpha", path: "README.md" });
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /escapes its root/);
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+    fixture.cleanup();
+  }
+});

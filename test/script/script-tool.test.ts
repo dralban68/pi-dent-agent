@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -1547,3 +1548,49 @@ test("task row: a plugin call that fails to read its file leaves the code empty"
     f.cleanup();
   }
 });
+
+// specs/script-tool.md#validation: a plugin script missing at call time fails as a pre-start
+// rejection whose text names the resolved path.
+test("a plugin script missing at call time fails with the missing-script text (specs/script-tool.md#validation)", async () => {
+  const f = makeFixture();
+  try {
+    const result = await call(f, { plugin: "plug", path: "scripts/absent.ts" });
+    assert.equal(result.isError, true);
+    assert.equal(
+      textOf(result),
+      `plugin "plug": missing script ${join(f.root, "plug", "scripts", "absent.ts")}`,
+    );
+    assert.equal(at(f.registry.list(), 0).status, "failed");
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/script-tool.md#validation: a script file that exists but cannot be read fails with the
+// error's system code, naming the resolved path.
+test(
+  "a plugin script that exists but cannot be read names the path and the error code (specs/script-tool.md#validation)",
+  {
+    skip:
+      typeof process.getuid === "function" && process.getuid() === 0
+        ? "root reads any file"
+        : false,
+  },
+  async () => {
+    const f = makeFixture();
+    const file = join(f.root, "plug", "scripts", "locked.ts");
+    try {
+      writeFileSync(file, "export default 1;");
+      chmodSync(file, 0o000);
+      try {
+        const result = await call(f, { plugin: "plug", path: "scripts/locked.ts" });
+        assert.equal(result.isError, true);
+        assert.equal(textOf(result), `plugin "plug": failed to read ${file}: EACCES`);
+      } finally {
+        chmodSync(file, 0o644);
+      }
+    } finally {
+      f.cleanup();
+    }
+  },
+);

@@ -30,6 +30,8 @@ function makePackages(): { root: string; cleanup: () => void } {
     JSON.stringify({ name: "esm-only", type: "module", exports: { ".": "./entry.js" } }),
   );
   writeFileSync(join(esm, "entry.js"), "export const kind = 'esm';");
+  // A file under the directory of a package that has `exports`, which no subpath entry exports.
+  writeFileSync(join(esm, "other.js"), "export const other = 'esm-subpath';");
   // `exports` wins over `main`; an import-only conditional export resolves.
   const both = join(root, "both");
   mkdirSync(both);
@@ -59,12 +61,13 @@ test("hostPackages: unset or empty means none, with no problem", () => {
   assert.deepEqual(hostPackages({ [ENV]: "" }), { aliases: {}, notes: {}, problems: [] });
 });
 
+// specs/script-tool.md#execution-model: a value that parses to anything but a JSON object is one
+// problem, exactly its own line.
 test("hostPackages: a value that is not a JSON object is one problem", () => {
-  for (const raw of ["{", "[]", "42", "null"]) {
+  for (const raw of ["[]", "42", "null", '"hostpkg"']) {
     const r = hostPackages({ [ENV]: raw });
-    assert.deepEqual(r.aliases, {});
-    assert.equal(r.problems.length, 1, raw);
-    assert.match(r.problems[0] ?? "", /^PI_DENT_SCRIPT_PACKAGES: /);
+    assert.deepEqual(r.aliases, {}, raw);
+    assert.deepEqual(r.problems, [`${ENV}: not a JSON object`], raw);
   }
 });
 
@@ -148,10 +151,11 @@ test("hostPackages: an object entry carries path and an optional note; other sha
     });
     assert.deepEqual(r.aliases, { hostpkg: dir, "hostpkg/extra": join(dir, "extra.cjs") });
     assert.deepEqual(r.notes, { hostpkg: "answers 42" });
-    assert.equal(r.problems.length, 3, r.problems.join("\n"));
-    assert.match(r.problems[0] ?? "", /esm-only: unknown field "extra"/);
-    assert.match(r.problems[1] ?? "", /@sc\/pk: note is not a string/);
-    assert.match(r.problems[2] ?? "", /both: undefined is not an absolute path/);
+    assert.deepEqual(r.problems, [
+      `${ENV}: esm-only: unknown field "extra"`,
+      `${ENV}: @sc/pk: note is not a string`,
+      `${ENV}: both: undefined is not an absolute path`,
+    ]);
   } finally {
     p.cleanup();
   }
@@ -254,6 +258,109 @@ test("hostPackages: a `.` export target that leaves the package is refused", () 
       `${ENV}: no-dot-slash: its "." export "entry.js" is not a relative path inside the package`,
     ]);
   } finally {
+    p.cleanup();
+  }
+});
+
+// specs/script-tool.md#execution-model: one problem line per refused entry, with the text its row
+// of the problem table states.
+test("hostPackages: each refusal reports its problem-table line", () => {
+  const p = makePackages();
+  try {
+    mkdirSync(join(p.root, "noname"));
+    writeFileSync(join(p.root, "noname", "package.json"), JSON.stringify({ main: "x.cjs" }));
+    mkdirSync(join(p.root, "noroot"));
+    writeFileSync(
+      join(p.root, "noroot", "package.json"),
+      JSON.stringify({ name: "noroot", exports: { "./other.js": "./other.js" } }),
+    );
+    mkdirSync(join(p.root, "missingdot"));
+    writeFileSync(
+      join(p.root, "missingdot", "package.json"),
+      JSON.stringify({ name: "missingdot", exports: { ".": "./absent.js" } }),
+    );
+    const r = hostPackages({
+      [ENV]: JSON.stringify({
+        fs: join(p.root, "fs"),
+        glob: join(p.root, "hostpkg"),
+        "../evil": join(p.root, "hostpkg"),
+        noname: join(p.root, "noname"),
+        noroot: join(p.root, "noroot"),
+        missingdot: join(p.root, "missingdot"),
+        "hostpkg/gone": join(p.root, "hostpkg", "gone.cjs"),
+        relative: "hostpkg",
+        hostpkg: join(p.root, "hostpkg"),
+      }),
+    });
+    assert.deepEqual(r.aliases, { hostpkg: join(p.root, "hostpkg") });
+    assert.deepEqual(r.problems, [
+      `${ENV}: fs: a Node builtin; the builtin stays`,
+      `${ENV}: glob: a bundled package; the bundled one stays`,
+      `${ENV}: "../evil": not a package name or subpath`,
+      `${ENV}: noname: ${join(p.root, "noname", "package.json")} names undefined`,
+      `${ENV}: noroot: ${join(p.root, "noroot", "package.json")} exports no "." entry`,
+      `${ENV}: missingdot: its "." export ${join(p.root, "missingdot", "absent.js")} is not a file`,
+      `${ENV}: hostpkg/gone: ${join(p.root, "hostpkg", "gone.cjs")} is not a file`,
+      `${ENV}: relative: "hostpkg" is not an absolute path`,
+    ]);
+  } finally {
+    p.cleanup();
+  }
+});
+
+/** The first line of the error `JSON.parse(raw)` raises, the spec's `<message>` of `not JSON`. */
+function parseErrorLine(raw: string): string {
+  try {
+    JSON.parse(raw);
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    return text.split("\n")[0] ?? "";
+  }
+  return "";
+}
+
+// specs/script-tool.md#execution-model: a value that does not parse as JSON is a problem of its own,
+// never a value that parses to anything but a JSON object.
+test('hostPackages: unparsable JSON is "not JSON", never "not a JSON object"', () => {
+  const raw = '{"hostpkg": }';
+  const r = hostPackages({ [ENV]: raw });
+  assert.deepEqual(r.aliases, {});
+  assert.deepEqual(r.problems, [`${ENV}: not JSON: ${parseErrorLine(raw)}`]);
+  assert.doesNotMatch(r.problems[0] ?? "", /not a JSON object/);
+});
+
+// specs/script-tool.md#execution-model: an unkeyed subpath of a package that has `exports` does not
+// resolve, even when the file is under its directory.
+test("Script: an unkeyed subpath of a package with exports does not resolve", async () => {
+  const p = makePackages();
+  const saved = process.env[ENV];
+  process.env[ENV] = JSON.stringify({ "esm-only": join(p.root, "esm-only") });
+  try {
+    const tool = makeTool(p.root);
+    const r: ToolResult = await tool.execute(
+      "call-1",
+      {
+        cwd: p.root,
+        code: `
+          let outcome: string;
+          try {
+            await import("esm-only/other.js");
+            outcome = "resolved";
+          } catch {
+            outcome = "refused";
+          }
+          export default outcome;
+        `,
+      } as never,
+      undefined,
+      undefined,
+      undefined as unknown as ExtensionToolContext,
+    );
+    assert.equal(r.details.exitReason, "ok", JSON.stringify(r.content));
+    assert.equal(r.details.returnValue, "refused", String(r.details.stderr));
+  } finally {
+    if (saved === undefined) delete process.env[ENV];
+    else process.env[ENV] = saved;
     p.cleanup();
   }
 });
