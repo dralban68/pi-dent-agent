@@ -129,6 +129,12 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
 - Otherwise, unless the call has already settled (including after `process.exit`), it MUST emit
   one `message` record on the UI feed ([UI feed](#ui-feed)), in the order `send` was called, before the
   call's `reply`.
+- The `Error` of a value that cannot be serialized to a JSON value MUST have one of these
+  messages, `<label>` being `UI message data` for `dent.ui.send` and `Return value` for a run's
+  return value ([UI feed](#ui-feed)):
+  - when the value is a function,
+    `<label> must be a JSON value — it was a function; export the value itself (call the function top-level and export default its result)`;
+  - otherwise `<label> must be a JSON value (got <typeof>)`, `<typeof>` being `typeof` of the value.
 
 ### 4.2 Tool functions {#tool-functions}
 
@@ -228,13 +234,13 @@ one host `setWidget("pi-dent-ui", [line])` call, where `line` is the JSON text o
 - `data` in a `message` and `value` in a `reply` MUST NOT exceed the payload cap ([the `dent.ui` binding](#dent-ui)).
 - Exactly one `reply` MUST be emitted for each `run` command with a non-empty string `id`:
 
-| Outcome                                                               | Reply                                                              |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Returns a JSON value with size at most the payload cap.               | `ok: true`, `value` the return value.                              |
-| Returns `undefined`, or ends by `process.exit(0)` / `process.exit()`. | `ok: true`, `value: null`.                                         |
-| Returns a non-JSON value.                                             | `ok: false`, `error` stating the return value is not a JSON value. |
-| Returns a JSON value with size over the payload cap.                  | `ok: false`, `error` stating the return value exceeds the cap.     |
-| Throws, is cancelled/killed, exits non-zero, or fails to start.       | `ok: false`, `error` naming the cause.                             |
+| Outcome                                                               | Reply                                                                                               |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Returns a JSON value with size at most the payload cap.               | `ok: true`, `value` the return value.                                                               |
+| Returns `undefined`, or ends by `process.exit(0)` / `process.exit()`. | `ok: true`, `value: null`.                                                                          |
+| Returns a non-JSON value.                                             | `ok: false`, `error` the message of [the `dent.ui` binding](#dent-ui) for `<label>` `Return value`. |
+| Returns a JSON value with size over the payload cap.                  | `ok: false`, `error` stating the return value exceeds the cap.                                      |
+| Throws, is cancelled/killed, exits non-zero, or fails to start.       | `ok: false`, `error` naming the cause.                                                              |
 
 - A failed `setWidget` call reports no failure (per `specs/AGENTS.md`).
 
@@ -277,8 +283,8 @@ plugin catalog through three synchronous `pi.events` channels:
 
 ## 8. Specification gaps {#gaps}
 
-- Exact wording of `reply` `error` strings is not specified beyond naming the cause and
-  distinguishing non-JSON from over-cap return values, and beyond the fixed texts of
+- Exact wording of `reply` `error` strings is not specified beyond naming the cause, the
+  non-JSON message of [the `dent.ui` binding](#dent-ui), and the fixed texts of
   [plugin admission](#plugin-admission).
 - Interactive OAuth sign-in for an MCP server cannot prompt inside the headless tool proxy; the
   user must sign in through the host session first.
