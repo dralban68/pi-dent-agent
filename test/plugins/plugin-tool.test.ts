@@ -551,10 +551,17 @@ test("README.md is a resource: read fresh, verbatim, never substituted (specs/pl
     writeFileSync(join(root, "README.md"), "second\n");
     assert.equal(textOf(await call(fixture, { plugin: "alpha", path: "README.md" })), "second\n");
     // Only the exact root path is the resource.
-    for (const path of ["readme.md", "README", "commands/README.md", "docs/README.md"]) {
+    for (const path of ["readme.md", "README", "docs/README.md"]) {
       const bad = await call(fixture, { plugin: "alpha", path });
       assert.equal(bad.isError, true, path);
     }
+    // A `commands/*.md` file named README.md is that command, not the plugin README.
+    mkdirSync(join(root, "commands"));
+    writeFileSync(join(root, "commands", "README.md"), "command body\n");
+    assert.equal(
+      textOf(await call(fixture, { plugin: "alpha", path: "commands/README.md" })),
+      "command body\n",
+    );
     rmSync(join(root, "README.md"));
     assert.equal((await call(fixture, { plugin: "alpha", path: "README.md" })).isError, true);
     assert.match(
