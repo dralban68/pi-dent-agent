@@ -68,7 +68,7 @@ host key identifier MUST produce one diagnostic naming its layer file ([config-f
 
 ## 3. List page {#list-page}
 
-- The list page has a filter, `all` or `running`. It is `all` whenever the task browser opens,
+- The list page has a filter, `all` or `running`. It is `running` whenever the task browser opens,
   and it is kept while the details page is shown.
 - Title line: `Tasks · <running> running · <total> total<filter>`, counting the members of the
   task tree under either filter; `<filter>` is empty under `all` and ` · running only` under
