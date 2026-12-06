@@ -46,7 +46,13 @@ import {
   discoverSkills,
 } from "./catalogs.ts";
 import { resolveCwdParam } from "./cwd-param.ts";
-import { type PluginEntry, appendPluginContext, discoverPlugins } from "./plugins.ts";
+import {
+  type PluginEntry,
+  appendPluginContext,
+  discoverPlugins,
+  LivePluginCatalog,
+  readFreshPluginCatalog,
+} from "./plugins.ts";
 import { planPluginMcpSession, pluginMcpExtensionFactory } from "./plugin-mcp.ts";
 import { type BootConfig, parseScript, parseTaskBrowser, readConfig } from "./config.ts";
 import {
@@ -1510,6 +1516,12 @@ export interface EngineDeps {
    */
   extensionShutdownTimeoutMs?: number | undefined;
   /**
+   * The extension instance's live plugin catalog (specs/plugin-ui.md#plugin-admission), shared with
+   * every child and query engine so a child's `Script` and `Plugin` resolve what the instance did.
+   * The engine's own when absent.
+   */
+  liveCatalog?: LivePluginCatalog | undefined;
+  /**
    * The built-in extension descriptors a child loads for the `builtin:<name>` sources of
    * its inherited extensions (specs/agent-tool.md#tools). Defaults to the SDK's
    * tool-sourcing built-ins; a test supplies its own.
@@ -1538,6 +1550,9 @@ export class DispatchEngine {
   /** The main session's usage tally, shared by every child engine (specs/agent-tool.md#usage). */
   readonly usageTally: UsageTally;
 
+  /** The extension instance's live plugin catalog, shared by every child engine (specs/plugin-ui.md#plugin-admission). */
+  readonly liveCatalog: LivePluginCatalog;
+
   constructor(
     boot: BootSnapshot,
     hostProvider: () => HostSession | null | undefined,
@@ -1553,6 +1568,19 @@ export class DispatchEngine {
     this.hostProvider = hostProvider;
     this.deps = { ...deps, reportWarning: deps.reportWarning ?? deps.reportNotification };
     this.bashSettings = deps.bashSettings;
+    // Without one from the extension instance, the engine's own catalog reports its reads through
+    // the boot window's warnings (specs/plugin-ui.md#plugin-admission).
+    const reportWarning = this.deps.reportWarning;
+    this.liveCatalog =
+      deps.liveCatalog ??
+      new LivePluginCatalog({
+        pluginIndex: boot.pluginIndex,
+        cwd: boot.cwd,
+        read: readFreshPluginCatalog,
+        ...(reportWarning === undefined
+          ? {}
+          : { reportDiagnostic: (diagnostic: Diagnostic) => reportWarning(diagnostic.message) }),
+      });
     this.current = this.newRegistry();
     this.fleet = fleet;
   }
@@ -1617,6 +1645,7 @@ export class DispatchEngine {
         bashSettings: this.bashSettings,
         reportWarning: this.deps.reportWarning,
         builtinExtensions: this.deps.builtinExtensions,
+        liveCatalog: this.liveCatalog,
         // A query counts in the main session's tally, like the dispatch it is (specs/agent-tool.md#usage).
         usageTally: this.usageTally,
         // Its row is the target session's, under its ledger session ID (task-ledger.md 2.2).
@@ -2271,13 +2300,6 @@ export class DispatchEngine {
     const notifyWarning = (message: string): void => {
       emitWarning(warningChannel, `pi-dent: ${message}`);
     };
-    // A reported diagnostic keeps its level: only a `warning` reads as one (lib/util.ts's Diagnostic).
-    const reportChildDiagnostic = (diagnostic: Diagnostic): void =>
-      notifyWarning(
-        diagnostic.level === "warning"
-          ? diagnostic.message
-          : `${diagnostic.level}: ${diagnostic.message}`,
-      );
     // A Fleet child warning (specs/agent-tool.md#child-session): the boot window's reporter where it has one,
     // else the dispatching session's warning channel.
     const warnFleet = (message: string): void => {
@@ -2651,7 +2673,7 @@ export class DispatchEngine {
           registry: () => childEngineOrThrow().registry,
           ledger: () => childLedger?.holder.ledger,
         }),
-        makePluginTool(this.boot, reportChildDiagnostic),
+        makePluginTool(this.liveCatalog),
         makeSessionTool({
           boot: this.boot,
           hostProvider: () => childHost,
@@ -2664,15 +2686,13 @@ export class DispatchEngine {
               : { holder: childLedger.holder, row: registryRow },
         }),
         makeScriptTool({
-          boot: this.boot,
+          catalog: this.liveCatalog,
           registry: () => childEngineOrThrow().registry,
           hostProvider: () => childHost,
           cohortFor: (toolCallId) => childCohorts.cohortFor(toolCallId),
           agentDir: () => childDir,
           extraEnv: () => ({ PI_DENT_SESSION_DIR: childDir, PI_DENT_SESSION_KIND: "agent" }),
           toolsAllow: () => parseScript(this.boot.config).toolsAllow ?? DEFAULT_TOOLS_ALLOW,
-          // specs/script-tool.md#validation: a child session's warning channel is its reporter.
-          reportDiagnostic: reportChildDiagnostic,
         }),
         // A child session binds `Search` when the tool cap includes it
         // (specs/agent-tool.md#tools); its own session file is the invoking one.
@@ -3214,6 +3234,7 @@ export class DispatchEngine {
             bashSettings: this.bashSettings,
             reportWarning: this.deps.reportWarning,
             builtinExtensions: this.deps.builtinExtensions,
+            liveCatalog: this.liveCatalog,
             // The child's messages count in the main session's tally (specs/agent-tool.md#usage).
             usageTally: this.usageTally,
             ledger: childLedger,

@@ -14,10 +14,10 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { test } from "node:test";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import type { BootSnapshot } from "../../lib/engine.ts";
 import type { HostSession } from "../../lib/host.ts";
 import { TaskRegistry } from "../../lib/registry.ts";
 import { makeScriptTool } from "../../lib/script-tool.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 import {
   deletePluginState,
   ensurePluginStateDataDir,
@@ -592,16 +592,6 @@ test("resolves relative userStateRoot to absolute paths, recovers stale locks, e
     const pluginIndex = new Map<string, PluginEntry>([
       ["cwd-test", { name: "cwd-test", root: pluginRoot, commands: [] }],
     ]);
-    const bootStub = {
-      agents: [],
-      agentIndex: new Map(),
-      skills: [],
-      plugins: [],
-      pluginIndex,
-      diagnostics: [],
-      config: {},
-      sessionTtlDays: 7,
-    } as unknown as BootSnapshot;
     const hostStub = {
       cwd: () => fx.dir,
       sessionId: () => "s1",
@@ -609,7 +599,7 @@ test("resolves relative userStateRoot to absolute paths, recovers stale locks, e
     } as unknown as HostSession;
     const registry = new TaskRegistry(() => hostStub);
     const scriptTool = makeScriptTool({
-      boot: bootStub,
+      catalog: livePluginCatalog({ pluginIndex }),
       registry: () => registry,
       hostProvider: () => hostStub,
       cohortFor: () => "c1",

@@ -4,13 +4,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Value } from "typebox/value";
-import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
+import type { ToolResult } from "../../lib/engine.ts";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { HostSession } from "../../lib/host.ts";
 import type { PluginEntry } from "../../lib/plugins.ts";
 import { TaskRegistry } from "../../lib/registry.ts";
 import { renderReturn } from "../../lib/script-render.ts";
 import { makeScriptTool, scriptParameterSchema } from "../../lib/script-tool.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 
 /**
  * Script tool return-value classification and timeout schema conformance per
@@ -34,7 +35,7 @@ function makeFixture(): Fixture {
     `export default input === undefined ? { help: true } : { echoed: input };`,
   );
   const plugin: PluginEntry = { name: "plug", root: pluginRoot, commands: [] };
-  const boot = { pluginIndex: new Map([["plug", plugin]]) } as unknown as BootSnapshot;
+  const catalog = livePluginCatalog({ pluginIndex: new Map([["plug", plugin]]) });
   const host: HostSession = {
     cwd: () => root,
     sessionId: () => "sess-test",
@@ -51,7 +52,7 @@ function makeFixture(): Fixture {
   };
   const registry = new TaskRegistry(() => host);
   const tool = makeScriptTool({
-    boot,
+    catalog,
     registry: () => registry,
     hostProvider: () => host,
     cohortFor: (id) => `cohort-${id}`,

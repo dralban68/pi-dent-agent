@@ -12,10 +12,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Value } from "typebox/value";
-import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
+import type { ToolResult } from "../../lib/engine.ts";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { HostSession } from "../../lib/host.ts";
-import type { PluginEntry } from "../../lib/plugins.ts";
+import type { PluginEntry, FreshPluginCatalog, LivePluginCatalog } from "../../lib/plugins.ts";
+import { readFreshPluginCatalog } from "../../lib/plugins.ts";
 import type { Diagnostic } from "../../lib/util.ts";
 import { TaskRegistry, ScriptTaskRow } from "../../lib/registry.ts";
 import {
@@ -25,6 +26,7 @@ import {
 } from "../../lib/script-tool.ts";
 import { safeName } from "../../lib/util.ts";
 import { withConfigHome, writeConfigLayer } from "../support/config-layer.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 import { at, must } from "../support/must.ts";
 
 /**
@@ -34,6 +36,8 @@ import { at, must } from "../support/must.ts";
 
 interface Fixture {
   tool: ReturnType<typeof makeScriptTool>;
+  /** The live catalog the tool resolves through, i.e. the one the catalog event answers from. */
+  catalog: LivePluginCatalog;
   registry: TaskRegistry;
   root: string;
   /** The invoking session's agent directory (specs/agent-tool.md#child-session). */
@@ -44,13 +48,16 @@ interface Fixture {
 }
 
 function makeFixture(
-  extraDeps?: {
+  options?: {
     extraEnv?: () => Record<string, string> | undefined;
     hostProvider?: () => HostSession | undefined;
     agentDir?: (host: HostSession) => string;
+    /** The fresh configuration read behind a plugin lookup (specs/plugin-ui.md#plugin-admission). */
+    read?: (cwd: string) => FreshPluginCatalog;
+    /** The extension's diagnostic reporter, for a read's diagnostics and its failure. */
     reportDiagnostic?: (diagnostic: Diagnostic) => void;
-    /** The boot snapshot's `cwd`; overridden where a configuration read must fail (specs/script-tool.md#validation). */
-    bootCwd?: unknown;
+    /** The catalog's boot `cwd`; overridden where a configuration read must fail (specs/plugin-ui.md#plugin-admission). */
+    catalogCwd?: string;
   },
   sessionId = "sess-test",
 ): Fixture {
@@ -62,10 +69,14 @@ function makeFixture(
     `export default input === undefined ? { help: true } : { echoed: input };`,
   );
   const plugin: PluginEntry = { name: "plug", root: pluginRoot, commands: [] };
-  const boot = {
+  const catalog = livePluginCatalog({
     pluginIndex: new Map([["plug", plugin]]),
-    cwd: extraDeps?.bootCwd ?? root,
-  } as unknown as BootSnapshot;
+    cwd: options?.catalogCwd ?? root,
+    ...(options?.read === undefined ? {} : { read: options.read }),
+    ...(options?.reportDiagnostic === undefined
+      ? {}
+      : { reportDiagnostic: options.reportDiagnostic }),
+  });
   const host: HostSession = {
     cwd: () => root,
     sessionId: () => sessionId,
@@ -84,16 +95,19 @@ function makeFixture(
   const agentDir = join(root, "agent");
   const sessionDir = join(root, "session");
   const tool = makeScriptTool({
-    boot,
+    catalog,
     registry: () => registry,
     hostProvider: () => host,
     cohortFor: (id) => `cohort-${id}`,
     agentDir: () => agentDir,
     extraEnv: () => ({ PI_DENT_SESSION_DIR: sessionDir }),
-    ...extraDeps,
+    ...(options?.extraEnv === undefined ? {} : { extraEnv: options.extraEnv }),
+    ...(options?.hostProvider === undefined ? {} : { hostProvider: options.hostProvider }),
+    ...(options?.agentDir === undefined ? {} : { agentDir: options.agentDir }),
   });
   return {
     tool,
+    catalog,
     registry,
     root,
     agentDir,
@@ -325,21 +339,21 @@ test("source resolution: unknown plugin lists known namespaces", async () => {
   }
 });
 
-// specs/script-tool.md#validation: a namespace in no boot entry that a fresh configuration read
-// declares is hinted, and the read's diagnostics are reported.
-test("source resolution: an unknown plugin the configuration declares gains the reload hint", async () => {
+// specs/plugin-ui.md#plugin-admission: a namespace outside the boot catalog resolves from one
+// fresh configuration read, so a plugin a layer declares only after boot runs without a reload.
+test("source resolution: a plugin a configuration layer declares after boot runs", async () => {
   const reported: Diagnostic[] = [];
-  const f = makeFixture({ reportDiagnostic: (diagnostic) => reported.push(diagnostic) });
+  const f = makeFixture({
+    read: readFreshPluginCatalog,
+    reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+  });
   try {
-    const { home } = writeConfigLayer(f.root, "late");
+    const { home, pluginRoot } = writeConfigLayer(f.root, "late");
+    writeFileSync(join(pluginRoot, "scripts", "x.ts"), `export default "late ran";`);
     await withConfigHome(home, async () => {
       const r = await call(f, { plugin: "late", path: "scripts/x.ts" });
-      assert.equal(r.isError, true);
-      assert.ok(
-        textOf(r).endsWith("; the configuration registers it — reload the agent to admit it"),
-        textOf(r),
-      );
-      assert.match(textOf(r), /^unknown plugin "late"\. Known namespaces: plug/);
+      assert.equal(r.isError, undefined, textOf(r));
+      assert.deepEqual(r.details.returnValue, "late ran");
       assert.ok(
         reported.some((diagnostic) => diagnostic.message.includes("lateKey")),
         `the read's diagnostics are reported: ${JSON.stringify(reported)}`,
@@ -350,10 +364,98 @@ test("source resolution: an unknown plugin the configuration declares gains the 
   }
 });
 
-// specs/script-tool.md#validation: no layer declares the namespace, so the failure carries no hint.
-test("source resolution: an unknown plugin no configuration layer declares gains no hint", async () => {
+// specs/plugin-ui.md#plugin-admission: a plugin a read resolves is remembered for the life of the
+// extension instance, so a second call for it reads nothing more.
+test("source resolution: a resolved plugin is remembered, so a second call reads nothing", async () => {
+  const f = makeFixture({ read: readFreshPluginCatalog });
+  try {
+    const { home, pluginRoot } = writeConfigLayer(f.root, "late");
+    writeFileSync(join(pluginRoot, "scripts", "x.ts"), `export default "remembered";`);
+    await withConfigHome(home, async () => {
+      const first = await call(f, { plugin: "late", path: "scripts/x.ts" });
+      assert.equal(first.isError, undefined, textOf(first));
+      // The layer stops declaring the plugin: only the remembered entry can answer now.
+      writeFileSync(join(f.root, ".pi", "pi-dent", "pi-dent.conf"), JSON.stringify({}));
+      const second = await call(f, { plugin: "late", path: "scripts/x.ts" });
+      assert.equal(second.isError, undefined, textOf(second));
+      assert.deepEqual(second.details.returnValue, "remembered");
+    });
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#plugin-admission: a namespace the boot catalog holds never reads the layers.
+test("source resolution: a boot catalog plugin resolves without a configuration read", async () => {
   const reported: Diagnostic[] = [];
-  const f = makeFixture({ reportDiagnostic: (diagnostic) => reported.push(diagnostic) });
+  // A boot cwd no read can use: a read would throw and report, so a clean run proves none happened.
+  const f = makeFixture({
+    read: readFreshPluginCatalog,
+    catalogCwd: 42 as unknown as string,
+    reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+  });
+  try {
+    const r = await call(f, { plugin: "plug", path: "scripts/hello.ts" });
+    assert.equal(r.isError, undefined, textOf(r));
+    assert.deepEqual(reported, []);
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#extension-event-seam: the catalog event answers from the same live catalog, so
+// a plugin the script tool resolved appears in its entries.
+test("catalog event: lists a plugin the script tool resolved", async () => {
+  const f = makeFixture({ read: readFreshPluginCatalog });
+  try {
+    const { home, pluginRoot } = writeConfigLayer(f.root, "late");
+    writeFileSync(join(pluginRoot, "scripts", "x.ts"), `export default 1;`);
+    await withConfigHome(home, async () => {
+      const r = await call(f, { plugin: "late", path: "scripts/x.ts" });
+      assert.equal(r.isError, undefined, textOf(r));
+      assert.deepEqual(
+        f.catalog.entries().map((entry) => entry.namespace),
+        ["plug", "late"],
+      );
+    });
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#extension-event-seam: the catalog event's refresh forgets a namespace the
+// layers no longer declare, the one a script call remembered included.
+test("catalog event: a refresh forgets a plugin a script call remembered", async () => {
+  const f = makeFixture({ read: readFreshPluginCatalog });
+  try {
+    const { home, pluginRoot } = writeConfigLayer(f.root, "late");
+    writeFileSync(join(pluginRoot, "scripts", "x.ts"), `export default 1;`);
+    await withConfigHome(home, async () => {
+      const first = await call(f, { plugin: "late", path: "scripts/x.ts" });
+      assert.equal(first.isError, undefined, textOf(first));
+      // The layer stops declaring the plugin, so the event's refresh forgets the remembered entry.
+      writeFileSync(join(f.root, ".pi", "pi-dent", "pi-dent.conf"), JSON.stringify({}));
+      assert.deepEqual(
+        f.catalog.entries().map((entry) => entry.namespace),
+        ["plug"],
+      );
+      const second = await call(f, { plugin: "late", path: "scripts/x.ts" });
+      assert.equal(second.isError, true);
+      assert.equal(textOf(second), 'unknown plugin "late". Known namespaces: plug');
+    });
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/plugin.md#plugin-catalog: no layer declares the namespace, so the failure names the boot
+// catalog's namespaces and the read's diagnostics are still reported.
+test("source resolution: an unknown plugin no configuration layer declares fails with the boot namespaces", async () => {
+  const reported: Diagnostic[] = [];
+  const f = makeFixture({
+    read: readFreshPluginCatalog,
+    reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+  });
   try {
     const { home } = writeConfigLayer(f.root, "late");
     await withConfigHome(home, async () => {
@@ -370,14 +472,16 @@ test("source resolution: an unknown plugin no configuration layer declares gains
   }
 });
 
-// specs/script-tool.md#validation: a fresh read that fails reports one warning and the error gains no hint.
-test("source resolution: a failed configuration read reports one warning and no hint", async () => {
+// specs/plugin-ui.md#plugin-admission: a read that throws is reported as one warning and the
+// failure carries no plugin.
+test("source resolution: a failed configuration read reports one warning and no plugin", async () => {
   const reported: Diagnostic[] = [];
   // Every on-disk shape of a broken layer (a directory, an unreadable entry, a symlink loop) is a
   // diagnostic of the layer read, not a throw; the catch guards a read it cannot perform at all.
   const f = makeFixture({
+    read: readFreshPluginCatalog,
     reportDiagnostic: (diagnostic) => reported.push(diagnostic),
-    bootCwd: 42 as unknown as string,
+    catalogCwd: 42 as unknown as string,
   });
   try {
     const r = await call(f, { plugin: "ghost", path: "scripts/x.ts" });
@@ -388,13 +492,13 @@ test("source resolution: a failed configuration read reports one warning and no 
     assert.equal(warning.level, "warning");
     assert.ok(
       warning.message.startsWith(
-        "plugin-ui: failed to read the configuration for the plugin hint: ",
+        "plugin-ui: failed to read the configuration for the plugin lookup: ",
       ),
       warning.message,
     );
     assert.ok(
       warning.message.length >
-        "plugin-ui: failed to read the configuration for the plugin hint: ".length,
+        "plugin-ui: failed to read the configuration for the plugin lookup: ".length,
     );
   } finally {
     f.cleanup();

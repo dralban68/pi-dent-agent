@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
+import type { ToolResult } from "../../lib/engine.ts";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { HostSession } from "../../lib/host.ts";
 import { TaskRegistry } from "../../lib/registry.ts";
 import { makeScriptTool, scriptDescription } from "../../lib/script-tool.ts";
 import { hostPackages } from "../../lib/bundled.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 
 /** Host packages of PI_DENT_SCRIPT_PACKAGES (specs/script-tool.md#execution-model). */
 
@@ -167,7 +168,7 @@ function makeTool(root: string): ReturnType<typeof makeScriptTool> {
   } as unknown as HostSession;
   const registry = new TaskRegistry(() => host);
   return makeScriptTool({
-    boot: { pluginIndex: new Map() } as unknown as BootSnapshot,
+    catalog: livePluginCatalog(),
     registry: () => registry,
     hostProvider: () => host,
     cohortFor: (id) => `cohort-${id}`,

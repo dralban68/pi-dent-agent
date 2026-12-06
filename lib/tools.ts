@@ -20,16 +20,9 @@ import {
   type SessionUsageReport,
 } from "./task-ledger-wiring.ts";
 import { type SkillEntry, catalogLine } from "./catalogs.ts";
+import { errorCode, errorMessage, firstLine, isPlainObject, shortenSessionDir } from "./util.ts";
 import {
-  errorCode,
-  errorMessage,
-  firstLine,
-  isPlainObject,
-  shortenSessionDir,
-  type Diagnostic,
-} from "./util.ts";
-import {
-  freshNamespaceHint,
+  type LivePluginCatalog,
   relativeSegments,
   resolveContainedPath,
   resolvePluginResourcePath,
@@ -913,10 +906,7 @@ export function makeSkillTool(boot: BootSnapshot) {
   });
 }
 
-export function makePluginTool(
-  boot: BootSnapshot,
-  reportDiagnostic?: (diagnostic: Diagnostic) => void,
-) {
+export function makePluginTool(catalog: LivePluginCatalog) {
   return defineTool({
     name: "Plugin",
     label: "Plugin",
@@ -928,14 +918,19 @@ export function makePluginTool(
       if (name.trim() === "") {
         return textError("plugin is required and must be non-empty");
       }
-      const plugin = boot.pluginIndex.get(name);
-      if (!plugin) {
-        const namespaces = [...boot.pluginIndex.keys()].toSorted();
-        const known = namespaces.length > 0 ? namespaces.join(", ") : "(none)";
-        const hint =
-          reportDiagnostic === undefined ? "" : freshNamespaceHint(boot, name, reportDiagnostic);
-        return textError(`unknown plugin "${name}". Known namespaces: ${known}${hint}`);
+      const resolution = catalog.resolve(name);
+      if (resolution.kind === "failed") {
+        catalog.report({
+          level: "warning",
+          message: `plugin-ui: failed to read the configuration for the plugin lookup: ${resolution.error}`,
+        });
       }
+      if (resolution.kind !== "resolved") {
+        const namespaces = catalog.namespaces();
+        const known = namespaces.length > 0 ? namespaces.join(", ") : "(none)";
+        return textError(`unknown plugin "${name}". Known namespaces: ${known}`);
+      }
+      const plugin = resolution.plugin;
       const path = params.path;
       if (path.trim() === "") {
         return textError("path is required and must be a relative path inside the plugin root");

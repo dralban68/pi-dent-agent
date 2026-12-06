@@ -3,13 +3,13 @@ import { ledgerDispatched, ledgerToolLog } from "./task-ledger-wiring.ts";
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import { defineTool, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import type { BootSnapshot, ToolResult } from "./engine.ts";
+import type { ToolResult } from "./engine.ts";
 import type { HostSession } from "./host.ts";
 import type { ScriptTaskRow, TaskRegistry } from "./registry.ts";
 import { hostPackages, scriptImports } from "./bundled.ts";
 import { resolveCwdParam } from "./cwd-param.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
-import { resolvePluginScriptPath, freshNamespaceHint } from "./plugins.ts";
+import { type LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
 import { runScript, type ScriptRunHandle, type ScriptRunResult } from "./script-runner.ts";
 import { callBoundTool } from "./script-tool-calls.ts";
 import { ScriptToolLog } from "./script-tool-log.ts";
@@ -24,7 +24,7 @@ import {
   settleBackgroundFailure,
   textError,
 } from "./tool-common.ts";
-import { errorCode, errorMessage, type Diagnostic } from "./util.ts";
+import { errorCode, errorMessage } from "./util.ts";
 
 /**
  * The Script tool (specs/script-tool.md): in-process execution of agent-authored
@@ -101,7 +101,8 @@ export function resolveScriptTimeout(
 }
 
 interface ScriptToolDeps {
-  boot: BootSnapshot;
+  /** The live catalog a `plugin` source resolves from (specs/plugin-ui.md#plugin-admission). */
+  catalog: LivePluginCatalog;
   registry: () => TaskRegistry;
   hostProvider: () => HostSession | undefined;
   cohortFor: (toolCallId: string) => string;
@@ -113,11 +114,6 @@ interface ScriptToolDeps {
   extraEnv?: () => Record<string, string> | undefined;
   /** `script.tools.allow` (specs/script-tool.md#configuration); absent gives the default. */
   toolsAllow?: () => readonly string[];
-  /**
-   * The extension's diagnostic reporter, for the diagnostics of the configuration read behind the
-   * unknown-plugin hint (specs/script-tool.md#validation); absent gives no hint.
-   */
-  reportDiagnostic?: (diagnostic: Diagnostic) => void;
 }
 
 interface ResolvedSource {
@@ -158,23 +154,25 @@ function scriptSourceShape(params: ScriptToolParams): SourceShape | { error: str
 
 function resolveScriptSource(
   shape: SourceShape,
-  boot: BootSnapshot,
+  catalog: LivePluginCatalog,
   cwd: string,
-  reportDiagnostic?: (diagnostic: Diagnostic) => void,
 ): ResolvedSource | { error: string } {
   if (shape.kind === "inline") {
     return { code: shape.code, filename: join(cwd, "__pi_dent_script__.ts") };
   }
-  const plugin = boot.pluginIndex.get(shape.plugin);
-  if (!plugin) {
-    const namespaces = [...boot.pluginIndex.keys()].toSorted();
-    const known = namespaces.length > 0 ? namespaces.join(", ") : "(none)";
-    const hint =
-      reportDiagnostic === undefined
-        ? ""
-        : freshNamespaceHint(boot, shape.plugin, reportDiagnostic);
-    return { error: `unknown plugin "${shape.plugin}". Known namespaces: ${known}${hint}` };
+  const resolution = catalog.resolve(shape.plugin);
+  if (resolution.kind === "failed") {
+    catalog.report({
+      level: "warning",
+      message: `plugin-ui: failed to read the configuration for the plugin lookup: ${resolution.error}`,
+    });
   }
+  if (resolution.kind !== "resolved") {
+    const namespaces = catalog.namespaces();
+    const known = namespaces.length > 0 ? namespaces.join(", ") : "(none)";
+    return { error: `unknown plugin "${shape.plugin}". Known namespaces: ${known}` };
+  }
+  const plugin = resolution.plugin;
   const resolved = resolvePluginScriptPath(plugin.root, shape.path);
   if ("error" in resolved) return { error: `plugin "${shape.plugin}": ${resolved.error}` };
   let code: string;
@@ -443,7 +441,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
       const cwd = resolvedCwd.cwd ?? host.cwd();
 
       // Source resolution (specs/script-tool.md#validation).
-      const source = resolveScriptSource(shape, deps.boot, cwd, deps.reportDiagnostic);
+      const source = resolveScriptSource(shape, deps.catalog, cwd);
       if ("error" in source) return reject(source.error);
       // specs/task-registry.md#task-row: the row's code is the resolved source, the
       // plugin file's content included (specs/script-tool.md#result-contract).

@@ -16,16 +16,20 @@ import {
   PLUGIN_UI_WIDGET_KEY,
   PluginUiController,
   type PluginCatalogEventPayload,
-  type PluginUiLateAdmission,
-  type PluginUiLateRead,
   type PluginUiRunOverrideRequest,
 } from "../../lib/plugin-ui.ts";
 import { toolDeclarations } from "../../lib/script-tool-types.ts";
 import { makeAgentTool } from "../../lib/tools.ts";
 import type { BootSnapshot } from "../../lib/engine.ts";
-import { type PluginEntry, readFreshPluginCatalog } from "../../lib/plugins.ts";
+import {
+  type FreshPluginCatalog,
+  type PluginEntry,
+  type LivePluginCatalog,
+  readFreshPluginCatalog,
+} from "../../lib/plugins.ts";
 import type { Diagnostic } from "../../lib/util.ts";
 import { runScript } from "../../lib/script-runner.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 import piDentExtension from "../../index.ts";
 
 interface WidgetEvent {
@@ -200,19 +204,26 @@ function makePluginDir(parent: string, dir: string, name = dir): PluginEntry {
 }
 
 interface LateReadStub {
-  admission: PluginUiLateAdmission;
+  admission: LivePluginCatalog;
   /** How many times the controller asked for a fresh configuration read. */
   reads: number;
   /** The diagnostics the controller passed to the diagnostic reporter. */
   reported: Diagnostic[];
 }
 
-/** A stubbed late admission tier whose read answers `answer` with the read's 0-based index. */
-function makeLateRead(answer: (index: number) => PluginUiLateRead): LateReadStub {
+/**
+ * A live catalog over `pluginIndex` whose fresh read answers `answer` with the read's 0-based index
+ * (specs/plugin-ui.md#plugin-admission).
+ */
+function makeLateRead(
+  pluginIndex: ReadonlyMap<string, PluginEntry>,
+  answer: (index: number) => FreshPluginCatalog,
+): LateReadStub {
   const stub: LateReadStub = {
     reads: 0,
     reported: [],
-    admission: {
+    admission: livePluginCatalog({
+      pluginIndex,
       cwd: "/late-cwd",
       read: () => {
         const index = stub.reads;
@@ -220,7 +231,7 @@ function makeLateRead(answer: (index: number) => PluginUiLateRead): LateReadStub
         return answer(index);
       },
       reportDiagnostic: (diagnostic) => stub.reported.push(diagnostic),
-    },
+    }),
   };
   return stub;
 }
@@ -1121,7 +1132,7 @@ test("orders the catalog event's boot entries first and its late entries by name
       ["zulu", zulu],
       ["alpha", alpha],
     ]);
-    const stub = makeLateRead(() => ({
+    const stub = makeLateRead(boot, () => ({
       byNamespace: new Map<string, PluginEntry>([
         ["mike", mike],
         ["bravo", bravo],
@@ -1158,7 +1169,7 @@ test("keeps the boot entry for a namespace a late read declares too", () => {
   const fx = makePluginFixture();
   try {
     const shadow = makePluginDir(fx.dir, "demo-shadow", "demo");
-    const stub = makeLateRead(() => ({
+    const stub = makeLateRead(fx.pluginIndex, () => ({
       byNamespace: new Map([[shadow.name, shadow]]),
       diagnostics: [],
     }));
@@ -1176,7 +1187,7 @@ test("runs a plugin the catalog event listed without reading the configuration a
   try {
     const late = makePluginDir(fx.dir, "late-listed");
     writeFileSync(join(late.root, "scripts", "listed.ts"), "export default 'listed';");
-    const stub = makeLateRead(() => ({
+    const stub = makeLateRead(fx.pluginIndex, () => ({
       byNamespace: new Map([[late.name, late]]),
       diagnostics: [],
     }));
@@ -1207,7 +1218,7 @@ test("drops a late namespace the configuration no longer declares and follows a 
     const first = makePluginDir(fx.dir, "late-moved-one");
     const second = makePluginDir(fx.dir, "late-moved-two");
     const gone = makePluginDir(fx.dir, "late-gone");
-    const stub = makeLateRead((index) => {
+    const stub = makeLateRead(fx.pluginIndex, (index) => {
       if (index === 0) {
         return {
           byNamespace: new Map<string, PluginEntry>([
@@ -1245,7 +1256,7 @@ test("reports the diagnostics of the catalog event's read", () => {
       { level: "warning", message: "plugins: /x: skipped (no plugin.json)" },
       { level: "warning", message: "config: plugins.other: remote or URL source is not supported" },
     ];
-    const stub = makeLateRead(() => ({ byNamespace: new Map(), diagnostics }));
+    const stub = makeLateRead(fx.pluginIndex, () => ({ byNamespace: new Map(), diagnostics }));
     const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
     assert.deepEqual(ctrl.catalog(), [{ namespace: "demo", root: fx.pluginRoot }]);
     assert.deepEqual(stub.reported, diagnostics);
@@ -1260,7 +1271,7 @@ test("reports a throwing catalog read and keeps the remembered late entries", ()
   const fx = makePluginFixture();
   try {
     const late = makePluginDir(fx.dir, "late-kept");
-    const stub = makeLateRead((index) => {
+    const stub = makeLateRead(fx.pluginIndex, (index) => {
       if (index === 1) throw new Error("EACCES: permission denied");
       return { byNamespace: new Map([[late.name, late]]), diagnostics: [] };
     });
@@ -1290,7 +1301,7 @@ test("admits a boot catalog plugin without reading the configuration", async () 
   const fx = makePluginFixture();
   try {
     fx.writeScript("scripts/boot.ts", "export default { from: 'boot' };");
-    const late = makeLateRead(() => {
+    const late = makeLateRead(fx.pluginIndex, () => {
       throw new Error("a boot hit must not read the configuration");
     });
     const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, late.admission);
@@ -1315,7 +1326,7 @@ test("runs a plugin registered after boot without changing the boot catalog", as
   try {
     const late = makePluginDir(fx.dir, "late-module");
     writeFileSync(join(late.root, "scripts", "late.ts"), "export default { ran: input.ui };");
-    const stub = makeLateRead(() => ({
+    const stub = makeLateRead(fx.pluginIndex, () => ({
       byNamespace: new Map([[late.name, late]]),
       diagnostics: [],
     }));
@@ -1342,7 +1353,7 @@ test("serves two requests for one late namespace from a single read", async () =
   try {
     const late = makePluginDir(fx.dir, "late-once");
     writeFileSync(join(late.root, "scripts", "once.ts"), "export default 'ran';");
-    const stub = makeLateRead(() => ({
+    const stub = makeLateRead(fx.pluginIndex, () => ({
       byNamespace: new Map([[late.name, late]]),
       diagnostics: [],
     }));
@@ -1374,7 +1385,7 @@ test("names the late read's diagnostics when no configuration layer declares the
       { level: "warning", message: "plugins: /x: skipped (no plugin.json)" },
       { level: "warning", message: "config: plugins.other: remote or URL source is not supported" },
     ];
-    const stub = makeLateRead(() => ({ byNamespace: new Map(), diagnostics }));
+    const stub = makeLateRead(fx.pluginIndex, () => ({ byNamespace: new Map(), diagnostics }));
     const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
     const feed = makeFeedCollector();
     ctrl.handleCommand(
@@ -1404,7 +1415,7 @@ test("reports the diagnostics of a late read that resolves the plugin", async ()
       level: "warning",
       message: "plugins: /y: skipped (duplicate name)",
     };
-    const stub = makeLateRead((index) => ({
+    const stub = makeLateRead(fx.pluginIndex, (index) => ({
       byNamespace: index === 0 ? new Map([[late.name, late]]) : new Map<string, PluginEntry>(),
       diagnostics: index === 0 ? [diagnostic] : [],
     }));
@@ -1439,7 +1450,7 @@ test("refuses a late plugin whose root differs and forgets it", async () => {
   try {
     const late = makePluginDir(fx.dir, "late-root");
     writeFileSync(join(late.root, "scripts", "root.ts"), "export default 'after-mismatch';");
-    const stub = makeLateRead(() => ({
+    const stub = makeLateRead(fx.pluginIndex, () => ({
       byNamespace: new Map([[late.name, late]]),
       diagnostics: [],
     }));
@@ -1473,7 +1484,7 @@ test("does not remember a late read that found nothing", async () => {
   try {
     const late = makePluginDir(fx.dir, "late-late");
     writeFileSync(join(late.root, "scripts", "late.ts"), "export default 'second-try';");
-    const stub = makeLateRead((index) => ({
+    const stub = makeLateRead(fx.pluginIndex, (index) => ({
       byNamespace: index === 0 ? new Map<string, PluginEntry>() : new Map([[late.name, late]]),
       diagnostics: [],
     }));
@@ -1506,7 +1517,7 @@ test("reports a late read that throws and retries on the next request", async ()
   try {
     const late = makePluginDir(fx.dir, "late-throws");
     writeFileSync(join(late.root, "scripts", "late.ts"), "export default 'recovered';");
-    const stub = makeLateRead((index) => {
+    const stub = makeLateRead(fx.pluginIndex, (index) => {
       if (index === 0) throw new Error("EACCES: permission denied");
       return { byNamespace: new Map([[late.name, late]]), diagnostics: [] };
     });
@@ -1541,7 +1552,7 @@ test("reports a late read that throws and retries on the next request", async ()
 test("names a thrown value's message or its string form when the late read throws", async () => {
   const fx = makePluginFixture();
   try {
-    const stub = makeLateRead((index) => {
+    const stub = makeLateRead(fx.pluginIndex, (index) => {
       if (index === 0) throw { message: "read failed" };
       throw "plain";
     });
@@ -1583,14 +1594,20 @@ test("reports the remaining diagnostics past a throwing diagnostic reporter", as
     const first: Diagnostic = { level: "warning", message: "config: first" };
     const second: Diagnostic = { level: "warning", message: "config: second" };
     const delivered: Diagnostic[] = [];
-    const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, {
-      cwd: "/late-cwd",
-      read: () => ({ byNamespace: new Map(), diagnostics: [first, second] }),
-      reportDiagnostic: (diagnostic) => {
-        if (diagnostic === first) throw new Error("notify failed");
-        delivered.push(diagnostic);
-      },
-    });
+    const ctrl = new PluginUiController(
+      fx.pluginIndex,
+      undefined,
+      undefined,
+      livePluginCatalog({
+        pluginIndex: fx.pluginIndex,
+        cwd: "/late-cwd",
+        read: () => ({ byNamespace: new Map(), diagnostics: [first, second] }),
+        reportDiagnostic: (diagnostic) => {
+          if (diagnostic === first) throw new Error("notify failed");
+          delivered.push(diagnostic);
+        },
+      }),
+    );
     const feed = makeFeedCollector();
     ctrl.handleCommand(
       `run ${JSON.stringify({ id: "e1", namespace: "ghost", root: "/x", path: "scripts/a.ts" })}`,
@@ -1603,14 +1620,14 @@ test("reports the remaining diagnostics past a throwing diagnostic reporter", as
       'Plugin "ghost" not found in the configuration: config: first; config: second',
     );
     assert.deepEqual(delivered, [second]);
-    assert.equal(stderr, "pi-dent: failed to report the plugin UI diagnostic: notify failed\n");
+    assert.equal(stderr, "pi-dent: failed to report the plugin diagnostic: notify failed\n");
 
     // The catalog event reports through the same isolated path
     // (specs/plugin-ui.md#extension-event-seam).
     assert.deepEqual(ctrl.catalog(), [{ namespace: "demo", root: fx.pluginRoot }]);
     assert.equal(
       stderr,
-      "pi-dent: failed to report the plugin UI diagnostic: notify failed\n".repeat(2),
+      "pi-dent: failed to report the plugin diagnostic: notify failed\n".repeat(2),
     );
   } finally {
     process.stderr.write = stderrWrite;
@@ -1623,7 +1640,7 @@ test("reports the remaining diagnostics past a throwing diagnostic reporter", as
 test("refuses a boot root mismatch and an empty namespace without reading the configuration", async () => {
   const fx = makePluginFixture();
   try {
-    const stub = makeLateRead(() => {
+    const stub = makeLateRead(fx.pluginIndex, () => {
       throw new Error("no read is expected here");
     });
     const ctrl = new PluginUiController(fx.pluginIndex, undefined, undefined, stub.admission);
@@ -1661,11 +1678,16 @@ test("runs a plugin a configuration layer declares after boot", async () => {
   try {
     await withConfigEnvironment(env.home, async () => {
       const reported: Diagnostic[] = [];
-      const ctrl = new PluginUiController(new Map(), undefined, undefined, {
-        cwd: env.project,
-        read: readFreshPluginCatalog,
-        reportDiagnostic: (diagnostic) => reported.push(diagnostic),
-      });
+      const ctrl = new PluginUiController(
+        new Map(),
+        undefined,
+        undefined,
+        livePluginCatalog({
+          cwd: env.project,
+          read: readFreshPluginCatalog,
+          reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+        }),
+      );
       const feed = makeFeedCollector();
       ctrl.handleCommand(
         `run ${JSON.stringify({ id: "c1", namespace: "late", root: late.root, path: "scripts/late.ts" })}`,
@@ -1708,11 +1730,16 @@ test("reads the late plugin's layers from the boot directory, not the session's"
   try {
     await withConfigEnvironment(env.home, async () => {
       const reported: Diagnostic[] = [];
-      const ctrl = new PluginUiController(new Map(), undefined, undefined, {
-        cwd: bootProject,
-        read: readFreshPluginCatalog,
-        reportDiagnostic: (diagnostic) => reported.push(diagnostic),
-      });
+      const ctrl = new PluginUiController(
+        new Map(),
+        undefined,
+        undefined,
+        livePluginCatalog({
+          cwd: bootProject,
+          read: readFreshPluginCatalog,
+          reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+        }),
+      );
       const feed = makeFeedCollector();
       ctrl.handleCommand(
         `run ${JSON.stringify({ id: "d1", namespace: "late", root: late.root, path: "scripts/late.ts" })}`,

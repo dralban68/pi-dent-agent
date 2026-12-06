@@ -4,12 +4,13 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
+import type { ToolResult } from "../../lib/engine.ts";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { HostSession } from "../../lib/host.ts";
 import { TaskRegistry } from "../../lib/registry.ts";
 import { makeScriptTool } from "../../lib/script-tool.ts";
 import { bundledAliases } from "../../lib/bundled.ts";
+import { livePluginCatalog } from "../support/plugin-catalog.ts";
 
 /**
  * Script tool behaviour that stands apart from the rest of the suite
@@ -28,7 +29,7 @@ interface Fixture {
 
 function makeFixture(extraEnv?: Record<string, string>): Fixture {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-script-review-"));
-  const boot = { pluginIndex: new Map() } as unknown as BootSnapshot;
+  const catalog = livePluginCatalog({ pluginIndex: new Map() });
   const host: HostSession = {
     cwd: () => root,
     sessionId: () => "sess-test",
@@ -45,7 +46,7 @@ function makeFixture(extraEnv?: Record<string, string>): Fixture {
   };
   const registry = new TaskRegistry(() => host);
   const tool = makeScriptTool({
-    boot,
+    catalog,
     registry: () => registry,
     hostProvider: () => host,
     cohortFor: (id) => `cohort-${id}`,
