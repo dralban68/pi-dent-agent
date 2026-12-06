@@ -34,7 +34,14 @@ The root is the plugin root. A path matches a resource when it is exactly `READM
 ## 3. Execution contract {#execution-contract}
 
 - One call reads one resource in the named namespace from the boot-snapshot plugin catalog.
-- After parameter validation, an unknown `plugin` MUST fail as a tool error.
+- After parameter validation, an unknown `plugin` MUST fail as a tool error. When the namespace
+  is in no entry of the boot-snapshot plugin catalog but a configuration read fresh from disk
+  ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission) states the read) declares it,
+  the error's message MUST end with
+  `; the configuration registers it — reload the agent to admit it`, and every diagnostic that
+  read produced MUST be reported through the extension's diagnostic reporter
+  ([config-file.md, diagnostics](config-file.md#diagnostics)); when the read throws, the read
+  failure is reported as one `warning` diagnostic and the message carries no hint.
 - A path MUST be contained and match a resource before it is read. A missing resource
   MUST fail as a tool error naming its absolute path.
 - The file MUST be read fresh on every call ([plugin.md, plugin catalog](plugin.md#plugin-catalog)).
