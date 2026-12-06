@@ -102,8 +102,9 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
      stays);
   4. its path is not a string holding an absolute path;
   5. its key is a package name and its directory holds no `package.json` that is read and parsed as a JSON object,
-     its `package.json` does not have the key as its `name`, its `exports` has no `.` entry, or the
-     file its `.` export names is not a file;
+     its `package.json` does not have the key as its `name`, its `exports` has no `.` entry, the
+     target of its `.` export is not a relative path inside the package directory, or the file its
+     `.` export names is not a file;
   6. its key is a package name followed by `/<subpath>` and its path is not an existing file.
 
   Of an entry's several problems, the tool reports the first of them in that order.
@@ -115,7 +116,8 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   Each problem is one line `PI_DENT_SCRIPT_PACKAGES: <problem>` written to the call's `stderr`
   before the script's output. `<problem>` is one of these, `<key>` the entry's key as written,
   `<path>` the value's path, `<name>` the manifest's `name` in its JSON form (`undefined` when
-  absent), `<manifest>` the directory's `package.json`, and `<message>` the first
+  absent), `<target>` the `.` export's target in its JSON form, `<manifest>` the directory's
+  `package.json`, and `<message>` the first
   line of the error the system or the JSON parser raised, which is not pi-dent's text, or
   `not a JSON object` for a `<manifest>` that parses to anything but a JSON object:
 
@@ -132,6 +134,7 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   | `<manifest>` cannot be read or parsed, or is not a JSON object               | `<key>: cannot read <manifest>: <message>`                                                   |
   | `<manifest>` names another package                                           | `<key>: <manifest> names <name>`                                                             |
   | `<manifest>` exports no `.`                                                  | `<key>: <manifest> exports no "." entry`                                                     |
+  | A `.` export's target is not a relative path inside the package              | `<key>: its "." export <target> is not a relative path inside the package`                   |
   | A `.` export names no file                                                   | `<key>: its "." export <path> is not a file`                                                 |
   | The path of a `/<subpath>` key is not an existing file                       | `<key>: <path> is not a file`                                                                |
 

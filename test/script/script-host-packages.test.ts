@@ -192,6 +192,47 @@ test("hostPackages: a manifest that is not a JSON object refuses its entry and k
   }
 });
 
+// specs/script-tool.md#execution-model: a `.` export target Node would refuse — one that is not a
+// `./` path, has a `..` segment, or resolves outside the package directory — refuses the entry,
+// even when a file is at the path it names.
+test("hostPackages: a `.` export target that leaves the package is refused", () => {
+  const p = makePackages();
+  try {
+    mkdirSync(join(p.root, "outside"));
+    writeFileSync(join(p.root, "outside", "evil.js"), "exports.evil = 1;");
+    const escapes: Array<[string, string]> = [
+      ["escape-parent", "../outside/evil.js"],
+      ["escape-dotdot", "./lib/../../outside/evil.js"],
+      ["no-dot-slash", "entry.js"],
+    ];
+    for (const [dir, target] of escapes) {
+      mkdirSync(join(p.root, dir));
+      writeFileSync(
+        join(p.root, dir, "package.json"),
+        JSON.stringify({ name: dir, exports: { ".": target } }),
+      );
+      // The file the target names exists too, so only the shape of the target decides.
+      writeFileSync(join(p.root, dir, "entry.js"), "export const entry = 1;");
+    }
+    const r = hostPackages({
+      [ENV]: JSON.stringify({
+        "escape-parent": join(p.root, "escape-parent"),
+        "escape-dotdot": join(p.root, "escape-dotdot"),
+        "no-dot-slash": join(p.root, "no-dot-slash"),
+        hostpkg: join(p.root, "hostpkg"),
+      }),
+    });
+    assert.deepEqual(r.aliases, { hostpkg: join(p.root, "hostpkg") });
+    assert.deepEqual(r.problems, [
+      `${ENV}: escape-parent: its "." export "../outside/evil.js" is not a relative path inside the package`,
+      `${ENV}: escape-dotdot: its "." export "./lib/../../outside/evil.js" is not a relative path inside the package`,
+      `${ENV}: no-dot-slash: its "." export "entry.js" is not a relative path inside the package`,
+    ]);
+  } finally {
+    p.cleanup();
+  }
+});
+
 function makeTool(root: string): ReturnType<typeof makeScriptTool> {
   const host = {
     cwd: () => root,
