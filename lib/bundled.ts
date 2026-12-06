@@ -83,6 +83,11 @@ function firstLine(error: unknown): string {
   return text.split("\n")[0] ?? "";
 }
 
+/** Whether `value` parsed to a JSON object: an array or `null` is not one. */
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 const CONDITIONS = ["node", "import", "default", "require"];
 
 /** The target of an `exports` value for the `.` subpath under {@link CONDITIONS}, as Node picks it. */
@@ -110,12 +115,17 @@ function rootExport(exports: unknown): string | undefined {
 /** The alias target of host package `name` installed in `dir`, or the problem. */
 function hostPackageTarget(name: string, dir: string): string | { problem: string } {
   const manifest = join(dir, "package.json");
-  let pkg: { name?: unknown; exports?: unknown };
+  let parsed: unknown;
   try {
-    pkg = JSON.parse(readFileSync(manifest, "utf8"));
+    parsed = JSON.parse(readFileSync(manifest, "utf8"));
   } catch (error) {
     return { problem: `${name}: cannot read ${manifest}: ${firstLine(error)}` };
   }
+  // A manifest that parses to anything but a JSON object cannot be read as one, so it is refused
+  // as the cannot-read case (specs/script-tool.md#execution-model).
+  if (!isJsonObject(parsed))
+    return { problem: `${name}: cannot read ${manifest}: not a JSON object` };
+  const pkg: Record<string, unknown> = parsed;
   if (pkg.name !== name)
     return { problem: `${name}: ${manifest} names ${JSON.stringify(pkg.name)}` };
   // Without `exports` the directory resolves through `main` or index.js; with it, Node takes the

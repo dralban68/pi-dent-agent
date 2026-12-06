@@ -157,6 +157,41 @@ test("hostPackages: an object entry carries path and an optional note; other sha
   }
 });
 
+// A manifest that parses to anything but a JSON object (null, an array, a number) is refused as
+// the cannot-read case, its message saying so; the other entries of the same value still resolve
+// (specs/script-tool.md#execution-model).
+test("hostPackages: a manifest that is not a JSON object refuses its entry and keeps the rest", () => {
+  const p = makePackages();
+  try {
+    const broken: Array<[string, string]> = [
+      ["broken-null", "null"],
+      ["broken-array", "[1, 2]"],
+      ["broken-number", "42"],
+    ];
+    for (const [dir, manifest] of broken) {
+      mkdirSync(join(p.root, dir));
+      writeFileSync(join(p.root, dir, "package.json"), manifest);
+    }
+    const r = hostPackages({
+      [ENV]: JSON.stringify({
+        "broken-null": join(p.root, "broken-null"),
+        "broken-array": join(p.root, "broken-array"),
+        "broken-number": join(p.root, "broken-number"),
+        hostpkg: join(p.root, "hostpkg"),
+      }),
+    });
+    assert.deepEqual(r.aliases, { hostpkg: join(p.root, "hostpkg") });
+    assert.deepEqual(r.notes, {});
+    assert.deepEqual(r.problems, [
+      `${ENV}: broken-null: cannot read ${join(p.root, "broken-null", "package.json")}: not a JSON object`,
+      `${ENV}: broken-array: cannot read ${join(p.root, "broken-array", "package.json")}: not a JSON object`,
+      `${ENV}: broken-number: cannot read ${join(p.root, "broken-number", "package.json")}: not a JSON object`,
+    ]);
+  } finally {
+    p.cleanup();
+  }
+});
+
 function makeTool(root: string): ReturnType<typeof makeScriptTool> {
   const host = {
     cwd: () => root,
