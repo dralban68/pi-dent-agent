@@ -284,18 +284,26 @@ const scriptTools =
       })
     : snapshotTools;
 const UI_PAYLOAD_CAP_BYTES = 262_144;
+/**
+ * The message of a value that is not a JSON value, for its label (specs/plugin-ui.md#dent-ui); a
+ * function gets the note on how to deliver it.
+ */
+const nonJsonValueMessage = (value: unknown, label: string): string =>
+  typeof value === "function"
+    ? `${label} must be a JSON value — it was a function; export the value itself (call the function top-level and export default its result)`
+    : `${label} must be a JSON value (got ${typeof value})`;
 const serializeUiJson = (value: unknown, label: string): string => {
   if (!isJsonCompatible(value)) {
-    throw new Error(`${label} must be a JSON value`);
+    throw new Error(nonJsonValueMessage(value, label));
   }
   let json: string | undefined;
   try {
     json = JSON.stringify(value);
   } catch {
-    throw new Error(`${label} must be a JSON value`);
+    throw new Error(nonJsonValueMessage(value, label));
   }
   if (typeof json !== "string") {
-    throw new Error(`${label} must be a JSON value`);
+    throw new Error(nonJsonValueMessage(value, label));
   }
   if (Buffer.byteLength(json, "utf8") > UI_PAYLOAD_CAP_BYTES) {
     throw new Error(`${label} exceeds ${UI_PAYLOAD_CAP_BYTES} bytes`);
