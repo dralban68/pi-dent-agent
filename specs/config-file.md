@@ -26,6 +26,9 @@ A missing file contributes no layer, silently. One layer alone stands as the who
 pi-dent ignores project trust and trusts the workspace: it reads the project layer whether or not
 the host marks the project as trusted.
 
+The `Script` tool reads another environment variable, `PI_DENT_SCRIPT_PACKAGES`;
+[script-tool.md, execution model](script-tool.md#execution-model) specifies it.
+
 ## 2. Format {#format}
 
 Each layer is a JSONC document ([JSONC]): JSON ([RFC 8259]) with comments and trailing commas. Its root MUST be an
@@ -105,11 +108,9 @@ or `fork` opens no window, though it starts a new extension instance
 ([billing.md, extension instance and held billing](billing.md#held-billing)).
 
 The plugin inventory ([plugin.md, plugin inventory](plugin.md#plugin-inventory)) is no consumer of
-the snapshot: each call reads the layers anew, and neither reads nor changes a window's image. The
-extension instance's plugin surfaces — a plugin UI `run` request, the `pi-dent:plugin-catalog:v1`
-extension event, the `Script` tool's `plugin`+`path` source and the `Plugin` tool — may consult a
-fresh read of the layers the same way ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission));
-that section states when, and such a read neither reads nor changes a window's image.
+the snapshot: each call reads the layers anew, and neither reads nor changes a window's image. A
+late read ([plugin.md, live catalog](plugin.md#live-catalog)) is no consumer of the snapshot
+either: it neither reads nor changes a window's image.
 
 ## 6. Diagnostics {#diagnostics}
 
@@ -117,10 +118,13 @@ A diagnostic is one message with level `warning`. Reading the boot snapshot coll
 diagnostics from configuration, model classes, model guidance, agent and skill discovery,
 plugin discovery, catalog composition, and environment values. The extension MUST report each
 diagnostic once per boot window, on `session_start`, through the host `notify` API as
-`pi-dent: <message>`. The host `notify` API takes the levels `info`, `warning`, and `error`; a
-session without a UI shows none. A diagnostic never fails the boot. The diagnostics of a plugin
-inventory are returned to its caller per [plugin.md, plugin inventory](plugin.md#plugin-inventory), and are not
-reported here.
+`pi-dent: <message>`. A diagnostic produced after boot (a late read, a billing failure) MUST be
+reported through the host `notify` API as `pi-dent: <message>` at once while a session of the
+extension instance is open, and otherwise at that instance's next `session_start`; it is not
+de-duplicated against the boot window's diagnostics. The host `notify` API takes the levels
+`info`, `warning`, and `error`; a session without a UI shows none. A diagnostic never fails the
+boot. The diagnostics of a plugin inventory are returned to its caller per
+[plugin.md, plugin inventory](plugin.md#plugin-inventory), and are not reported here.
 
 ## 7. Value substitution {#value-substitution}
 

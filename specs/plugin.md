@@ -24,7 +24,8 @@ The resource folders are `commands/`, `agents/`, and `skills/`. `scripts/` holds
 which are not plugin resources.
 
 - Every other entry MUST be ignored; discovery MUST NOT move, rename, or delete anything in a
-  plugin directory. A `README.md` in a folder other than the root is such an entry.
+  plugin directory. A `README.md` outside the root is not a plugin README; it is a resource only
+  where a row above matches it.
 - `context.md` is not a plugin resource: it enters no catalog, and no tool, `Plugin` included,
   serves it. Only [plugin context](#plugin-context) reads it.
 
@@ -159,14 +160,12 @@ A path that is not contained MUST be rejected.
 ## 8. Plugin catalog {#plugin-catalog}
 
 - The plugin catalog is the boot-snapshot index of admitted plugins by namespace. Namespace
-  changes, admission, and removal take effect only at the next boot; they MUST NOT be observed
-  mid-window, except that the extension instance's plugin surfaces — a plugin UI `run` request, the
-  `pi-dent:plugin-catalog:v1` extension event, the `Script` tool's `plugin`+`path` source and the
-  `Plugin` tool — may resolve a namespace from a fresh read of the layers, without changing the
-  catalog ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission), which states when).
-- A `Plugin` or `Script` call naming a namespace the live catalog
-  ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission)) does not resolve MUST fail as a
-  tool error whose message is `unknown plugin "<namespace>". Known namespaces: <list>`, `<list>`
+  changes, admission, and removal take effect in it only at the next boot. A namespace it does not
+  hold is resolved, for a plugin surface that asks, by a late read that leaves the catalog
+  unchanged ([live catalog](#live-catalog), which states when).
+- A `Plugin` or `Script` call naming a namespace the live catalog ([live catalog](#live-catalog))
+  does not resolve MUST fail as a tool error whose message is
+  `unknown plugin "<namespace>". Known namespaces: <list>`, `<list>`
   being the namespaces in the boot snapshot's plugin catalog, sorted in ascending ASCII order and
   joined by `", "` (`(none)` when that catalog is empty).
 - Resource file contents and plugin scripts are read fresh at call time when accessed through
@@ -176,7 +175,60 @@ A path that is not contained MUST be rejected.
   [agent.md](agent.md) and [skill.md](skill.md) when used through `Agent` and `Skill`; skill
   references follow [skill-tool.md, execution contract](skill-tool.md#execution-contract).
 
-## 9. Catalog composition {#catalog-composition}
+## 9. Live catalog {#live-catalog}
+
+A late read is the configuration read again from disk, from the working directory the boot read
+used, and its plugins discovered as at boot ([config-file.md, snapshot](config-file.md#snapshot),
+[discovery](#discovery)), whose catalog then resolves a namespace. The live catalog is the boot
+snapshot's plugin catalog ([plugin catalog](#plugin-catalog)) plus the plugins a late read
+resolves; it is not the plugin catalog.
+
+- One live catalog per extension instance serves that instance's plugin surfaces — a plugin UI
+  `run` request ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission)), the
+  `pi-dent:plugin-catalog:v1` extension event ([plugin-ui.md, extension event seam](plugin-ui.md#extension-event-seam)),
+  the `Script` tool's `plugin`+`path` source ([script-tool.md, validation](script-tool.md#validation))
+  and the `Plugin` tool ([plugin-tool.md, execution contract](plugin-tool.md#execution-contract)) —
+  which all resolve a namespace from it. The sessions an instance serves share its live catalog.
+- A namespace resolves in two tiers, in order: first the boot snapshot's plugin catalog
+  ([plugin catalog](#plugin-catalog)) — a namespace it holds resolves to that entry, and the
+  configuration MUST NOT be read again for it, even when the files changed since boot — then a
+  late read, whose catalog resolves the namespace.
+- A late read happens at most once per resolution, and at most once per catalog event
+  ([plugin-ui.md, extension event seam](plugin-ui.md#extension-event-seam)); a `run` request reads
+  at the place in its checks that [plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission)
+  states. It MUST leave the boot snapshot and the plugin catalog unchanged.
+- A plugin a late read resolves is remembered for the life of the extension instance, in the live
+  catalog apart from the plugin catalog, so a later resolution of that namespace through any of
+  that instance's surfaces reads nothing. A new extension instance starts with nothing remembered,
+  so it reads again. A `run` request MUST remember the plugin its read resolved for it, and MUST
+  forget that entry when its `root` check fails ([plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission)).
+  A catalog event MUST remember every plugin its read resolves and MUST forget every remembered
+  namespace that read no longer declares. A boot entry is never remembered and never re-read. A
+  late read that resolves no plugin, or that throws, remembers nothing, so the next resolution of
+  that namespace reads again.
+- The late read is synchronous, so two resolutions of one namespace cannot overlap within one
+  extension instance: a surface that resolves a namespace remembers it before it answers, and a
+  second resolution of that namespace through that instance reads nothing.
+- Every diagnostic of a late read — the configuration's and its plugin discovery's, in production
+  order — MUST be reported once for that read, as a diagnostic produced after boot
+  ([config-file.md, diagnostics](config-file.md#diagnostics)).
+- When the late read of a `Plugin` or `Script` call throws, the call MUST report one `warning`
+  diagnostic whose message is exactly
+  `plugin: failed to read the configuration for the plugin lookup: <message>`, `<message>` being
+  the thrown value's `message` when that is a string, else the thrown value converted to a string,
+  and MUST then fail as an unknown namespace, with the message of
+  [plugin catalog](#plugin-catalog). A `run` request's reply carries the failure text that
+  [plugin-ui.md, plugin admission](plugin-ui.md#plugin-admission) states.
+- A plugin a late read resolves MUST NOT gain plugin MCP servers ([plugin MCP servers](#mcp-servers)),
+  slash commands ([slash commands](#slash-commands)), plugin context
+  ([plugin context](#plugin-context)), agents, skills or a plugin inventory entry
+  ([plugin inventory](#plugin-inventory)): it is never part of the boot snapshot or the plugin
+  catalog. Its own files are readable through the `Plugin` tool
+  ([plugin-tool.md, execution contract](plugin-tool.md#execution-contract)), and its scripts run
+  through the `Script` tool's `plugin`+`path` ([script-tool.md, validation](script-tool.md#validation)),
+  by the resolution rules above.
+
+## 10. Catalog composition {#catalog-composition}
 
 Plugin resources feed the agent and skill catalogs:
 
@@ -192,7 +244,7 @@ Plugin resources feed the agent and skill catalogs:
 - A duplicate `namespace:name` is skipped as a duplicate `name` is ([agent.md, definition files](agent.md#definition-files)).
 - Skill references are not catalog entries; they load through [skill-tool.md](skill-tool.md).
 
-## 10. Plugin context {#plugin-context}
+## 11. Plugin context {#plugin-context}
 
 A plugin's context is the text of its root `context.md` file, read once into the boot snapshot.
 
@@ -237,23 +289,25 @@ A plugin's context is the text of its root `context.md` file, read once into the
 - A diagnostic of this section is reported per [config-file.md, diagnostics](config-file.md#diagnostics), as a
   plugin discovery diagnostic.
 
-## 11. Plugin README {#plugin-readme}
+## 12. Plugin README {#plugin-readme}
 
-A plugin README is the text of its root `README.md` file. It is documentation read on demand: it
-enters no boot snapshot, no system prompt and no catalog.
+A plugin README is the text of its root `README.md` file. It is documentation read on demand only:
+no boot reads it, and it enters no boot snapshot, no system prompt and no catalog.
 
 - Only an admitted plugin ([plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery)) has a README.
 - The file is read as a contained path of the plugin root ([contained paths](#contained-paths)),
   as [plugin context](#plugin-context) reads `context.md`: the same decoding, the same
-  normalization, and the same outcomes and diagnostics, each naming `README.md` in place of
-  `context.md`. There is no size limit.
-- An empty or whitespace-only `README.md` produces no diagnostic and no README.
+  normalization, and the same outcomes and diagnostics, except that an empty one has neither;
+  each names `README.md` in place of `context.md`. There is no size limit.
 - The README is a resource ([plugin-tool.md, path rules](plugin-tool.md#path-rules)): the `Plugin`
-  tool reads it at `README.md`, fresh on every call, verbatim; no argument substitution applies
-  to it.
-- A README is exposed only through the plugin inventory ([shape](#shape)) and the `Plugin` tool.
+  tool reads it at `README.md`, fresh on every call, verbatim, with the substitution rule of
+  [plugin-tool.md, execution contract](plugin-tool.md#execution-contract).
+- A README is exposed only through the plugin inventory ([shape](#shape)) and the `Plugin` tool
+  ([plugin-tool.md, execution contract](plugin-tool.md#execution-contract)).
+- A README diagnostic is the inventory's own ([plugin inventory](#plugin-inventory)): no boot
+  reports it, and no other surface produces one.
 
-## 12. Plugin inventory {#plugin-inventory}
+## 13. Plugin inventory {#plugin-inventory}
 
 A plugin candidate is one entry of the merged `plugins` object ([discovery](#discovery)), named by its entry
 key; discovery admits it as a plugin or skips it. The plugin inventory is the result of running
@@ -279,15 +333,17 @@ in the extension's own boot reads it.
   or run a plugin's file.
 - The inventory is a second view of the same rules, not a second set of rules. For one state of
   the file system and the environment, the admitted plugins, their order, namespaces, plugin
-  roots, registered commands with their descriptions, plugin contexts, READMEs, and agent and skill
-  catalog entries MUST be those a boot with the same `<cwd>` holds. Every diagnostic of that
-  boot that [shape](#shape) assigns to the inventory or to a candidate MUST be in the inventory
-  exactly once, with the same message, and the inventory MUST hold no other diagnostic except
-  those of [plugin script listing](#script-listing). The boot's diagnostics, their messages and their
+  roots, registered commands with their descriptions, plugin contexts, and agent and skill
+  catalog entries MUST be those a boot with the same `<cwd>` holds; the inventory reads each
+  admitted plugin's README itself ([plugin README](#plugin-readme)), because no boot holds one.
+  Every diagnostic of that boot that [shape](#shape) assigns to the inventory or to a candidate
+  MUST be in the inventory exactly once, with the same message, and the inventory MUST hold no
+  other diagnostic except those of its own README read ([plugin README](#plugin-readme)) and those
+  of [plugin script listing](#script-listing). The boot's diagnostics, their messages and their
   order MUST NOT change because the inventory exists.
 - Strings are returned whole: the inventory cuts nothing.
 
-### 12.1 Shape {#shape}
+### 13.1 Shape {#shape}
 
 The plugin inventory is an object:
 
@@ -354,13 +410,17 @@ An MCP server is an object:
 | `auth`        | `"oauth"` or `null` | `"oauth"` when `auth` is `"oauth"`, else `null`.                                                                   |
 | `description` | string or `null`    | The server's `description` when it is a string, else `null`.                                                       |
 
-- A diagnostic belongs to a candidate when [plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery), [slash commands](#slash-commands), [catalog composition](#catalog-composition) [plugin README](#plugin-readme) produce it about that
-  candidate's `plugins` entry, its directory, its plugin manifest, its `commands/`, `agents/` or
-  `skills/` folder or a file in one, its `context.md` or its `README.md`. A candidate's `diagnostics` holds, in
-  this order: those of discovery ([plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery), [slash commands](#slash-commands), [plugin context](#plugin-context) and
-  [plugin README](#plugin-readme)), in the order discovery produces them;
-  those of catalog composition ([catalog composition](#catalog-composition)), in the order composition produces them; those of
-  [plugin script listing](#script-listing).
+- A diagnostic belongs to a candidate when [plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery), [slash commands](#slash-commands),
+  [catalog composition](#catalog-composition), [plugin context](#plugin-context) or
+  [plugin README](#plugin-readme) produce it about that candidate's `plugins` entry, its
+  directory, its plugin manifest, its `commands/`, `agents/` or `skills/` folder or a file in one,
+  its `context.md` or its `README.md`. A candidate's `diagnostics` holds, in this order: those of
+  discovery ([plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace),
+  [discovery](#discovery), [slash commands](#slash-commands) and [plugin context](#plugin-context)),
+  in the order discovery produces them; those of the README read the inventory performs itself
+  ([plugin README](#plugin-readme)), immediately after those of plugin context; those of catalog
+  composition ([catalog composition](#catalog-composition)), in the order composition produces
+  them; those of [plugin script listing](#script-listing).
 - The inventory's `diagnostics` holds the diagnostic of an invalid `PI_DENT_BUNDLED_CONF`
   ([config-file.md, layers](config-file.md#layers)), then the diagnostics of reading each layer in
   merge order ([config-file.md, format](config-file.md#format) and
@@ -375,7 +435,7 @@ An MCP server is an object:
   `PI_DENT_BUNDLED_CONF` names the global or project file), `layer` is the highest-priority layer
   with that `file` (`project` over `global` over `bundled`).
 
-### 12.2 Plugin script listing {#script-listing}
+### 13.2 Plugin script listing {#script-listing}
 
 No catalog holds plugin scripts, and the `Script` tool lists none: it resolves the one path a
 call names ([script-tool.md, validation](script-tool.md#validation)). The plugin inventory lists them, and
@@ -406,7 +466,13 @@ only it does.
 > Note (non-normative): the two exclusions keep the walk bounded and free of cycles. A script
 > under them still runs through `Script`; it is only not listed, and the diagnostic says so.
 
-## 13. Plugin MCP servers {#mcp-servers}
+## 14. Plugin MCP servers {#mcp-servers}
+
+Three sessions register the valid `mcpServers` entries of the admitted plugins
+([plugin manifest](#plugin-manifest)): the main session, every `Agent` child session
+([agent-tool.md, tools](agent-tool.md#tools)) and the plugin UI tool proxy session
+([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)). No other session registers one: a `Fleet`
+query child session registers none ([fleet-tool.md, query](fleet-tool.md#query)).
 
 - The registered server name is `<namespace>-<name>`, where `<namespace>` is the plugin's
   namespace ([identity and namespace](#identity-namespace)) and `<name>` is the server's key in
@@ -415,18 +481,21 @@ only it does.
   failed registration.
 - Registration runs in plugin admission order ([discovery](#discovery)), and within each plugin in ascending
   UTF-16 code-unit order of `<name>`.
-- A session that registers plugin MCP servers ([agent-tool.md, tools](agent-tool.md#tools),
-  [plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) MUST enable the host's MCP extension
-  (`builtin:mcp`) in its loader even when its inherited sources do not name it yet: the built-in
-  extension registers tools only once a server connects. When settings disable it
-  (`-builtin:mcp`), the session MUST NOT register plugin servers and MUST report that once as
-  one warning diagnostic naming `-builtin:mcp`.
-- At `session_start`, the extension MUST register each server by calling the host's
+- Each of those sessions MUST enable the host's MCP extension (`builtin:mcp`) in its loader even
+  when its inherited sources do not name it yet: the built-in extension registers tools only once
+  a server connects. The main session registers into the host it runs in and adds nothing to its
+  own loader.
+- When the host settings that apply to an `Agent` child session's or the plugin UI tool proxy
+  session's working directory name `-builtin:mcp` in their `extensions` setting, that session
+  MUST NOT register plugin servers and MUST report that once as one warning diagnostic naming
+  `-builtin:mcp`. The main session reads no such setting: it registers its servers whatever that
+  setting names.
+- At `session_start`, a session that registers MUST register each server by calling the host's
   `registerMcpServer` with the registered name and a config of `{ url, headers?, oauth?,
   description? }` built from the manifest entry, omitting absent optional fields. `auth:
   "oauth"` adds no field: signing in over OAuth is the host's default for an HTTPS server. When
   `oauth` is present, its `clientId`, `scope`, and `callbackUrl` pass through unchanged.
-- When two entries resolve to the same registered name in one session, the extension MUST
+- When two entries resolve to the same registered name in one session, the session MUST
   register only the first in registration order and report each later one as one warning
   diagnostic naming the registered name; the host would otherwise replace the earlier server
   without a report.
@@ -438,13 +507,15 @@ only it does.
 - Ending the session (`session_shutdown`) MUST unregister every plugin MCP registration the
   extension made in that session, so its connections close and a subsequent session registers
   cleanly.
+- An unregister call that throws MUST be reported as one warning diagnostic naming the
+  registered server name; the remaining servers still unregister.
 
-## 14. Normative references {#references}
+## 15. Normative references {#references}
 
 - [RFC 8259] The JavaScript Object Notation (JSON) Data Interchange Format (STD 90),
   T. Bray, Ed., 2017: the `plugin.json` syntax of [plugin layout](#plugin-layout) and [plugin manifest](#plugin-manifest).
 
-## 15. Specification gaps {#gaps}
+## 16. Specification gaps {#gaps}
 
 - A plugin command whose frontmatter fails to parse is registered without a description and
   without a diagnostic ([slash commands](#slash-commands)), so the plugin inventory cannot tell it from a command that

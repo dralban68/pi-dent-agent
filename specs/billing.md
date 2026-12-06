@@ -229,8 +229,8 @@ Each of these failures MUST produce one diagnostic naming the failure: one messa
 - injecting a deferred `session_start` guidance message
   ([model-guidance.md, guidance message](model-guidance.md#guidance-message)) throwing.
 
-The diagnostic is reported at once while a session of the extension instance is open, and
-otherwise at that instance's next `session_start`. The extension instance then holds what it
+The diagnostic is reported per [config-file.md, diagnostics](config-file.md#diagnostics), like any
+diagnostic produced after boot. The extension instance then holds what it
 held: without the change subscription, with no guidance billing providers for that query or
 poll, without that injection. It MUST carry on and MUST NOT let the failure reach the event
 handler, timer, or promise callback that runs it.
