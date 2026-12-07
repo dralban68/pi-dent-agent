@@ -257,15 +257,17 @@ context the listener needs, such as the dispatching session's UI.
   1. the entry has no string `name`: `pi-dent: child-tools listener supplied a tool definition without a string name: it was skipped`.
   2. the entry has no `execute` function: `pi-dent: child-tools listener supplied tool <name> without an execute function: it was skipped`.
   3. the name is one of pi-dent's in-process child tools of this dispatch: `pi-dent: tool <name> supplied by the child-tools listener is a pi-dent child tool: it was skipped`.
-  4. the name is a tool an available inherited source contributes ([tools](#tools)): `pi-dent: tool <name> supplied by the child-tools listener is an inherited tool: it was skipped`.
-  5. an earlier entry of the payload supplied the same name: the first one wins and the engine
+  4. the name is a pi built-in tool's: `pi-dent: tool <name> supplied by the child-tools listener is a pi built-in tool: it was skipped`.
+  5. the name is a tool an available inherited source contributes ([tools](#tools)): `pi-dent: tool <name> supplied by the child-tools listener is an inherited tool: it was skipped`.
+  6. an earlier entry of the payload supplied the same name: the first one wins and the engine
      reports `pi-dent: tool <name> supplied by the child-tools listener was supplied already: it was skipped`.
 
   `<name>` is the entry's `name`, verbatim.
 
 - When the emission itself throws, the engine MUST report
-  `pi-dent: child-tools listener failed: <error>`, `<error>` the error's message, and MUST continue
-  with the definitions the payload validly holds.
+  `pi-dent: child-tools event emission failed: <error>`, `<error>` the error's message, and MUST
+  continue with the definitions the payload validly holds. A throw inside a listener's own handler
+  is the host's to report to that listener's extension, not pi-dent's.
 - Every warning of this section reaches the dispatching session as the tool warnings of
   [tools](#tools) do — a warning-level notification where it has a UI, stderr where it has none, a
   displayed message in a dispatching child — and MUST NOT start a model turn.
@@ -995,10 +997,9 @@ Example: `3 agents · 41 turns · ↑182k ↓9.6k R1.2M W88k · $0.214 │`.
 - Usage the host charges a child session outside its assistant messages (a compaction or branch
   summary) is in no usage sum.
 - A supplied tool is checked for a string `name` and an `execute` function only: a definition
-  missing the rest of `ToolDefinition`, its `parameters` schema in particular, and one whose name
-  is a pi built-in tool's name are bound as they are, and how the child session takes them is the
-  host's ([child-tools event](#child-tools-event)).
-- Whether a listener's throw reaches pi-dent is the host's: a handler registered through
-  `pi.events.on` runs with its error reported to that extension's own error channel, so the
-  emission returns normally and the dispatch continues with no warning
+  missing the rest of `ToolDefinition`, its `parameters` schema in particular, is bound as it is,
+  and how the child session takes it is the host's ([child-tools event](#child-tools-event)).
+- A listener's own throw is the host's to report, not pi-dent's: the host runs a `pi.events`
+  handler with the error reported to that listener's extension, so the emission returns normally,
+  the dispatch continues and no warning names the listener
   ([child-tools event](#child-tools-event)).
