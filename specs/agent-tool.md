@@ -158,8 +158,7 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
   ([ask-user-question-tool.md](ask-user-question-tool.md)), `bash`, and `PluginUI`, the last unless
   a listener supplied a definition of that name ([child-tools event](#child-tools-event)). The
   child MUST bind every tool of the effective tool cap, including extension-provided tools and MCP
-  gateways and proxies. A tool outside the tool cap or named `Schedule`, `AskUserQuestion`, `bash`,
-  or `PluginUI` MUST NOT be bound, except the `PluginUI` a listener supplied ([child-tools event](#child-tools-event)).
+  gateways and proxies. A tool outside the effective tool cap MUST NOT be bound.
   The tool-cap name `bash` is dropped, not read as `Bash`: a child's shell tool is `Bash`
   ([bash-tool.md, suppression of the built-in tool](bash-tool.md#builtin-suppression)), bound only
   when the tool cap names `Bash`.
@@ -227,16 +226,16 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
 
 ### 3.2 Child-tools event {#child-tools-event}
 
-A listener in the dispatching session MAY supply tool definitions for a child by handling the
+A listener on the root session's `pi.events` MAY supply tool definitions for a child by handling the
 `pi-dent:child-tools:v1` event. A listener supplies a tool by pushing a `ToolDefinition` object
 onto `payload.tools`; pi-dent binds that object itself, so its `execute` closes over whatever
 context the listener needs, such as the dispatching session's UI.
 
-- The engine MUST emit `pi-dent:child-tools:v1` synchronously on the root session's `pi.events` in
-  every dispatch, before it computes the effective tool cap and before the child session exists. A
-  dispatch a child session makes MUST emit on the same root bus, so a listener supplies the tools
-  of grandchildren and deeper descendants too. A `Fleet` `query` child MUST NOT emit the event
-  ([fleet-tool.md, action `query`](fleet-tool.md#query)).
+- The engine MUST emit `pi-dent:child-tools:v1` exactly once per dispatch, synchronously on the
+  root session's `pi.events`, before it computes the effective tool cap and before the child
+  session exists. A dispatch a child session makes MUST emit on the same root bus, so a listener
+  supplies the tools of grandchildren and deeper descendants too. A `Fleet` `query` child MUST NOT
+  emit the event ([fleet-tool.md, action `query`](fleet-tool.md#query)).
 - The payload is mutable and holds `{ version: 1, taskId, cwd, tools: [] }` when emitted: `version`
   is the number `1`, `taskId` the task ID of the dispatch's task row ([task-registry.md](task-registry.md)),
   `cwd` the child's working directory ([compaction and session policy](#compaction)), and `tools`
@@ -249,8 +248,9 @@ context the listener needs, such as the dispatching session's UI.
   in-process child tools in payload order, and the effective tool cap then decides
   ([tools](#tools)): a supplied tool whose name the tool cap does not carry is not bound, and no
   warning names it.
-- A supplied tool MUST NOT take the place of another tool of the dispatch. A payload whose `tools`
-  is not an array binds no supplied tool, and the engine MUST report
+- A supplied tool MUST NOT take the place of another tool of the dispatch, and an entry of
+  `payload.tools` that is no usable definition binds nothing. A payload whose `tools` is not an
+  array binds no supplied tool, and the engine MUST report
   `pi-dent: child-tools listener left a tools value that is not an array: no supplied tool was bound`.
   An entry fails, and is skipped, at the first of these checks that it does not pass:
 
