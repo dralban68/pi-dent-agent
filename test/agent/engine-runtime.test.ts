@@ -201,6 +201,14 @@ async function dispatchOnce(
   });
 }
 
+/** A recorded emission of the observation channel; a dispatch also emits `pi-dent:child-tools:v1`
+ * (specs/agent-tool.md#child-tools-event), which is no observation. */
+function isObservation(emission: unknown): boolean {
+  return typeof emission === "object" && emission !== null && "name" in emission
+    ? emission.name === "purse:observe:v1"
+    : false;
+}
+
 test("a child forwards exactly one response with string headers for any provider", async () => {
   responseHeaders = { limit: 42, tags: ["one", "two"], remaining: "7" };
   faux.setResponses([() => fauxAssistantMessage("done")]);
@@ -223,7 +231,7 @@ test("a child forwards exactly one response with string headers for any provider
     cohortId: "observe",
   });
   assert.equal(result.isError, undefined, textOf(result));
-  assert.deepEqual(observations, [
+  assert.deepEqual(observations.filter(isObservation), [
     {
       name: "purse:observe:v1",
       payload: {
@@ -323,7 +331,7 @@ test("nested Agent responses use the main session's observation bus", async () =
   assert.equal(result.isError, undefined, textOf(result));
   assert.equal(textOf(result), "outer done");
   assert.deepEqual(
-    observations,
+    observations.filter(isObservation),
     Array.from({ length: 3 }, () => ({
       name: "purse:observe:v1",
       payload: { protocol: 1, provider: runModel.provider, headers: {} },
