@@ -156,7 +156,7 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
   tools, and tools contributed by the child extensions loaded below, excluding `Schedule`
   ([schedule-tool.md](schedule-tool.md)), `AskUserQuestion`
   ([ask-user-question-tool.md](ask-user-question-tool.md)), `bash`, and `PluginUI`, the last unless
-  a listener supplied a definition of that name ([child-tools event](#child-tools-event)). The
+  the child binds a supplied definition of that name ([child-tools event](#child-tools-event)). The
   child MUST bind every tool of the effective tool cap, including extension-provided tools and MCP
   gateways and proxies. A tool outside the effective tool cap MUST NOT be bound.
   The tool-cap name `bash` is dropped, not read as `Bash`: a child's shell tool is `Bash`
@@ -166,7 +166,7 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
   > Note (non-normative): `PluginUI` is a tool an RPC client's extension can register in a user
   > session; it needs that client's UI, which a child session lacks, so the name is dropped here
   > even when the parent session has it — unless that client supplies its own definition through
-  > the child-tools event.
+  > the child-tools event and the child binds it.
 
 - The child's active tools are the tools its model requests declare; an extension can change them.
   Once the child's extensions are bound, and again once every extension has handled the start of
@@ -295,8 +295,8 @@ context the listener needs, such as the dispatching session's UI.
   displayed message in a dispatching child — and MUST NOT start a model turn.
 - A supplied tool's `execute` MUST be called with the child session's own extension tool context,
   never the dispatching session's.
-- `PluginUI` is the one name this section overrides ([tools](#tools)): when the payload holds a
-  usable definition named `PluginUI` and the tool cap carries the name `PluginUI`, the child MUST
+- `PluginUI` is the one name this section overrides ([tools](#tools)): when the checks above accept
+  a usable definition named `PluginUI` and the tool cap carries the name `PluginUI`, the child MUST
   bind it as it binds any other supplied tool.
 
 ### 3.3 Skills {#skills}
