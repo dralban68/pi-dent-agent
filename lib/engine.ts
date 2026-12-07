@@ -379,22 +379,107 @@ const MCP_RESOURCE_TOOL_NAMES: readonly string[] = [
 
 /**
  * Parent inventory names preserve tools registered only at session_start (MCP proxies).
- * The cap remains the authority (specs/agent-tool.md#tools).
+ * The cap remains the authority (specs/agent-tool.md#tools). A supplied name binds as a child tool;
+ * the only name it lifts out of the unbindable set is `PluginUI`
+ * (specs/agent-tool.md#child-tools-event).
  */
 export function effectiveToolCap(
   toolCap: readonly string[],
   childTools: readonly { name: string }[],
   inheritedTools: readonly string[],
+  suppliedToolNames: readonly string[] = [],
 ): string[] {
   const bound = new Set(childTools.map((tool) => tool.name));
   // An in-process definition wins over an extension tool of the same name: pi-dent's
   // child tools remain its own (specs/agent-tool.md#tools).
   const external = new Set(inheritedTools.filter((name) => !bound.has(name)));
+  const pluginUiSupplied = suppliedToolNames.includes("PluginUI");
   return toolCap.filter(
     (name) =>
-      !UNBINDABLE_TOOL_NAMES.has(name) &&
+      (!UNBINDABLE_TOOL_NAMES.has(name) || (pluginUiSupplied && name === "PluginUI")) &&
       (PI_BUILTIN_TOOL_NAMES.has(name) || bound.has(name) || external.has(name)),
   );
+}
+
+/** The event a listener supplies a child's tools through (specs/agent-tool.md#child-tools-event). */
+export const CHILD_TOOLS_EVENT = "pi-dent:child-tools:v1" as const;
+
+/** The mutable payload of `pi-dent:child-tools:v1` (specs/agent-tool.md#child-tools-event). */
+export interface ChildToolsEventPayload {
+  version: 1;
+  taskId: string;
+  cwd: string;
+  tools: ToolDefinition[];
+}
+
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
+
+/**
+ * Whether `value` is a definition the child can bind: a string `name` and an `execute` function
+ * (specs/agent-tool.md#child-tools-event). The rest of `ToolDefinition` is the listener's.
+ */
+function isUsableToolDefinition(value: unknown): value is ToolDefinition {
+  if (!isPlainObject(value)) return false;
+  return typeof value.name === "string" && typeof value.execute === "function";
+}
+
+/**
+ * The definitions a listener supplied that the child may bind (specs/agent-tool.md#child-tools-event):
+ * payload order, each skip reported once, and no name taken from a pi-dent child tool, an inherited
+ * tool, or an earlier entry.
+ */
+export function suppliedChildTools(
+  entries: unknown,
+  childToolNames: ReadonlySet<string>,
+  inheritedToolNames: ReadonlySet<string>,
+  report: (message: string) => void,
+): ToolDefinition[] {
+  if (!isUnknownArray(entries)) {
+    report(
+      "child-tools listener left a tools value that is not an array: no supplied tool was bound",
+    );
+    return [];
+  }
+  const supplied = new Set<string>();
+  const accepted: ToolDefinition[] = [];
+  for (const entry of entries) {
+    if (!isPlainObject(entry) || typeof entry.name !== "string") {
+      report(
+        "child-tools listener supplied a tool definition without a string name: it was skipped",
+      );
+      continue;
+    }
+    const name = entry.name;
+    if (!isUsableToolDefinition(entry)) {
+      report(
+        `child-tools listener supplied tool ${name} without an execute function: it was skipped`,
+      );
+      continue;
+    }
+    if (childToolNames.has(name)) {
+      report(
+        `tool ${name} supplied by the child-tools listener is a pi-dent child tool: it was skipped`,
+      );
+      continue;
+    }
+    if (inheritedToolNames.has(name)) {
+      report(
+        `tool ${name} supplied by the child-tools listener is an inherited tool: it was skipped`,
+      );
+      continue;
+    }
+    if (supplied.has(name)) {
+      report(
+        `tool ${name} supplied by the child-tools listener was supplied already: it was skipped`,
+      );
+      continue;
+    }
+    supplied.add(name);
+    accepted.push(entry);
+  }
+  return accepted;
 }
 
 /**
@@ -2720,13 +2805,39 @@ export class DispatchEngine {
         childTools.push(makeFleetTool({ fleet: this.fleet, hostProvider: () => childHost }));
       if (plan.skills.length > 0) childTools.push(makeSkillTool(this.boot));
 
+      const inheritedTools = availableInheritedTools(snapshot.extensions, loadOutcome.unavailable);
+      // A listener of the root session may supply the child's tools; the cap below still gates them
+      // (specs/agent-tool.md#child-tools-event). A Fleet query child emits nothing (specs/agent-tool.md#tools).
+      const suppliedToolNames: string[] = [];
+      if (opts.fleetQuery !== true && this.responseBus !== undefined) {
+        const payload: ChildToolsEventPayload = {
+          version: 1,
+          taskId: registryRow.taskId,
+          cwd: plan.cwd,
+          tools: [],
+        };
+        try {
+          this.responseBus.emit(CHILD_TOOLS_EVENT, payload);
+        } catch (error) {
+          // A listener that throws is reported, and the dispatch keeps what the payload holds
+          // (specs/agent-tool.md#child-tools-event).
+          notifyWarning(`child-tools listener failed: ${errorMessage(error)}`);
+        }
+        const accepted = suppliedChildTools(
+          payload.tools,
+          new Set(childTools.map((tool) => tool.name)),
+          new Set(inheritedTools),
+          notifyWarning,
+        );
+        for (const tool of accepted) {
+          suppliedToolNames.push(tool.name);
+          childTools.push(tool);
+        }
+      }
+
       // The child binds exactly the names of the effective tool cap (specs/agent-tool.md#tools);
       // the allowlist also gates customTools in the SDK.
-      const cap = effectiveToolCap(
-        plan.tools,
-        childTools,
-        availableInheritedTools(snapshot.extensions, loadOutcome.unavailable),
-      );
+      const cap = effectiveToolCap(plan.tools, childTools, inheritedTools, suppliedToolNames);
       childCap = cap;
       // The SDK keeps an MCP tool callable without the allowlist naming it, so the
       // ones outside the cap are excluded explicitly: every resource tool, and every
