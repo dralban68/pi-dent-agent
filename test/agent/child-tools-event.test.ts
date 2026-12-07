@@ -7,6 +7,7 @@ import {
   type ExtensionAPI,
   type ExtensionToolContext,
   ModelRuntime,
+  createEventBus,
   defineTool,
 } from "@earendil-works/pi-coding-agent";
 import { getApiProvider, registerFauxProvider } from "@earendil-works/pi-ai/compat";
@@ -24,14 +25,13 @@ import type { HostSession, HostToolInfo } from "../../lib/host.ts";
 import { must } from "../support/must.ts";
 
 /**
- * specs/agent-tool.md#child-tools-event: a listener on the root session supplies a child's tools
- * through the mutable `pi-dent:child-tools:v1` payload. The effective tool cap still gates them, a
- * name a pi-dent child tool or an inherited tool already binds is reported and skipped, so is an
- * unusable entry and a repeated name, and a `PluginUI` definition supplied this way is the one way
- * that name binds in a child.
+ * The mutable `pi-dent:child-tools:v1` payload a listener on the root session fills with tool
+ * definitions a child then binds (specs/agent-tool.md#child-tools-event), and the `PluginUI`
+ * exception it makes to the unbindable names (specs/agent-tool.md#tools).
  *
- * Real child sessions run on a scripted faux provider; the bus is a listener list the test drives,
- * as the plugin UI seam's tests do.
+ * Real child sessions run on a scripted faux provider, over the SDK's own event bus, so a
+ * listener's throw is caught where pi catches it: in the bus, which reports it to the throwing
+ * extension, never to pi-dent.
  */
 
 const roots: string[] = [];
@@ -128,22 +128,28 @@ function makeHost(root: string, sessionFile: string, options: HostOptions = {}):
 type Bus = Pick<ExtensionAPI["events"], "emit">;
 type Listener = (payload: ChildToolsEventPayload) => void;
 
-/** The root session's event bus, as a listener list the test drives. */
+/**
+ * The root session's bus, built by the SDK itself so its handlers are wrapped exactly as pi
+ * wraps them: a listener that throws is caught inside the bus.
+ */
 function busWith(listeners: readonly Listener[]): Bus {
-  return {
-    emit(channel: string, data: unknown) {
-      if (channel !== CHILD_TOOLS_EVENT) return;
-      for (const listener of listeners) listener(data as ChildToolsEventPayload);
-    },
-  };
+  const bus = createEventBus();
+  for (const listener of listeners) {
+    bus.on(CHILD_TOOLS_EVENT, (data) => listener(data as ChildToolsEventPayload));
+  }
+  return bus;
 }
 
 /** A bus that records every `pi-dent:child-tools:v1` payload it is handed. */
 function recordingBus(payloads: ChildToolsEventPayload[]): Bus {
+  return busWith([(payload) => payloads.push(payload)]);
+}
+
+/** A bus whose emission throws, as an engine's stale extension instance makes it. */
+function throwingBus(message: string): Bus {
   return {
-    emit(channel: string, data: unknown) {
-      if (channel !== CHILD_TOOLS_EVENT) return;
-      payloads.push(data as ChildToolsEventPayload);
+    emit() {
+      throw new Error(message);
     },
   };
 }
@@ -186,27 +192,38 @@ function suppliedTool(
   });
 }
 
+/** One engine, dispatching through it so a test can keep its registry across calls. */
+function engineWith(bus: Bus | undefined): DispatchEngine {
+  return new DispatchEngine(boot(), () => undefined, undefined, undefined, bus, engineDeps());
+}
+
+async function dispatchThrough(
+  engine: DispatchEngine,
+  root: string,
+  options: HostOptions,
+  params: {
+    prompt: string;
+    task: string;
+    background?: boolean;
+    resume?: string;
+  } = { prompt: "P", task: "go", background: false },
+): Promise<ToolResult> {
+  const mainDir = join(root, "main");
+  mkdirSync(mainDir, { recursive: true });
+  return engine.dispatch({
+    toolCallId: "call-1",
+    params,
+    host: makeHost(root, join(mainDir, "main.jsonl"), options),
+    cohortId: "cohort-1",
+  });
+}
+
 async function dispatchWith(
   root: string,
   options: HostOptions,
   bus: Bus | undefined,
 ): Promise<ToolResult> {
-  const mainDir = join(root, "main");
-  mkdirSync(mainDir, { recursive: true });
-  const engine = new DispatchEngine(
-    boot(),
-    () => undefined,
-    undefined,
-    undefined,
-    bus,
-    engineDeps(),
-  );
-  return engine.dispatch({
-    toolCallId: "call-1",
-    params: { prompt: "P", task: "go", background: false },
-    host: makeHost(root, join(mainDir, "main.jsonl"), options),
-    cohortId: "cohort-1",
-  });
+  return dispatchThrough(engineWith(bus), root, options);
 }
 
 function textOf(result: ToolResult): string {
@@ -216,37 +233,63 @@ function textOf(result: ToolResult): string {
 
 interface DetailsLike {
   taskId?: string | undefined;
-  results?: { taskId?: string | undefined; sessionPath?: string | undefined }[] | undefined;
+  results?: { sessionPath?: string | undefined }[] | undefined;
 }
 function detailsOf(result: ToolResult): DetailsLike {
   return result.details as DetailsLike;
 }
 
-/** The tool results a child session recorded, as `[toolName, isError]` pairs. */
-function toolResults(result: ToolResult): [string, boolean][] {
-  const sessionPath = detailsOf(result).results?.[0]?.sessionPath;
-  assert.ok(sessionPath !== undefined, "the attempt recorded its child session path");
+/** The child session file the attempt opened. */
+function sessionPathOf(result: ToolResult): string {
+  return must(must(detailsOf(result).results)[0]?.sessionPath);
+}
+
+/** The `message` entries of the child session file the attempt opened. */
+function childMessages(result: ToolResult): readonly unknown[] {
+  const sessionPath = sessionPathOf(result);
   return readFileSync(sessionPath, "utf8")
     .split("\n")
     .filter((line) => line.trim() !== "")
     .map((line) => JSON.parse(line) as { type?: string; message?: unknown })
     .filter((entry) => entry.type === "message")
-    .map((entry) => entry.message)
-    .filter(
-      (message): message is { role: string; toolName: string; isError: boolean } =>
-        typeof message === "object" &&
-        message !== null &&
-        "role" in message &&
-        message.role === "toolResult" &&
-        "toolName" in message &&
-        typeof message.toolName === "string" &&
-        "isError" in message &&
-        typeof message.isError === "boolean",
-    )
-    .map((message) => [message.toolName, message.isError]);
+    .map((entry) => entry.message);
 }
 
-/** Every tool call the child made, then the final answer. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** The tool results a child session recorded, as `[toolName, isError]` pairs. */
+function toolResults(result: ToolResult): [string, boolean][] {
+  const rows: [string, boolean][] = [];
+  for (const message of childMessages(result)) {
+    if (!isRecord(message) || message.role !== "toolResult") continue;
+    const { toolName, isError } = message;
+    if (typeof toolName !== "string" || typeof isError !== "boolean") continue;
+    rows.push([toolName, isError]);
+  }
+  return rows;
+}
+
+/** The text of the last tool result named `toolName` in the child session. */
+function toolResultText(result: ToolResult, toolName: string): string {
+  let text = "";
+  for (const message of childMessages(result)) {
+    if (!isRecord(message) || message.role !== "toolResult" || message.toolName !== toolName) {
+      continue;
+    }
+    const content = message.content;
+    if (!Array.isArray(content)) continue;
+    text = content
+      .map((part: unknown) =>
+        isRecord(part) && part.type === "text" && typeof part.text === "string" ? part.text : "",
+      )
+      .join("");
+  }
+  return text;
+}
+
+/** One probe call, then the final answer. */
 function probeThenAnswer(toolName: string): void {
   faux.setResponses([
     () => fauxAssistantMessage([fauxToolCall(toolName, {})], { stopReason: "toolUse" }),
@@ -254,7 +297,33 @@ function probeThenAnswer(toolName: string): void {
   ]);
 }
 
-test("specs/agent-tool.md#child-tools-event: a supplied tool binds and runs with the child's own context", async () => {
+/** A file extension registering each of `tools`, appending its name to `marker` when it runs. */
+function probeExtension(marker: string, tools: readonly string[]): string {
+  const registrations = tools
+    .map(
+      (name) => `  pi.registerTool({
+    name: ${JSON.stringify(name)},
+    label: ${JSON.stringify(name)},
+    description: ${JSON.stringify(`${name} probe`)},
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    async execute() {
+      appendFileSync(${JSON.stringify(marker)}, ${JSON.stringify(`${name}\n`)});
+      return { content: [{ type: "text", text: ${JSON.stringify(`${name} ran`)} }], details: {} };
+    },
+  });`,
+    )
+    .join("\n");
+  return `import { appendFileSync } from "node:fs";
+export default function (pi) {
+${registrations}
+}
+`;
+}
+
+// specs/agent-tool.md#child-tools-event: every entry of `payload.tools` that is a usable definition
+// is appended to the child's in-process tools in payload order, and its `execute` runs with the
+// child session's own context.
+test("a supplied tool binds and runs with the child's own context", async () => {
   const root = newRoot();
   const calls: SuppliedCall[] = [];
   const bus = busWith([
@@ -268,12 +337,17 @@ test("specs/agent-tool.md#child-tools-event: a supplied tool binds and runs with
   assert.equal(textOf(result), "done");
   assert.deepEqual(toolResults(result), [["Supplied", false]]);
   assert.equal(calls.length, 1, "the supplied definition's execute ran");
-  const sessionPath = detailsOf(result).results?.[0]?.sessionPath;
   assert.equal(calls[0]?.cwd, root, "the child's working directory");
-  assert.equal(calls[0]?.sessionFile, sessionPath, "the child session's context, not the parent's");
+  assert.equal(
+    calls[0]?.sessionFile,
+    sessionPathOf(result),
+    "the child session's context, not the parent's",
+  );
 });
 
-test("specs/agent-tool.md#child-tools-event: a supplied tool outside the parent's tool cap is not bound and is not warned about", async () => {
+// specs/agent-tool.md#child-tools-event: a supplied tool whose name the tool cap does not carry is
+// not bound, and no warning names it.
+test("a supplied tool outside the parent's tool cap is not bound and is not warned about", async () => {
   const root = newRoot();
   const calls: SuppliedCall[] = [];
   const reported: string[] = [];
@@ -305,7 +379,9 @@ test("specs/agent-tool.md#child-tools-event: a supplied tool outside the parent'
   );
 });
 
-test("specs/agent-tool.md#child-tools-event: a supplied name that is a pi-dent child tool is reported and skipped", async () => {
+// specs/agent-tool.md#child-tools-event: a supplied name that is one of pi-dent's in-process child
+// tools of the dispatch is reported and skipped.
+test("a supplied name that is a pi-dent child tool is reported and skipped", async () => {
   const root = newRoot();
   const calls: SuppliedCall[] = [];
   const reported: string[] = [];
@@ -334,30 +410,46 @@ test("specs/agent-tool.md#child-tools-event: a supplied name that is a pi-dent c
   );
 });
 
-/** A file extension registering each of `tools`, appending its name to `marker` when it runs. */
-function probeExtension(marker: string, tools: readonly string[]): string {
-  const registrations = tools
-    .map(
-      (name) => `  pi.registerTool({
-    name: ${JSON.stringify(name)},
-    label: ${JSON.stringify(name)},
-    description: ${JSON.stringify(`${name} probe`)},
-    parameters: { type: "object", properties: {}, additionalProperties: false },
-    async execute() {
-      appendFileSync(${JSON.stringify(marker)}, ${JSON.stringify(`${name}\n`)});
-      return { content: [{ type: "text", text: ${JSON.stringify(`${name} ran`)} }], details: {} };
+// specs/agent-tool.md#child-tools-event: a supplied name that is a pi built-in tool's is reported
+// and skipped, so the child keeps the built-in tool the SDK would otherwise set a custom tool over.
+test("a supplied name that is a pi built-in tool is reported and the built-in stands", async () => {
+  const root = newRoot();
+  const note = join(root, "note.txt");
+  writeFileSync(note, "the built-in read ran\n");
+  const calls: SuppliedCall[] = [];
+  const reported: string[] = [];
+  const bus = busWith([
+    (payload) => {
+      payload.tools.push(
+        suppliedTool("read", (call) => calls.push(call)),
+        suppliedTool("Supplied", (call) => calls.push(call)),
+      );
     },
-  });`,
-    )
-    .join("\n");
-  return `import { appendFileSync } from "node:fs";
-export default function (pi) {
-${registrations}
-}
-`;
-}
+  ]);
+  faux.setResponses([
+    () => fauxAssistantMessage([fauxToolCall("read", { path: note })], { stopReason: "toolUse" }),
+    () => fauxAssistantMessage("done"),
+  ]);
+  const result = await dispatchWith(
+    root,
+    { activeTools: ["Agent", "read", "Supplied"], warn: (message) => reported.push(message) },
+    bus,
+  );
+  assert.equal(result.isError, undefined, textOf(result));
+  assert.deepEqual(toolResults(result), [["read", false]]);
+  assert.match(toolResultText(result, "read"), /the built-in read ran/);
+  assert.deepEqual(calls, [], "the supplied read never ran");
+  assert.deepEqual(
+    reported.filter((message) => message.includes("read")),
+    [
+      "pi-dent: tool read supplied by the child-tools listener is a pi built-in tool: it was skipped",
+    ],
+  );
+});
 
-test("specs/agent-tool.md#child-tools-event: a supplied name an inherited tool has is reported and skipped", async () => {
+// specs/agent-tool.md#child-tools-event: a supplied name that an available inherited source
+// contributes is reported and skipped; the inherited tool stays the child's.
+test("a supplied name an inherited tool has is reported and skipped", async () => {
   const root = newRoot();
   const inheritedMarker = join(root, "inherited.log");
   const source = join(root, "probe.mjs");
@@ -395,7 +487,10 @@ test("specs/agent-tool.md#child-tools-event: a supplied name an inherited tool h
   );
 });
 
-test("specs/agent-tool.md#child-tools-event: a listener that throws is reported and the dispatch keeps what the payload holds", async () => {
+// specs/agent-tool.md#child-tools-event: the engine reads `payload.tools` as soon as the emission
+// returns, so a listener's synchronous push is bound; a throw inside the listener's own handler is
+// the host's to report, so pi-dent warns nothing and the dispatch continues.
+test("a listener that pushes and then throws keeps its push and draws no warning", async (t) => {
   const root = newRoot();
   const calls: SuppliedCall[] = [];
   const reported: string[] = [];
@@ -406,6 +501,9 @@ test("specs/agent-tool.md#child-tools-event: a listener that throws is reported 
     },
   ]);
   probeThenAnswer("Supplied");
+  // The SDK's bus reports the throw through its own console error channel, after the emission
+  // returned; pi-dent's warning channel must stay silent.
+  const hostReports = t.mock.method(console, "error");
   const result = await dispatchWith(
     root,
     { activeTools: ["Agent", "Supplied"], warn: (message) => reported.push(message) },
@@ -413,15 +511,41 @@ test("specs/agent-tool.md#child-tools-event: a listener that throws is reported 
   );
   assert.equal(result.isError, undefined, textOf(result));
   assert.equal(textOf(result), "done", "the dispatch runs on");
-  assert.deepEqual(toolResults(result), [["Supplied", false]]);
+  assert.deepEqual(toolResults(result), [["Supplied", false]], "the synchronous push was bound");
   assert.equal(calls.length, 1);
-  assert.deepEqual(
-    reported.filter((message) => message.includes("child-tools listener")),
-    ["pi-dent: child-tools listener failed: listener boom"],
+  assert.deepEqual(reported, [], `expected no warning, got: ${reported.join(" | ")}`);
+  // The bus reports the handler's error from an async continuation of `emit`.
+  await new Promise((settle) => setTimeout(settle, 0));
+  const hostText = hostReports.mock.calls
+    .map((call) => call.arguments.map(String).join(" "))
+    .join(" | ");
+  assert.ok(
+    hostText.includes("listener boom"),
+    `the bus reported the listener's throw to its own extension, not to pi-dent: ${hostText}`,
   );
 });
 
-test("specs/agent-tool.md#child-tools-event: an entry that is not a usable definition is reported and skipped", async () => {
+// specs/agent-tool.md#child-tools-event: an emission that throws is reported with its error, and
+// the dispatch continues with the definitions the payload holds.
+test("an emission that throws is reported and the dispatch continues", async () => {
+  const root = newRoot();
+  const reported: string[] = [];
+  faux.setResponses([() => fauxAssistantMessage("done")]);
+  const result = await dispatchWith(
+    root,
+    { activeTools: ["Agent"], warn: (message) => reported.push(message) },
+    throwingBus("extension instance is stale"),
+  );
+  assert.equal(result.isError, undefined, textOf(result));
+  assert.equal(textOf(result), "done");
+  assert.deepEqual(reported, [
+    "pi-dent: child-tools event emission failed: extension instance is stale",
+  ]);
+});
+
+// specs/agent-tool.md#child-tools-event: an entry without a string `name`, and one without an
+// `execute` function, are each reported once and skipped.
+test("an entry that is not a usable definition is reported and skipped", async () => {
   const root = newRoot();
   const calls: SuppliedCall[] = [];
   const reported: string[] = [];
@@ -454,7 +578,9 @@ test("specs/agent-tool.md#child-tools-event: an entry that is not a usable defin
   );
 });
 
-test("specs/agent-tool.md#child-tools-event: two supplied tools with the same name bind the first and report the second", async () => {
+// specs/agent-tool.md#child-tools-event: an earlier entry of the payload that supplied a name wins,
+// and the later one is reported.
+test("two supplied tools with the same name bind the first and report the second", async () => {
   const root = newRoot();
   const first: SuppliedCall[] = [];
   const second: SuppliedCall[] = [];
@@ -482,7 +608,9 @@ test("specs/agent-tool.md#child-tools-event: two supplied tools with the same na
   ]);
 });
 
-test("specs/agent-tool.md#child-tools-event: a payload whose tools is not an array binds no supplied tool and says so", async () => {
+// specs/agent-tool.md#child-tools-event: a payload whose `tools` is not an array binds no supplied
+// tool, and the engine reports it.
+test("a payload whose tools is not an array binds no supplied tool and says so", async () => {
   const root = newRoot();
   const reported: string[] = [];
   const bus = busWith([
@@ -503,9 +631,11 @@ test("specs/agent-tool.md#child-tools-event: a payload whose tools is not an arr
   ]);
 });
 
-test("specs/agent-tool.md#child-tools-event: PluginUI binds when a listener supplies it and stays unbindable without one", async () => {
+// specs/agent-tool.md#child-tools-event and specs/agent-tool.md#tools: the one name the event
+// overrides is `PluginUI`, bound only when a listener supplied a definition of that name and the
+// tool cap carries it; without one the child has no such tool and no warning names it.
+test("PluginUI binds when a listener supplies it and stays unbindable without one", async () => {
   const root = newRoot();
-  // No listener supplies the name: it stays unbindable and unwarned (specs/agent-tool.md#tools).
   const reported: string[] = [];
   probeThenAnswer("PluginUI");
   const unbound = await dispatchWith(
@@ -544,27 +674,14 @@ test("specs/agent-tool.md#child-tools-event: PluginUI binds when a listener supp
   );
 });
 
-test("specs/agent-tool.md#child-tools-event: a dispatch emits the event once, a Fleet query child emits none", async () => {
+// specs/agent-tool.md#child-tools-event: the event is emitted exactly once per dispatch, and a
+// Fleet `query` child emits it not at all.
+test("a dispatch emits the event once, a Fleet query child emits none", async () => {
   const root = newRoot();
   const payloads: ChildToolsEventPayload[] = [];
-  const bus = recordingBus(payloads);
-  const engine = new DispatchEngine(
-    boot(),
-    () => undefined,
-    undefined,
-    undefined,
-    bus,
-    engineDeps(),
-  );
-  const mainDir = join(root, "main");
-  mkdirSync(mainDir, { recursive: true });
+  const engine = engineWith(recordingBus(payloads));
   faux.setResponses([() => fauxAssistantMessage("done")]);
-  const dispatched = await engine.dispatch({
-    toolCallId: "call-1",
-    params: { prompt: "P", task: "go", background: false },
-    host: makeHost(root, join(mainDir, "main.jsonl"), { activeTools: ["Agent", "read"] }),
-    cohortId: "cohort-1",
-  });
+  const dispatched = await dispatchThrough(engine, root, { activeTools: ["Agent", "read"] });
   assert.equal(dispatched.isError, undefined, textOf(dispatched));
   assert.equal(payloads.length, 1, "a dispatch emits the event");
 
@@ -578,7 +695,9 @@ test("specs/agent-tool.md#child-tools-event: a dispatch emits the event once, a 
   assert.equal(payloads.length, 1, "the query child emits nothing");
 });
 
-test("specs/agent-tool.md#child-tools-event: a grandchild's dispatch emits on the root bus with its own taskId and cwd", async () => {
+// specs/agent-tool.md#child-tools-event: a dispatch a child session makes emits on the same root
+// bus, with that dispatch's own task ID and the grandchild's own working directory.
+test("a grandchild's dispatch emits on the root bus with its own taskId and cwd", async () => {
   const root = newRoot();
   const sub = join(root, "sub");
   mkdirSync(sub);
@@ -613,4 +732,99 @@ test("specs/agent-tool.md#child-tools-event: a grandchild's dispatch emits on th
   assert.notEqual(must(payloads[1]).taskId, must(payloads[0]).taskId);
   assert.equal(must(payloads[1]).cwd, sub, "the grandchild's own working directory");
   assert.deepEqual(must(payloads[1]).tools, []);
+});
+
+// specs/agent-tool.md#child-tools-event: the supplied definitions of a grandchild's dispatch are
+// gated by that dispatch's tool cap — the child's active tools — so a name the child's own cap
+// lacks never reaches the grandchild, and one it carries does.
+test("a grandchild binds a supplied tool only when its parent's cap carries the name", async () => {
+  /** One root dispatch whose child calls `Agent`, whose grandchild calls the supplied `Probe`. */
+  const run = async (
+    activeTools: readonly string[],
+  ): Promise<{ probe: SuppliedCall[]; inner: SuppliedCall[]; childSession: string }> => {
+    const root = newRoot();
+    const probe: SuppliedCall[] = [];
+    const inner: SuppliedCall[] = [];
+    const bus = busWith([
+      (payload) => {
+        payload.tools.push(
+          suppliedTool("Probe", (call) => probe.push(call), { nested: "Inner" }),
+          suppliedTool("Inner", (call) => inner.push(call)),
+        );
+      },
+    ]);
+    faux.setResponses([
+      () =>
+        fauxAssistantMessage(
+          [fauxToolCall("Agent", { prompt: "Use Probe", task: "probe", background: false })],
+          { stopReason: "toolUse" },
+        ),
+      () => fauxAssistantMessage([fauxToolCall("Probe", {})], { stopReason: "toolUse" }),
+      () => fauxAssistantMessage("grandchild done"),
+      () => fauxAssistantMessage("root done"),
+    ]);
+    const result = await dispatchWith(root, { activeTools }, bus);
+    assert.equal(result.isError, undefined, textOf(result));
+    assert.equal(textOf(result), "root done");
+    return { probe, inner, childSession: sessionPathOf(result) };
+  };
+
+  // The root cap lacks `Inner`, so the child's active tools lack it too, and the grandchild's
+  // dispatch — whose cap is those active tools — leaves the supplied `Inner` unbound.
+  const without = await run(["Agent", "Probe"]);
+  assert.equal(without.probe.length, 1, "the grandchild ran the supplied Probe");
+  assert.notEqual(without.probe[0]?.sessionFile, without.childSession);
+  assert.equal(must(without.probe[0]).nested?.isError, true, "the grandchild has no Inner");
+  assert.deepEqual(without.inner, []);
+
+  // The root cap carries `Inner`, so the child binds it and the grandchild's cap carries it.
+  const withName = await run(["Agent", "Probe", "Inner"]);
+  assert.equal(withName.probe.length, 1);
+  assert.equal(must(withName.probe[0]).nested?.isError, false, "the grandchild has Inner");
+  assert.equal(withName.inner.length, 1, "the grandchild called the supplied Inner");
+  assert.notEqual(withName.inner[0]?.sessionFile, withName.childSession);
+});
+
+// specs/agent-tool.md#child-tools-event: a `resume` dispatch is a dispatch, so it emits the event
+// again with its own task ID, and the resumed child binds and runs what the listener supplies.
+test("a resume dispatch emits again and the resumed child calls the supplied tool", async () => {
+  const root = newRoot();
+  const calls: SuppliedCall[] = [];
+  const payloads: ChildToolsEventPayload[] = [];
+  const bus = busWith([
+    (payload) => {
+      payloads.push(payload);
+      payload.tools.push(suppliedTool("Supplied", (call) => calls.push(call)));
+    },
+  ]);
+  const engine = engineWith(bus);
+  faux.setResponses([
+    () => fauxAssistantMessage("done"),
+    () => fauxAssistantMessage([fauxToolCall("Supplied", {})], { stopReason: "toolUse" }),
+    () => fauxAssistantMessage("done again"),
+  ]);
+  const first = await dispatchThrough(engine, root, { activeTools: ["Agent"] });
+  assert.equal(first.isError, undefined, textOf(first));
+  assert.equal(textOf(first), "done");
+  assert.equal(payloads.length, 1);
+  assert.equal(calls.length, 0, "the first child's cap does not carry the supplied tool");
+
+  const id = must(detailsOf(first).taskId);
+  const resumed = await dispatchThrough(
+    engine,
+    root,
+    { activeTools: ["Agent", "Supplied"] },
+    { prompt: "P", task: "go", background: false, resume: id },
+  );
+  assert.equal(resumed.isError, undefined, textOf(resumed));
+  assert.equal(textOf(resumed), "done again");
+  assert.equal(payloads.length, 2, "the resume dispatch emits the event again");
+  assert.notEqual(must(payloads[1]).taskId, must(payloads[0]).taskId);
+  assert.deepEqual(toolResults(resumed), [["Supplied", false]]);
+  assert.equal(calls.length, 1, "the resumed child ran the supplied tool");
+  assert.equal(
+    calls[0]?.sessionFile,
+    sessionPathOf(first),
+    "the continuation of the same child session",
+  );
 });
