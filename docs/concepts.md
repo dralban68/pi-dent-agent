@@ -86,7 +86,9 @@ dispatch (one `Agent` call of the dispatching session, itself a main session or 
 - The tool cap is the dispatching session's; the child binds the effective tool cap, a subset.
   Child extensions come from file and built-in extension sources in the parent's configured tool
   inventory; pi-dent itself stays in-process rather than loading its entry extension again
-  ([agent-tool.md, tools](../specs/agent-tool.md#tools)). The child's model runtime gets the dispatching session's extension
+  ([agent-tool.md, tools](../specs/agent-tool.md#tools)). A listener of the root session may supply a tool
+  through the `pi-dent:child-tools:v1` event, `PluginUI` among them
+  ([agent-tool.md, child-tools event](../specs/agent-tool.md#child-tools-event)). The child's model runtime gets the dispatching session's extension
   providers as copies, not by loading their extensions ([agent-tool.md, child session](../specs/agent-tool.md#child-session)).
 - Recovery re-prompts inside one dispatch. `resume` is a new dispatch that continues a retained
   session file, named by path or by task ID.
