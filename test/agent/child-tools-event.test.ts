@@ -595,8 +595,8 @@ test("a listener that pushes and then throws keeps its push and draws no warning
     },
   ]);
   probeThenAnswer("Supplied");
-  // The SDK's bus reports the throw through its own console error channel, after the emission
-  // returned; pi-dent's warning channel must stay silent.
+  // The SDK's bus catches the throw and reports it through its own console error channel before
+  // the emission returns; pi-dent's warning channel must stay silent.
   const hostReports = t.mock.method(console, "error");
   const result = await dispatchWith(
     root,
@@ -608,8 +608,6 @@ test("a listener that pushes and then throws keeps its push and draws no warning
   assert.deepEqual(toolResults(result), [["Supplied", false]], "the synchronous push was bound");
   assert.equal(calls.length, 1);
   assert.deepEqual(reported, [], `expected no warning, got: ${reported.join(" | ")}`);
-  // The bus reports the handler's error from an async continuation of `emit`.
-  await new Promise((settle) => setTimeout(settle, 0));
   const hostText = hostReports.mock.calls
     .map((call) => call.arguments.map(String).join(" "))
     .join(" | ");
