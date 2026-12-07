@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -297,27 +297,39 @@ function probeThenAnswer(toolName: string): void {
   ]);
 }
 
-/** A file extension registering each of `tools`, appending its name to `marker` when it runs. */
-function probeExtension(marker: string, tools: readonly string[]): string {
+/**
+ * A file extension registering each of `tools`, appending its name to `marker` when it runs: in the
+ * factory (`"load"`), in the session-start handler (`"session-start"`), or in that handler only
+ * where the host's mode is `rpc` (`"rpc"`) — the shape of a client application's UI tools, which
+ * the client registers in its own session and a child session, never an RPC client, does not.
+ */
+function registeringExtension(
+  marker: string,
+  tools: readonly string[],
+  when: "load" | "session-start" | "rpc",
+): string {
   const registrations = tools
     .map(
-      (name) => `  pi.registerTool({
-    name: ${JSON.stringify(name)},
-    label: ${JSON.stringify(name)},
-    description: ${JSON.stringify(`${name} probe`)},
-    parameters: { type: "object", properties: {}, additionalProperties: false },
-    async execute() {
-      appendFileSync(${JSON.stringify(marker)}, ${JSON.stringify(`${name}\n`)});
-      return { content: [{ type: "text", text: ${JSON.stringify(`${name} ran`)} }], details: {} };
-    },
-  });`,
+      (name) => `    pi.registerTool({
+      name: ${JSON.stringify(name)},
+      label: ${JSON.stringify(name)},
+      description: ${JSON.stringify(`${name} probe`)},
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+      async execute() {
+        appendFileSync(${JSON.stringify(marker)}, ${JSON.stringify(`${name}\n`)});
+        return { content: [{ type: "text", text: ${JSON.stringify(`${name} ran`)} }], details: {} };
+      },
+    });`,
     )
     .join("\n");
+  const body =
+    when === "load"
+      ? registrations
+      : when === "session-start"
+        ? `  pi.on("session_start", () => {\n${registrations}\n  });`
+        : `  pi.on("session_start", (event, ctx) => {\n    if (ctx.mode !== "rpc") return;\n${registrations}\n  });`;
   return `import { appendFileSync } from "node:fs";
-export default function (pi) {
-${registrations}
-}
-`;
+export default function (pi) {\n${body}\n}\n`;
 }
 
 // specs/agent-tool.md#child-tools-event: every entry of `payload.tools` that is a usable definition
@@ -447,13 +459,65 @@ test("a supplied name that is a pi built-in tool is reported and the built-in st
   );
 });
 
-// specs/agent-tool.md#child-tools-event: a supplied name that an available inherited source
-// contributes is reported and skipped; the inherited tool stays the child's.
-test("a supplied name an inherited tool has is reported and skipped", async () => {
+// specs/agent-tool.md#child-tools-event: a supplied name that is an inherited tool name is the
+// supplied definition's when the child's own instance of the source registers no tool of that name
+// — a client's UI tools, registered only where its host is present — so it is bound, runs, and
+// draws no warning.
+test("a supplied tool takes an inherited name its child source does not register", async () => {
   const root = newRoot();
-  const inheritedMarker = join(root, "inherited.log");
+  const marker = join(root, "ran.log");
+  const source = join(root, "alpha.mjs");
+  writeFileSync(source, registeringExtension(marker, ["PluginUI", "Page"], "rpc"));
+  const calls: SuppliedCall[] = [];
+  const reported: string[] = [];
+  const bus = busWith([
+    (payload) => {
+      payload.tools.push(
+        suppliedTool("PluginUI", (call) => calls.push(call)),
+        suppliedTool("Page", (call) => calls.push(call)),
+      );
+    },
+  ]);
+  faux.setResponses([
+    () =>
+      fauxAssistantMessage([fauxToolCall("PluginUI", {}), fauxToolCall("Page", {})], {
+        stopReason: "toolUse",
+      }),
+    () => fauxAssistantMessage("done"),
+  ]);
+  const result = await dispatchWith(
+    root,
+    {
+      allTools: [
+        { name: "PluginUI", sourceInfo: { path: source } },
+        { name: "Page", sourceInfo: { path: source } },
+      ],
+      activeTools: ["Agent", "PluginUI", "Page"],
+      warn: (message) => reported.push(message),
+    },
+    bus,
+  );
+  assert.equal(result.isError, undefined, textOf(result));
+  assert.deepEqual(toolResults(result), [
+    ["PluginUI", false],
+    ["Page", false],
+  ]);
+  assert.deepEqual(
+    calls.map((call) => call.cwd),
+    [root, root],
+    "both supplied definitions ran",
+  );
+  assert.deepEqual(reported, [], `expected no warning, got: ${reported.join(" | ")}`);
+  assert.equal(existsSync(marker), false, "the child's instance registered neither tool");
+});
+
+// specs/agent-tool.md#child-tools-event: a supplied name that the child's own loaded extensions
+// registered while loading is the child's tool: the supplied entry is reported and skipped.
+test("a supplied name the child registered while loading is reported and skipped", async () => {
+  const root = newRoot();
+  const marker = join(root, "ran.log");
   const source = join(root, "probe.mjs");
-  writeFileSync(source, probeExtension(inheritedMarker, ["Probe"]));
+  writeFileSync(source, registeringExtension(marker, ["Probe"], "load"));
   const suppliedCalls: SuppliedCall[] = [];
   const reported: string[] = [];
   const bus = busWith([
@@ -473,18 +537,48 @@ test("a supplied name an inherited tool has is reported and skipped", async () =
   );
   assert.equal(result.isError, undefined, textOf(result));
   assert.deepEqual(toolResults(result), [["Probe", false]]);
-  assert.equal(
-    readFileSync(inheritedMarker, "utf8"),
-    "Probe\n",
-    "the child keeps the inherited extension's tool",
-  );
+  assert.equal(readFileSync(marker, "utf8"), "Probe\n", "the child runs its own extension's tool");
   assert.deepEqual(suppliedCalls, [], "the supplied duplicate never ran");
   assert.deepEqual(
     reported.filter((message) => message.includes("Probe")),
     [
-      "pi-dent: tool Probe supplied by the child-tools listener is an inherited tool: it was skipped",
+      "pi-dent: tool Probe supplied by the child-tools listener is registered by the child's extension: it was skipped",
     ],
   );
+});
+
+// specs/agent-tool.md#child-tools-event: a child extension that registers a supplied name at
+// session start loses it to the supplied definition, which the engine reports once; the supplied
+// definition is the one the child calls.
+test("a supplied name a child extension registers at session start is reported once and wins", async () => {
+  const root = newRoot();
+  const marker = join(root, "ran.log");
+  const source = join(root, "probe.mjs");
+  writeFileSync(source, registeringExtension(marker, ["Probe"], "session-start"));
+  const calls: SuppliedCall[] = [];
+  const reported: string[] = [];
+  const bus = busWith([
+    (payload) => {
+      payload.tools.push(suppliedTool("Probe", (call) => calls.push(call)));
+    },
+  ]);
+  probeThenAnswer("Probe");
+  const result = await dispatchWith(
+    root,
+    {
+      allTools: [{ name: "Probe", sourceInfo: { path: source } }],
+      activeTools: ["Agent", "Probe"],
+      warn: (message) => reported.push(message),
+    },
+    bus,
+  );
+  assert.equal(result.isError, undefined, textOf(result));
+  assert.deepEqual(toolResults(result), [["Probe", false]]);
+  assert.equal(calls.length, 1, "the supplied definition is the one the child calls");
+  assert.equal(existsSync(marker), false, "the extension's own tool never ran");
+  assert.deepEqual(reported, [
+    "pi-dent: tool Probe supplied by the child-tools listener replaces a tool the child's extension registered: the supplied definition is bound",
+  ]);
 });
 
 // specs/agent-tool.md#child-tools-event: the engine reads `payload.tools` as soon as the emission
