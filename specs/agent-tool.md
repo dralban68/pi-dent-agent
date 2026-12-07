@@ -155,17 +155,19 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
 - The effective tool cap is the tool cap restricted to available pi built-ins, pi-dent's in-process
   tools, and tools contributed by the child extensions loaded below, excluding `Schedule`
   ([schedule-tool.md](schedule-tool.md)), `AskUserQuestion`
-  ([ask-user-question-tool.md](ask-user-question-tool.md)), `bash`, and `PluginUI`. The child MUST
-  bind every tool of the effective tool cap, including extension-provided tools and MCP gateways
-  and proxies. A tool outside the tool cap or named `Schedule`, `AskUserQuestion`, `bash`, or
-  `PluginUI` MUST NOT be bound. The tool-cap name `bash` is dropped, not read as `Bash`: a child's
-  shell tool is `Bash`
+  ([ask-user-question-tool.md](ask-user-question-tool.md)), `bash`, and `PluginUI`, the last unless
+  a listener supplied a definition of that name ([child-tools event](#child-tools-event)). The
+  child MUST bind every tool of the effective tool cap, including extension-provided tools and MCP
+  gateways and proxies. A tool outside the tool cap or named `Schedule`, `AskUserQuestion`, `bash`,
+  or `PluginUI` MUST NOT be bound, except the `PluginUI` a listener supplied ([child-tools event](#child-tools-event)).
+  The tool-cap name `bash` is dropped, not read as `Bash`: a child's shell tool is `Bash`
   ([bash-tool.md, suppression of the built-in tool](bash-tool.md#builtin-suppression)), bound only
   when the tool cap names `Bash`.
 
   > Note (non-normative): `PluginUI` is a tool an RPC client's extension can register in a user
   > session; it needs that client's UI, which a child session lacks, so the name is dropped here
-  > even when the parent session has it.
+  > even when the parent session has it — unless that client supplies its own definition through
+  > the child-tools event.
 
 - The child's active tools are the tools its model requests declare; an extension can change them.
   Once the child's extensions are bound, and again once every extension has handled the start of
@@ -223,13 +225,63 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
 - The resolved tool cap MUST reach the child in-process; the child MUST NOT select from a
   global inventory.
 
-### 3.2 Skills {#skills}
+### 3.2 Child-tools event {#child-tools-event}
+
+A listener in the dispatching session MAY supply tool definitions for a child by handling the
+`pi-dent:child-tools:v1` event. A listener supplies a tool by pushing a `ToolDefinition` object
+onto `payload.tools`; pi-dent binds that object itself, so its `execute` closes over whatever
+context the listener needs, such as the dispatching session's UI.
+
+- The engine MUST emit `pi-dent:child-tools:v1` synchronously on the root session's `pi.events` in
+  every dispatch, before it computes the effective tool cap and before the child session exists. A
+  dispatch a child session makes MUST emit on the same root bus, so a listener supplies the tools
+  of grandchildren and deeper descendants too. A `Fleet` `query` child MUST NOT emit the event
+  ([fleet-tool.md, action `query`](fleet-tool.md#query)).
+- The payload is mutable and holds `{ version: 1, taskId, cwd, tools: [] }` when emitted: `version`
+  is the number `1`, `taskId` the task ID of the dispatch's task row ([task-registry.md](task-registry.md)),
+  `cwd` the child's working directory ([compaction and session policy](#compaction)), and `tools`
+  an empty array. The engine reads `payload.tools` alone; a listener's change to another field has
+  no effect.
+- The engine MUST read `payload.tools` once, as soon as the emission returns, and bind only what it
+  holds at that moment: a definition a listener pushes after its first `await` is not bound, and no
+  warning names it.
+- Every entry of `payload.tools` that is a usable definition MUST be appended to pi-dent's
+  in-process child tools in payload order, and the effective tool cap then decides
+  ([tools](#tools)): a supplied tool whose name the tool cap does not carry is not bound, and no
+  warning names it.
+- A supplied tool MUST NOT take the place of another tool of the dispatch. A payload whose `tools`
+  is not an array binds no supplied tool, and the engine MUST report
+  `pi-dent: child-tools listener left a tools value that is not an array: no supplied tool was bound`.
+  An entry fails, and is skipped, at the first of these checks that it does not pass:
+
+  1. the entry has no string `name`: `pi-dent: child-tools listener supplied a tool definition without a string name: it was skipped`.
+  2. the entry has no `execute` function: `pi-dent: child-tools listener supplied tool <name> without an execute function: it was skipped`.
+  3. the name is one of pi-dent's in-process child tools of this dispatch: `pi-dent: tool <name> supplied by the child-tools listener is a pi-dent child tool: it was skipped`.
+  4. the name is a tool an available inherited source contributes ([tools](#tools)): `pi-dent: tool <name> supplied by the child-tools listener is an inherited tool: it was skipped`.
+  5. an earlier entry of the payload supplied the same name: the first one wins and the engine
+     reports `pi-dent: tool <name> supplied by the child-tools listener was supplied already: it was skipped`.
+
+  `<name>` is the entry's `name`, verbatim.
+
+- When the emission itself throws, the engine MUST report
+  `pi-dent: child-tools listener failed: <error>`, `<error>` the error's message, and MUST continue
+  with the definitions the payload validly holds.
+- Every warning of this section reaches the dispatching session as the tool warnings of
+  [tools](#tools) do — a warning-level notification where it has a UI, stderr where it has none, a
+  displayed message in a dispatching child — and MUST NOT start a model turn.
+- A supplied tool's `execute` MUST be called with the child session's own extension tool context,
+  never the dispatching session's.
+- `PluginUI` is the one name this section overrides ([tools](#tools)): when the payload holds a
+  usable definition named `PluginUI` and the tool cap carries the name `PluginUI`, the child MUST
+  bind it as it binds any other supplied tool.
+
+### 3.3 Skills {#skills}
 
 The plan's skills are the skill catalog specified in [skill.md](skill.md) when the tool cap
 includes `Skill`, and empty otherwise; there is no per-agent skill declaration. Binding of `Skill`
 and the `<available_skills>` injection follow [skill-tool.md](skill-tool.md).
 
-### 3.3 Model and thinking {#model-thinking}
+### 3.4 Model and thinking {#model-thinking}
 
 Model precedence:
 
@@ -278,7 +330,7 @@ call  >  agent model (static only)  >  persisted (resume source)  >  dispatching
   dispatching-session tier), and `previousModel`, as `<provider>/<modelId>` with no thinking
   suffix, when a continuation's persisted model was superseded.
 
-### 3.4 Compaction and session policy {#compaction}
+### 3.5 Compaction and session policy {#compaction}
 
 - Compaction: the child's compaction settings are the dispatching session's, each field absent
   from them taking its value from the defaults
@@ -942,3 +994,11 @@ Example: `3 agents · 41 turns · ↑182k ↓9.6k R1.2M W88k · $0.214 │`.
   of [usage](#usage) is in the task ledger but not in the usage tally.
 - Usage the host charges a child session outside its assistant messages (a compaction or branch
   summary) is in no usage sum.
+- A supplied tool is checked for a string `name` and an `execute` function only: a definition
+  missing the rest of `ToolDefinition`, its `parameters` schema in particular, and one whose name
+  is a pi built-in tool's name are bound as they are, and how the child session takes them is the
+  host's ([child-tools event](#child-tools-event)).
+- Whether a listener's throw reaches pi-dent is the host's: a handler registered through
+  `pi.events.on` runs with its error reported to that extension's own error channel, so the
+  emission returns normally and the dispatch continues with no warning
+  ([child-tools event](#child-tools-event)).
