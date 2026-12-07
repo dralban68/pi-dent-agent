@@ -427,8 +427,8 @@ function isUsableToolDefinition(value: unknown): value is ToolDefinition {
 
 /**
  * The definitions a listener supplied that the child may bind (specs/agent-tool.md#child-tools-event):
- * payload order, each skip reported once, and no name taken from a pi-dent child tool, an inherited
- * tool, or an earlier entry.
+ * payload order, each skip reported once, and no name taken from a pi-dent child tool, a pi built-in
+ * tool, an inherited tool, or an earlier entry.
  */
 export function suppliedChildTools(
   entries: unknown,
@@ -461,6 +461,12 @@ export function suppliedChildTools(
     if (childToolNames.has(name)) {
       report(
         `tool ${name} supplied by the child-tools listener is a pi-dent child tool: it was skipped`,
+      );
+      continue;
+    }
+    if (PI_BUILTIN_TOOL_NAMES.has(name)) {
+      report(
+        `tool ${name} supplied by the child-tools listener is a pi built-in tool: it was skipped`,
       );
       continue;
     }
@@ -2819,9 +2825,9 @@ export class DispatchEngine {
         try {
           this.responseBus.emit(CHILD_TOOLS_EVENT, payload);
         } catch (error) {
-          // A listener that throws is reported, and the dispatch keeps what the payload holds
-          // (specs/agent-tool.md#child-tools-event).
-          notifyWarning(`child-tools listener failed: ${errorMessage(error)}`);
+          // An emission that throws is reported, and the dispatch keeps what the payload holds; a
+          // listener's own throw is the host's to report (specs/agent-tool.md#child-tools-event).
+          notifyWarning(`child-tools event emission failed: ${errorMessage(error)}`);
         }
         const accepted = suppliedChildTools(
           payload.tools,
