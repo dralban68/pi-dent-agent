@@ -428,12 +428,12 @@ function isUsableToolDefinition(value: unknown): value is ToolDefinition {
 /**
  * The definitions a listener supplied that the child may bind (specs/agent-tool.md#child-tools-event):
  * payload order, each skip reported once, and no name taken from a pi-dent child tool, a pi built-in
- * tool, an inherited tool, or an earlier entry.
+ * tool, a tool the child's loaded extensions registered, or an earlier entry.
  */
 export function suppliedChildTools(
   entries: unknown,
   childToolNames: ReadonlySet<string>,
-  inheritedToolNames: ReadonlySet<string>,
+  registeredToolNames: ReadonlySet<string>,
   report: (message: string) => void,
 ): ToolDefinition[] {
   if (!isUnknownArray(entries)) {
@@ -470,9 +470,9 @@ export function suppliedChildTools(
       );
       continue;
     }
-    if (inheritedToolNames.has(name)) {
+    if (registeredToolNames.has(name)) {
       report(
-        `tool ${name} supplied by the child-tools listener is an inherited tool: it was skipped`,
+        `tool ${name} supplied by the child-tools listener is registered by the child's extension: it was skipped`,
       );
       continue;
     }
@@ -632,6 +632,21 @@ function availableInheritedTools(
   return extensions.tools
     .filter((tool) => !unavailable.has(realPath(tool.source)))
     .map((tool) => tool.name);
+}
+
+/**
+ * The tool names the child's own instances of the inherited sources registered while loading
+ * (specs/agent-tool.md#child-tools-event): a loaded extension carries its tool map by then, so a
+ * name an instance registers only at session start, or never, is absent here.
+ */
+function childLoadedToolNames(loaded: {
+  readonly extensions: readonly { readonly tools: ReadonlyMap<string, unknown> }[];
+}): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const extension of loaded.extensions) {
+    for (const name of extension.tools.keys()) names.add(name);
+  }
+  return names;
 }
 
 /**
@@ -2832,7 +2847,7 @@ export class DispatchEngine {
         const accepted = suppliedChildTools(
           payload.tools,
           new Set(childTools.map((tool) => tool.name)),
-          new Set(inheritedTools),
+          childLoadedToolNames(loaded),
           notifyWarning,
         );
         for (const tool of accepted) {
@@ -2891,6 +2906,18 @@ export class DispatchEngine {
       for (const name of cap) {
         if (!registeredNames.has(name))
           notifyWarning(`tool ${name} of the effective tool cap is not registered`);
+      }
+      // A supplied name a child extension registered after the load — at its session start, say —
+      // binds as the supplied definition, which the host sets over extension tools of the same
+      // name; the dispatching session is told (specs/agent-tool.md#child-tools-event).
+      const extensionRegisteredNames = new Set(
+        session.extensionRunner.getAllRegisteredTools().map((tool) => tool.definition.name),
+      );
+      for (const name of suppliedToolNames) {
+        if (cap.includes(name) && extensionRegisteredNames.has(name))
+          notifyWarning(
+            `tool ${name} supplied by the child-tools listener replaces a tool the child's extension registered: the supplied definition is bound`,
+          );
       }
       // No virtual model is copied; only an inherited extension can register one in the
       // child (specs/agent-tool.md#child-session).
