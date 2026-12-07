@@ -232,10 +232,11 @@ onto `payload.tools`; pi-dent binds that object itself, so its `execute` closes 
 context the listener needs, such as the dispatching session's UI.
 
 - The engine MUST emit `pi-dent:child-tools:v1` exactly once per dispatch, synchronously on the
-  root session's `pi.events`, before it computes the effective tool cap and before the child
-  session exists. A dispatch a child session makes MUST emit on the same root bus, so a listener
-  supplies the tools of grandchildren and deeper descendants too. A `Fleet` `query` child MUST NOT
-  emit the event ([fleet-tool.md, action `query`](fleet-tool.md#query)).
+  root session's `pi.events`, after it has loaded the child's inherited extension sources and
+  before it computes the effective tool cap and creates the child session. A dispatch a child
+  session makes MUST emit on the same root bus, so a listener supplies the tools of grandchildren
+  and deeper descendants too. A `Fleet` `query` child MUST NOT emit the event
+  ([fleet-tool.md, action `query`](fleet-tool.md#query)).
 - The payload is mutable and holds `{ version: 1, taskId, cwd, tools: [] }` when emitted: `version`
   is the number `1`, `taskId` the task ID of the dispatch's task row ([task-registry.md](task-registry.md)),
   `cwd` the child's working directory ([compaction and session policy](#compaction)), and `tools`
@@ -248,8 +249,22 @@ context the listener needs, such as the dispatching session's UI.
   in-process child tools in payload order, and the effective tool cap then decides
   ([tools](#tools)): a supplied tool whose name the tool cap does not carry is not bound, and no
   warning names it.
-- A supplied tool MUST NOT take the place of another tool of the dispatch, and an entry of
-  `payload.tools` that is no usable definition binds nothing. A payload whose `tools` is not an
+- A supplied name that is an inherited tool name ([tools](#tools)) is bound by the supplied
+  definition when the child's own instance of the source did not register the name while loading:
+  the emission comes after the child's extensions load, so a name one of them registered by then is
+  the child's tool, and a name an instance registers only later, or never, is the supplied
+  definition's. An inherited name the child binds this way stays in the effective tool cap: the
+  supplied definition counts as the child's tool of that name ([tools](#tools)).
+
+  > Note (non-normative): an extension that registers its tools only where its host application is
+  > present, such as one registering the UI tools of a client that a child never is, registers none
+  > of them in the child, so the names its source put in the dispatching session's inventory are
+  > the supplied definition's.
+
+- A supplied tool MUST NOT take the place of another tool of the dispatch, except for the two
+  names this section gives it: an inherited tool whose child instance did not register the name
+  ([tools](#tools)), and a registration that comes after the child's extensions are bound. An entry
+  of `payload.tools` that is no usable definition binds nothing. A payload whose `tools` is not an
   array binds no supplied tool, and the engine MUST report
   `pi-dent: child-tools listener left a tools value that is not an array: no supplied tool was bound`.
   An entry fails, and is skipped, at the first of these checks that it does not pass:
@@ -258,11 +273,18 @@ context the listener needs, such as the dispatching session's UI.
   2. the entry has no `execute` function: `pi-dent: child-tools listener supplied tool <name> without an execute function: it was skipped`.
   3. the name is one of pi-dent's in-process child tools of this dispatch: `pi-dent: tool <name> supplied by the child-tools listener is a pi-dent child tool: it was skipped`.
   4. the name is a pi built-in tool's: `pi-dent: tool <name> supplied by the child-tools listener is a pi built-in tool: it was skipped`.
-  5. the name is a tool an available inherited source contributes ([tools](#tools)): `pi-dent: tool <name> supplied by the child-tools listener is an inherited tool: it was skipped`.
+  5. the name is a tool the child's own loaded extensions registered while loading ([tools](#tools)): `pi-dent: tool <name> supplied by the child-tools listener is registered by the child's extension: it was skipped`.
   6. an earlier entry of the payload supplied the same name: the first one wins and the engine
      reports `pi-dent: tool <name> supplied by the child-tools listener was supplied already: it was skipped`.
 
   `<name>` is the entry's `name`, verbatim.
+
+- A child extension can register a supplied name after the child's extensions are bound — at its
+  session start, say — and the host sets a session's custom tools over its extension tools of the
+  same name, so the child calls the supplied definition. Once the extensions are bound, the engine
+  MUST report each supplied name of the effective tool cap that one of them registered by then,
+  once per name, as
+  `pi-dent: tool <name> supplied by the child-tools listener replaces a tool the child's extension registered: the supplied definition is bound`.
 
 - When the emission itself throws, the engine MUST report
   `pi-dent: child-tools event emission failed: <error>`, `<error>` the error's message, and MUST
@@ -1002,4 +1024,8 @@ Example: `3 agents · 41 turns · ↑182k ↓9.6k R1.2M W88k · $0.214 │`.
 - A listener's own throw is the host's to report, not pi-dent's: the host runs a `pi.events`
   handler with the error reported to that listener's extension, so the emission returns normally,
   the dispatch continues and no warning names the listener
+  ([child-tools event](#child-tools-event)).
+- A tool a child extension registers after the child's extensions are bound, during its first run,
+  and that a supplied definition also names binds as the supplied definition with no report: the
+  check for a registration of a supplied name runs once, when the extensions are bound
   ([child-tools event](#child-tools-event)).
