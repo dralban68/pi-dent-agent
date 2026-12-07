@@ -250,7 +250,7 @@ call settles with `ok: false` and an `error` naming the session shutdown.
 ## 7. Extension event seam {#extension-event-seam}
 
 Other extensions loaded in the same Pi instance MAY integrate with plugin UI script calls and the
-plugin catalog through three synchronous `pi.events` channels:
+plugin catalog through four synchronous `pi.events` channels:
 
 - `pi-dent:plugin-ui-run-override:v1` — emitted synchronously by `/dent-ui run` when the payload
   carries a string `check`, with `{ check, round?, sessionToolNames }`. A listener MAY set
@@ -277,6 +277,9 @@ plugin catalog through three synchronous `pi.events` channels:
     read as in the `run` reply's failure text ([plugin admission](#plugin-admission)), and MUST
     populate `payload.plugins` with the boot entries in plugin admission order followed by the
     entries remembered so far, sorted as above.
+- `pi-dent:child-tools:v1` — emitted by a dispatch; a listener supplies tool definitions the child
+  binds, `PluginUI` among them, through `payload.tools`
+  ([agent-tool.md, child-tools event](agent-tool.md#child-tools-event)).
 
 ## 8. Specification gaps {#gaps}
 
