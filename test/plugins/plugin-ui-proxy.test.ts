@@ -7,6 +7,7 @@ import { Type } from "typebox";
 import {
   createMcpExtension,
   defineTool,
+  AgentSession,
   type ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
 import { asUiCallableTool, PLUGIN_UI_WIDGET_KEY, PluginUiController } from "../../lib/plugin-ui.ts";
@@ -1026,4 +1027,42 @@ test("proxy registers plugin-declared mcpServers with the host's MCP support so 
     await proxy?.dispose();
     fx.cleanup();
   }
+});
+
+// specs/plugin-ui.md#tool-proxy: a failed abort or dispose of the proxy session is one warning of
+// the parent session, never a stderr write that would corrupt an interactive terminal UI.
+test("a failed abort and a failed dispose of the proxy session reach the warning reporter", async () => {
+  const fx = makeFixture();
+  const warnings: string[] = [];
+  const proxy = new PluginUiToolProxy({
+    cwd: fx.dir,
+    isProjectTrusted: true,
+    extensions: { sources: [], tools: [] },
+    builtinExtensions: [],
+    shutdownTimeoutMs: 100,
+    reportWarning: (message) => warnings.push(message),
+  });
+  const realAbort = AgentSession.prototype.abort;
+  const realDispose = AgentSession.prototype.dispose;
+  const disposed: { session: AgentSession | undefined } = { session: undefined };
+  try {
+    await proxy.warm();
+    AgentSession.prototype.abort = async () => {
+      throw new Error("abort exploded");
+    };
+    AgentSession.prototype.dispose = function (this: AgentSession): void {
+      disposed.session = this;
+      throw new Error("dispose exploded");
+    };
+    await proxy.dispose();
+  } finally {
+    AgentSession.prototype.abort = realAbort;
+    AgentSession.prototype.dispose = realDispose;
+    disposed.session?.dispose();
+    fx.cleanup();
+  }
+  assert.deepEqual(warnings, [
+    "Plugin UI proxy failed to abort the proxy session: abort exploded",
+    "Plugin UI proxy failed to dispose the proxy session: dispose exploded",
+  ]);
 });

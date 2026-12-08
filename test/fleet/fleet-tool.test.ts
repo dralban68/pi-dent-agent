@@ -11,6 +11,7 @@ import {
   type FleetSessionRecord,
   formatFleetList,
   resolveRepoRoot,
+  runFleetQuery,
 } from "../../lib/fleet.ts";
 import type { HostSession } from "../../lib/host.ts";
 import { fleetParameterSchema, makeFleetTool } from "../../lib/tools.ts";
@@ -1069,4 +1070,22 @@ test("a query without a target is rejected with the spec's error text", async ()
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// specs/fleet-tool.md#query: a boot window with no live host for the target session fails the
+// dispatch without starting, with the exact text; with one, the query runs on it.
+test("a query answers with no live host for the target session, and runs on the one there is", async () => {
+  let startedWithoutHost = false;
+  const noLive = await runFleetQuery(undefined, async () => {
+    startedWithoutHost = true;
+    return { text: "should not run", isError: false };
+  });
+  assert.deepEqual(noLive, { text: "no live session to answer the query", isError: true });
+  assert.equal(startedWithoutHost, false, "no dispatch starts without a live host");
+
+  const live = await runFleetQuery({ sessionId: "live-1" }, async (host) => ({
+    text: `answered by ${host.sessionId}`,
+    isError: false,
+  }));
+  assert.deepEqual(live, { text: "answered by live-1", isError: false });
 });

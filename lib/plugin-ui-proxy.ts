@@ -51,6 +51,12 @@ export interface PluginUiToolProxyOptions {
   extraExtensionFactories?: readonly ExtensionFactory[];
   /** Override for bounded extension shutdown wait (defaults to `EXTENSION_SHUTDOWN_TIMEOUT_MS`). */
   shutdownTimeoutMs?: number;
+  /**
+   * Report a failed abort or dispose of the proxy session (specs/plugin-ui.md#tool-proxy) as a
+   * warning of the parent session; writing it to stderr would corrupt an interactive terminal UI.
+   * Without one the message goes to stderr.
+   */
+  reportWarning?: ((message: string) => void) | undefined;
 }
 
 interface PendingProxyCall {
@@ -290,8 +296,8 @@ export class PluginUiToolProxy {
     try {
       await session.abort();
     } catch (error) {
-      process.stderr.write(
-        `pi-dent: Plugin UI proxy failed to abort the proxy session: ${errorMessage(error)}\n`,
+      this.reportWarning(
+        `Plugin UI proxy failed to abort the proxy session: ${errorMessage(error)}`,
       );
     }
     if (extensionsBound) {
@@ -303,10 +309,20 @@ export class PluginUiToolProxy {
     try {
       session.dispose();
     } catch (error) {
-      process.stderr.write(
-        `pi-dent: Plugin UI proxy failed to dispose the proxy session: ${errorMessage(error)}\n`,
+      this.reportWarning(
+        `Plugin UI proxy failed to dispose the proxy session: ${errorMessage(error)}`,
       );
     }
+  }
+
+  /** A shutdown failure of this proxy's own session (specs/plugin-ui.md#tool-proxy). */
+  private reportWarning(message: string): void {
+    const report = this.options.reportWarning;
+    if (report !== undefined) {
+      report(message);
+      return;
+    }
+    process.stderr.write(`pi-dent: ${message}\n`);
   }
 
   private async ensureStarted(): Promise<AgentSession> {

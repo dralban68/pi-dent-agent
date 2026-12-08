@@ -24,7 +24,12 @@ import {
   appendSkillCatalog,
 } from "./lib/engine.ts";
 import type { HostSession } from "./lib/host.ts";
-import { extractChangedFiles, FleetCoordinator, ownedElsewhereWarning } from "./lib/fleet.ts";
+import {
+  extractChangedFiles,
+  FleetCoordinator,
+  ownedElsewhereWarning,
+  runFleetQuery,
+} from "./lib/fleet.ts";
 import { registerReadErrorHint } from "./lib/output-file.ts";
 import { runFleetCommand } from "./lib/fleet-command.ts";
 import { recapRuntime } from "./lib/recap.ts";
@@ -423,6 +428,7 @@ export default function (pi: ExtensionAPI) {
       builtinMcpEnabled,
       activeToolNames: () => (typeof pi.getActiveTools === "function" ? pi.getActiveTools() : []),
       toolsAllow: () => scriptToolsAllow,
+      reportWarning: (message) => reportDiagnostic({ level: "warning", message }),
       createProxy: () => {
         const host = currentHost;
         if (!host) return;
@@ -452,6 +458,7 @@ export default function (pi: ExtensionAPI) {
           isProjectTrusted: currentProjectTrusted,
           extensions: { ...inherited, sources: pluginMcpPlan.sources },
           excludeTools,
+          reportWarning: (message) => reportDiagnostic({ level: "warning", message }),
           ...(pluginMcpPlan.register
             ? {
                 extraExtensionFactories: [
@@ -797,9 +804,7 @@ export default function (pi: ExtensionAPI) {
           return false;
         },
         runQuery: (query) =>
-          currentHost
-            ? engine.runIsolatedQuery(currentHost, query, ledgerScope)
-            : Promise.resolve({ text: "no live session to answer the query", isError: true }),
+          runFleetQuery(currentHost, (host) => engine.runIsolatedQuery(host, query, ledgerScope)),
       },
       ctx.isIdle() ? "idle" : "running",
     );
