@@ -1061,7 +1061,8 @@ export function retentionSweep(ttlDays: number, liveDirs: readonly string[] | un
         rmSync(path, { recursive: true, force: true });
       }
     } catch {
-      // Best effort.
+      // An agent directory the sweep cannot delete is left in place; no failure is reported
+      // (specs/agent-tool.md#retention-sweep).
     }
   };
   const sweepAgentsDirs = (dir: string) => {
@@ -3508,8 +3509,8 @@ export class DispatchEngine {
       }
       try {
         session?.dispose();
-      } catch {
-        // Best effort.
+      } catch (error) {
+        notifyWarning(`child session dispose failed: ${errorMessage(error)}`);
       }
       sessionBox.current = undefined;
     }
