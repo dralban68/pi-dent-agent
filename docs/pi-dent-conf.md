@@ -1,9 +1,11 @@
 # A sample `pi-dent.conf`
 
-A sample touching every root key; read it when writing yours. The format, the layer paths and
-their merge order, the diagnostics, the `${…}` substitution and the table of root keys are in
-[specs/config-file.md, format](../specs/config-file.md#format) and
-[specs/config-file.md, layers](../specs/config-file.md#layers).
+A sample touching every root key; read it when writing yours. The format and the table of root
+keys are in [specs/config-file.md, format](../specs/config-file.md#format); the layer paths are in
+[specs/config-file.md, layers](../specs/config-file.md#layers), their merge order in
+[specs/config-file.md, merge](../specs/config-file.md#merge), and the diagnostics and the `${…}`
+substitution in [specs/config-file.md, diagnostics](../specs/config-file.md#diagnostics) and
+[specs/config-file.md, value substitution](../specs/config-file.md#value-substitution).
 
 ```jsonc
 // ~/.pi/pi-dent/pi-dent.conf — the global layer; machine-wide values.

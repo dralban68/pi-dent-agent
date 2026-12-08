@@ -207,8 +207,8 @@ attempt delivers.
 
 ## 4. Action `query` {#query}
 
-`query` is request/reply over one other session — a live fleet session or a child session of the
-invoking session — executed by a dispatch on the target:
+`query` is request/reply over one target session — a live fleet session, the invoking session
+included, or a child session of the invoking session — executed by a dispatch on the target:
 
 - The call enqueues the query `body` to the target and returns immediately with the request's
   `messageId` (statusable under [action `status`](#status)), a `correlationId` (`q-` and 8 lowercase hexadecimal
@@ -237,6 +237,8 @@ invoking session — executed by a dispatch on the target:
 - Delivered queries run concurrently, without a per-target limit. A query is delivered and run
   at most once; identical queries are independent, each with its own `messageId` and
   `correlationId`.
+- When the target's boot window holds no live host for the target session, the dispatch fails
+  without starting and the one reply's text MUST be exactly `no live session to answer the query`.
 - When the dispatch settles, the target MUST send exactly one reply to the querying session. The
   reply is an ordinary `send` from the target to the querying session with `followUp` delivery
   ([action `send`](#send) and [action `status`](#status)), `subject` `Re: <subject>` when the query's `subject` is present and not

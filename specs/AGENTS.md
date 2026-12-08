@@ -32,11 +32,13 @@ Each file is `<name>.md`; a tool spec (`<name>-tool.md`) links its resource spec
   unreadable line, record or file met while scanning stored data (session files, task records, the
   session index); a failed side write that does not carry the result (task record, output file,
   session temporary folder, agent directory); a failed widget update, host `notify` call, or
-  periodic feed, sweep or prune; a billing query outcome; a wrong-typed optional manifest or
-  frontmatter field; a plugin command whose frontmatter fails to parse, registered without a
-  description, and a plugin file decoded with `U+FFFD` in place of an invalid UTF-8 sequence; a
-  dangling symbolic link, an invalid basename, or an unreadable or uncontained plugin command file
-  in discovery; a bounded buffer dropping its oldest entries.
+  periodic feed, sweep or prune; a host `setStatus` call that throws at a schedule check; a billing
+  query outcome; a wrong-typed optional manifest or frontmatter field; a plugin command whose
+  frontmatter fails to parse, registered without a description, and a plugin file decoded with
+  `U+FFFD` in place of an invalid UTF-8 sequence; a plugin `scripts` listing that leaves out a
+  dangling symbolic link or a name containing `\`; a plugin state watch read that fails with no
+  `onError` given; a dangling symbolic link, an invalid basename, or an unreadable or uncontained
+  plugin command file in discovery; a bounded buffer dropping its oldest entries.
 - `../docs/concepts.md` is non-normative; a change to a key term or its relationships updates it.
 
 ## Terms

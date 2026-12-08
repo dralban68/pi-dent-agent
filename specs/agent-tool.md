@@ -358,8 +358,8 @@ call  >  agent model (static only)  >  persisted (resume source)  >  dispatching
 - Compaction: the child's compaction settings are the dispatching session's, each field absent
   from them taking its value from the defaults
   `{ enabled: true, reserveTokens: 16384, keepRecentTokens: 20000 }`. A settings file that
-  cannot be read contributes nothing to them, and its failure is reported as
-  [bash-tool.md, execution model](bash-tool.md#execution-model) states.
+  cannot be read contributes nothing to them, and the dispatching session's UI MUST show one
+  warning naming each such file.
 - Session policy: `persistent` (fresh session) unless the call gives `resume`, which reopens and
   continues the source session file. The child's working directory is the `cwd` parameter
   ([parameter schema](#parameter-schema) default included); a `resume` call that gives `cwd` continues the session in that
@@ -389,7 +389,7 @@ path is fixed, with `sessionPath`. The row settles with the `status` of the last
 A parameter validation failure ([parameter schema](#parameter-schema)), a concurrent-`resume` rejection ([continuation (`resume`)](#resume)), a
 dispatch with no live dispatching session, and a plan-resolution failure ([dispatch plan](#dispatch-plan); includes an
 agent-directory creation failure ([child session](#child-session))) detected before delivery are pre-start rejections:
-the row settles `failed` and is consumed as
+the row MUST settle `failed`, consumed as
 [task-registry.md, cohorts and completion notification](task-registry.md#cohorts) requires, and the tool call MUST
 return the error result of [result contract](#result-contract) in either delivery mode.
 

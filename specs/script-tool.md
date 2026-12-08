@@ -331,8 +331,9 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
 - A foreground call aborts when its tool-call signal aborts (`exitReason: "aborted"`). A
   background call MUST ignore the tool-call signal, before and after the call has returned: a
   background call never aborts, and a tool-call signal already aborted MUST NOT prevent the run.
-- A foreground call's timeout deadline counts from the run's start and is the timeout of
-  [parameter schema](#parameter-schema), using that section's default when `timeout` is omitted.
+- A call's timeout deadline counts from the run's start. A foreground call takes its deadline
+  from the `timeout` parameter, the [parameter schema](#parameter-schema) default when `timeout` is
+  omitted; a background call without `timeout` has no deadline.
 - `background: true` returns immediately (`isError` unset) with the text
   `Script started in background (taskId <taskId>).\nTool calls, if the script makes any: <toolLogPath>`
   and `details` `{ taskId, outputPath, background: true, exitReason: "running", stdout: "",
