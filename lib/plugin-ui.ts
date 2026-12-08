@@ -517,6 +517,17 @@ export class PluginUiController {
             try {
               outcome = await proxy.call(name, toolArgs, options.signal, deadline, owner);
             } catch (error) {
+              // A wait that ends with its owner's status names the failure (specs/plugin-ui.md#tool-functions).
+              const rejection = options.signal.aborted
+                ? undefined
+                : await proxy.mcpRejection(name, owner);
+              if (rejection !== undefined) {
+                return {
+                  result: { content: [{ type: "text", text: rejection.message }] },
+                  isError: true,
+                  mcpFailure: { code: rejection.code, server: rejection.server },
+                };
+              }
               // A proxy wait's MCP failure keeps its code and server (specs/plugin-ui.md#tool-functions).
               const failure = mcpFailureFields(error);
               return {

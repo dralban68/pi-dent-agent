@@ -89,6 +89,8 @@ export class ProxyMcpRegistration {
     deadline: number,
   ): Promise<void> {
     let attempt: Attempt | undefined;
+    // The label once a status read named it: a reconnect empties the cache of its server.
+    let named: string | undefined;
     const waiting = () => !signal.aborted && performance.now() < deadline;
     const find = (expired: boolean) => {
       const tool = session.getToolDefinition(name);
@@ -101,8 +103,8 @@ export class ProxyMcpRegistration {
     await waitForMcpTool(name, "proxy", find, signal, deadline, {
       failureDetails: () => (attempt ? attempt.failure : this.probeFailure),
       probe: () => {
-        const server = owningServer(this.servers, name, owner);
-        return server === undefined ? {} : { server: server.label };
+        named = owningServer(this.servers, name, owner)?.label ?? named;
+        return named === undefined ? {} : { server: named };
       },
     });
   }
