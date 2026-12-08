@@ -17,12 +17,19 @@ import {
   reply,
   tick,
 } from "../billing/fakes.ts";
+import { at } from "../support/must.ts";
 
 /**
- * Model guidance per specs/model-guidance.md#guidance-message: a `session_start` injection deferred until a
- * billing poll has an outcome other than `not-ready` is released with the plain rules when that poll
- * ends without an answer.
+ * Model guidance per specs/model-guidance.md#guidance-message: `session_start` injects the
+ * session rules at once, and a deferred injection follows once a billing poll has an outcome other
+ * than `not-ready`, carrying the billing lines the rules went out without.
  */
+
+interface Branch {
+  type: string;
+  customType?: string;
+  content?: unknown;
+}
 
 /** Parsed guidance of one `modelGuidance` configuration, as the extension builds it at boot. */
 function guidanceOf(
@@ -60,6 +67,7 @@ function setup() {
   const bus = new FakeBus();
   const purse = new FakePurse(bus);
   const timers = new FakeTimers();
+  const branch: Branch[] = [];
   const sent: string[] = [];
   const ctl = new GuidanceController({
     guidance,
@@ -72,11 +80,16 @@ function setup() {
       assert.equal(message.customType, GUIDANCE_CUSTOM_TYPE);
       assert.equal(message.display, true);
       sent.push(message.content);
+      branch.push({
+        type: "custom_message",
+        customType: message.customType,
+        content: message.content,
+      });
     },
   });
   const ctx = (): GuidanceContext => ({
     model: opus,
-    sessionManager: { getBranch: () => [] },
+    sessionManager: { getBranch: () => branch },
     modelRegistry: { getAvailable: () => inventory },
   });
   const billingReply = () =>
@@ -84,21 +97,52 @@ function setup() {
       anthropic: entry({ models: { opus: model(5, 25) } }),
       google: entry({ models: { flash: model(0.5, 3) } }),
     });
-  return { bus, purse, timers, sent, ctl, ctx, billingReply };
+  return { bus, purse, timers, branch, sent, ctl, ctx, billingReply };
 }
 
-test("an immediate poll answer releases a deferred injection that waited on a not-ready poll", async () => {
+test("session_start injects the rules at once, before any poll has answered", () => {
   const s = setup();
   s.purse.answer = () => reply({}, { status: "not-ready" });
-  // session_start registers the deferred injection and a waiter on the pending poll.
+  s.ctl.sessionStart(s.ctx());
+  assert.deepEqual(s.sent, [PLAIN], "synchronously, billed or not");
+});
+
+test("a not-ready poll answer injects nothing more", async () => {
+  const s = setup();
+  s.purse.answer = () => reply({}, { status: "not-ready" });
   s.ctl.sessionStart(s.ctx());
   await tick();
-  assert.deepEqual(s.sent, [], "not-ready is not an answer");
+  assert.deepEqual(s.sent, [PLAIN], "not-ready is not an answer");
+});
 
-  // The service disappears: the next poll (via change notification) ends immediately
-  // without a pending answer. The waiter must still be released with the plain text.
+test("a poll that ends without an answer adds no billing lines", async () => {
+  const s = setup();
+  s.purse.answer = () => reply({}, { status: "not-ready" });
+  s.ctl.sessionStart(s.ctx());
+  await tick();
+  // The service disappears: the next poll, which a change notification starts, ends immediately
+  // without a pending answer, and the deferred injection computes the same plain rules.
   s.purse.bus.listeners.delete("purse:query:v1");
   s.bus.notify(["anthropic"]);
   await tick();
-  assert.deepEqual(s.sent, [PLAIN]);
+  assert.deepEqual(s.sent, [PLAIN], "unchanged content is not injected twice");
+});
+
+test("the deferred injection leaves the full content on the branch, so a later model_select adds nothing", async () => {
+  const s = setup();
+  s.purse.answer = () => reply({}, { status: "not-ready" });
+  s.ctl.sessionStart(s.ctx());
+  await tick();
+  // purse became ready: the next poll's answer is the deferred injection's occasion.
+  s.purse.answer = s.billingReply;
+  s.bus.notify(["anthropic"]);
+  await tick();
+  assert.equal(s.sent.length, 2);
+  assert.match(
+    at(s.sent, 1),
+    /^Model billing:\n- anthropic\/opus: \[\$5\/\$25; unknown\]\n- google\/flash: \[\$0\.5\/\$3; unknown\]\n\n/u,
+  );
+  assert.match(at(s.sent, 1), /think twice$/u);
+  await s.ctl.modelSelect(s.ctx(), opus);
+  assert.equal(s.sent.length, 2, "the latest message already has that content");
 });
