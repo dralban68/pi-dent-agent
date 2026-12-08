@@ -157,13 +157,13 @@ test("validation: a failed rejection settles the row failed, consumed, without a
   }
 });
 
-test("rejection order: no live host session comes before the cwd and the shell (specs/bash-tool.md#validation)", async () => {
+test("rejection order: no invoking session comes before the cwd and the shell (specs/bash-tool.md#validation)", async () => {
   const f = makeFixture({ settings: { shellPath: "/nonexistent/shell" } });
   try {
     f.deps.hostProvider = () => undefined;
     const result = await call(f, { command: "true", cwd: "missing-dir", background: true });
     assert.equal(result.isError, true);
-    assert.equal(textOf(result), "pi-dent: no live host session for the Bash call");
+    assert.equal(textOf(result), "pi-dent: no invoking session for the Bash call");
     const row = at(f.registry.list(), 0);
     assert.equal(row.kind, "bash");
     assert.equal(row.status, "failed");

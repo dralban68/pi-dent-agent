@@ -52,8 +52,8 @@ rejection, because the call has no row ([task.md, task kinds](task.md#task-kinds
 The remaining checks the schema cannot express MUST reject the call as a pre-start rejection
 ([timeout and delivery](#timeout-delivery)), checked in this order after the row is registered, the first failure reported:
 
-- The host session that invoked the call; the failure text is verbatim
-  `pi-dent: no live host session for the Script call`.
+- The invoking session ([task.md, host terms](task.md#host-terms)); the failure text is
+  verbatim `pi-dent: no invoking session for the Script call`.
 - The `cwd` check of [task.md, the `cwd` parameter](task.md#cwd-parameter).
 - A `plugin` the live catalog ([plugin.md, live catalog](plugin.md#live-catalog)) does not
   resolve, a late read that throws included; the failure text is the unknown-plugin message of

@@ -884,7 +884,7 @@ export function makeBashTool(deps: BashToolDeps) {
       const reject = (message: string): ToolResult => rejectCall(registry, row, message);
 
       const host = deps.hostProvider();
-      if (!host) return reject("pi-dent: no live host session for the Bash call");
+      if (!host) return reject("pi-dent: no invoking session for the Bash call");
 
       // specs/bash-tool.md#validation, in order: cwd, then the shell.
       const sessionCwd = host.cwd();

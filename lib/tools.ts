@@ -786,7 +786,7 @@ export function makeSessionTool(deps: SessionToolDeps) {
     ): Promise<ToolResult> {
       const host = deps.hostProvider();
       const sessionId = ctx?.sessionManager?.getSessionId?.() ?? host?.sessionId();
-      if (!sessionId) return textError("no live session identity for Session");
+      if (!sessionId) return textError("no session ID for Session");
       const sessionKind: SessionKind =
         deps.sessionKind ??
         (ctx?.hasUI === undefined

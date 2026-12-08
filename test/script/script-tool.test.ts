@@ -249,7 +249,7 @@ test("a blank cwd is absent: the session's working directory applies (specs/scri
   }
 });
 
-test("rejection order: no live host session comes before the cwd (specs/script-tool.md#validation)", async () => {
+test("rejection order: no invoking session comes before the cwd (specs/script-tool.md#validation)", async () => {
   const f = makeFixture({ hostProvider: () => undefined });
   try {
     const result = await call(f, {
@@ -258,7 +258,7 @@ test("rejection order: no live host session comes before the cwd (specs/script-t
       background: true,
     });
     assert.equal(result.isError, true);
-    assert.equal(textOf(result), "pi-dent: no live host session for the Script call");
+    assert.equal(textOf(result), "pi-dent: no invoking session for the Script call");
     const row = at(f.registry.list(), 0);
     assert.equal(row.kind, "script");
     assert.equal(row.status, "failed");
