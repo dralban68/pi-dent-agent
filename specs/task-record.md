@@ -1,7 +1,7 @@
 # Task record specification
 
-This document specifies the task record: the small JSON file a session writes beside a
-background `Agent` task's session file so the task can be rebuilt and resumed after its process
+This document specifies the task record: the small JSON file a session writes in its own agent
+directory for a background `Agent` task so the task can be rebuilt and resumed after its process
 ends or reloads. It owns the record's file format, lifecycle, and rebuild. The task row and task
 registry are owned by [task-registry.md](task-registry.md); the `Agent` `resume` surface and
 session-file naming by [agent-tool.md](agent-tool.md); the meaning of a task's status by
@@ -90,12 +90,10 @@ A record MUST NOT carry the task text or the settled result text.
   failure is reported.
 - Rebuilt rows MUST be inserted in ascending `taskId` order and MUST NOT delete the records.
 - A rebuild MUST skip a record whose `taskId` is already a row of the task registry.
-- The interrupted notification MUST list only the `interrupted` rows the current rebuild inserted,
-  never a row an earlier rebuild inserted into the same task registry.
 - A rebuild changes the task ledger per [task-ledger.md, rebuild](task-ledger.md#rebuild).
 - Inserted `interrupted` rows trigger the interrupted notification of
-  [task-registry.md, cohorts and completion notification](task-registry.md#cohorts); a rebuilt row never triggers the completion
-  notification.
+  [task-registry.md, cohorts and completion notification](task-registry.md#cohorts), which selects the rows it
+  lists; a rebuilt row never triggers the completion notification.
 
 ## 4. Specification gaps {#gaps}
 

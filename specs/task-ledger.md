@@ -123,7 +123,8 @@ that [footer.md, stats line](footer.md#stats-line), sums into its session totals
 - An entry copied by a fork. When the session header carries a string `parentSession`, the host
   made the session from another session file, keeping the copied entries' `timestamp`s; an entry
   whose `timestamp` is earlier than the header's `timestamp` is then a copied entry. Both
-  `timestamp`s are [RFC 3339] date-times, compared as instants.
+  `timestamp`s are date-times ([schedule-tool.md, time values](schedule-tool.md#time-values)), compared as
+  instants.
 
 A tool result that a pi-dent tool returns MUST NOT carry a host `usage`, and pi-dent's handlers of
 the host's tool-result event MUST NOT set one. The host adds the `usage` of a nested call's result to
@@ -150,7 +151,7 @@ one, has one.
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `row_id`                                                        | A random UUID, version 4 ([RFC 9562], Section 5.4), in its lowercase hyphenated text form, drawn when the task row is registered.                                                                                                                                                                                                                           |
 | `session_id`                                                    | The ledger session ID of the invoking session ([task.md, host terms](task.md#host-terms)); for a `Fleet` query dispatch, that of the target session, its dispatching session.                                                                                                                                                                               |
-| `task_id`                                                       | The task row's task ID. It is not unique: task IDs are unique only within one task tree, and a session's task trees across reloads and processes can repeat one.                                                                                                                                                                                            |
+| `task_id`                                                       | The task row's task ID. It is not unique: a task ID is unique only among the rows of one process ([task-registry.md, task row](task-registry.md#task-row)), and another process can repeat one.                                                                                                                                                             |
 | `parent_id`                                                     | The `row_id` of the parent row ([parent row](#parent-row)), else null.                                                                                                                                                                                                                                                                                      |
 | `resumes_id`                                                    | For an `agent` row of a `resume` dispatch, the `row_id` of the row it continues ([write rules](#write-rules)), else null.                                                                                                                                                                                                                                   |
 | `fleet_query`                                                   | `1` for a `Fleet` query dispatch's row, else `0`.                                                                                                                                                                                                                                                                                                           |
@@ -193,8 +194,9 @@ The parent row of a task row is, the first rule that applies winning:
    `Script` run: the run's ledger row. The host reports, for each tool execution started through
    its nested-call function, the tool call ID of the call that started it; pi-dent maps that ID
    to the `Script` row it registered.
-2. When the invoking session is a child session: the ledger row of the dispatch whose child
-   session it is.
+2. When the session the row's dispatch runs in — the invoking session of an `Agent`, `Script`, or
+   `Bash` row, the target session of a `Fleet` query dispatch ([ledger row](#ledger-row), `session_id`) —
+   is a child session: the ledger row of the dispatch whose child session it is.
 3. Otherwise, none.
 
 Rule 2 covers the rows of an attempt's task registry, whose parent is the row the registry is
@@ -283,7 +285,9 @@ gone processes.
   operations in that order.
 - No task waits for the ledger: registration, every task registry operation, a dispatch, and the
   tool call that starts a task MUST proceed without waiting for a ledger read or write. Only the
-  reads of [derived figures](#derived-figures) by a surface wait, for at most the read deadline below.
+  reads of [derived figures](#derived-figures) by a surface wait, for at most the read deadline below;
+  the seed read of the usage tally ([agent-tool.md, usage](agent-tool.md#usage)) waits for the ledger
+  with no deadline.
 - Every write MUST be made in a transaction begun with `BEGIN IMMEDIATE`. Consecutive writes MAY
   share a transaction. Each write MUST be committed within 1000 ms of being issued, unless it or
   an operation before it in the process's ledger order waits for a transaction that cannot begin
@@ -354,9 +358,6 @@ The ledger becomes unusable for an extension instance when, in that instance:
 - No ledger failure fails, cancels, or delays a task or a tool call.
 
 ## 8. Normative references {#references}
-
-- [RFC 3339] Date and Time on the Internet: Timestamps, G. Klyne, C. Newman, July 2002:
-  Section 5.6, the date-time form of a session header's and a session entry's `timestamp`.
 
 - [RFC 9562] Universally Unique IDentifiers (UUIDs), K. Davis, B. Peabody, P. Leach, May 2024:
   Section 5.4, UUID version 4, and its text form.

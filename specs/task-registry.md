@@ -20,30 +20,30 @@ nesting, and registry changes. Task kinds, status meaning, and the task tree are
   `<Tool> error: task registry is not live: the owning session has ended`, `<Tool>` being `Agent`,
   `Script`, or `Bash`.
 - A `Fleet` query dispatch ([fleet-tool.md, action `query`](fleet-tool.md#query)) MUST register its row
-  (`kind` `agent`, `background` `false`) in a task registry of its own, attached to no row; it
-  is a row of no session's task registry and of no task tree ([task.md, task tree](task.md#task-tree)).
+  (`kind` `agent`, `background` `false`) in a task registry of its own, attached to no row; its
+  task-tree membership follows [task.md, task tree](task.md#task-tree).
   That task registry MUST end when the dispatch settles, when the target session ends, or on
   reload ([registry end and adoption](#registry-end)); a running row is then cancelled.
 
 ## 2. Task row {#task-row}
 
-| Field         | Type                                                                   | Contract                                                                                                                                                              |
-| ------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `taskId`      | string                                                                 | Task ID: 8 lowercase hexadecimal characters, unique among the rows of every task registry of one task tree, adopted rows included.                                    |
-| `kind`        | `"agent" \| "script" \| "bash"`                                        | Task kind ([task.md, task kinds](task.md#task-kinds)).                                                                                                                |
-| `background`  | boolean                                                                | `true` for background delivery, `false` for foreground delivery and for a `Fleet` query row.                                                                          |
-| `cohort`      | string                                                                 | Cohort ID ([cohorts and completion notification](#cohorts)).                                                                                                          |
-| `label`       | string                                                                 | Initial value set at `register`; replaced by `amend`.                                                                                                                 |
-| `status`      | `"running" \| "completed" \| "failed" \| "cancelled" \| "interrupted"` | `running` at registration; the terminal values are per [task.md, lifecycle](task.md#lifecycle).                                                                       |
-| `startedAt`   | number                                                                 | Registration time, milliseconds since the Unix epoch.                                                                                                                 |
-| `settledAt`   | number?                                                                | Settlement time, milliseconds since the Unix epoch; present once settled.                                                                                             |
-| `resultPath`  | string?                                                                | Result file, set by the owning contract at settlement.                                                                                                                |
-| `progress`    | `Array<{ at: number; line: string }>`                                  | Progress projection entries, in append order; at most the latest 1000, the progress cap. `at` is the append time, milliseconds since the Unix epoch.                  |
-| `result`      | string?                                                                | The full settled result text; present once settled and not `interrupted`, except that a rebuilt row carries none ([task-record.md, rebuild](task-record.md#rebuild)). |
-| `consumed`    | boolean                                                                | Whether the completion is consumed ([cohorts and completion notification](#cohorts)).                                                                                 |
-| `orphan`      | boolean                                                                | `false` at registration; `true` once adopted ([registry end and adoption](#registry-end)).                                                                            |
-| `cancel`      | cancellation handler?                                                  | Set by the owning contract; present while running.                                                                                                                    |
-| `browserKill` | boolean                                                                | `false` at registration; `true` once a cancel is a browser kill ([task-browser.md, kill key](task-browser.md#kill-key)).                                              |
+| Field         | Type                                                                   | Contract                                                                                                                                                                                                                                                                                  |
+| ------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `taskId`      | string                                                                 | Task ID: 8 lowercase hexadecimal characters, unique among the rows of every task registry of one process, a `Fleet` query dispatch's registry included, adopted rows included.                                                                                                            |
+| `kind`        | `"agent" \| "script" \| "bash"`                                        | Task kind ([task.md, task kinds](task.md#task-kinds)).                                                                                                                                                                                                                                    |
+| `background`  | boolean                                                                | `true` for background delivery, `false` for foreground delivery and for a `Fleet` query row.                                                                                                                                                                                              |
+| `cohort`      | string                                                                 | Cohort ID ([cohorts and completion notification](#cohorts)).                                                                                                                                                                                                                              |
+| `label`       | string                                                                 | Initial value set at `register`; replaced by `amend`.                                                                                                                                                                                                                                     |
+| `status`      | `"running" \| "completed" \| "failed" \| "cancelled" \| "interrupted"` | `running` at registration; the terminal values are per [task.md, lifecycle](task.md#lifecycle).                                                                                                                                                                                           |
+| `startedAt`   | number                                                                 | Registration time, milliseconds since the Unix epoch.                                                                                                                                                                                                                                     |
+| `settledAt`   | number?                                                                | Settlement time, milliseconds since the Unix epoch; present once settled.                                                                                                                                                                                                                 |
+| `resultPath`  | string?                                                                | The task's result spill or output file ([agent-tool.md, result contract](agent-tool.md#result-contract); [script-tool.md, timeout and delivery](script-tool.md#timeout-delivery); [bash-tool.md, output capture](bash-tool.md#output-capture)), set by the owning contract at settlement. |
+| `progress`    | `Array<{ at: number; line: string }>`                                  | Progress projection entries, in append order; at most the latest 1000, the progress cap. `at` is the append time, milliseconds since the Unix epoch.                                                                                                                                      |
+| `result`      | string?                                                                | The full settled result text; present once settled and not `interrupted`, except that a rebuilt row carries none ([task-record.md, rebuild](task-record.md#rebuild)).                                                                                                                     |
+| `consumed`    | boolean                                                                | Whether the completion is consumed ([cohorts and completion notification](#cohorts)).                                                                                                                                                                                                     |
+| `orphan`      | boolean                                                                | `false` at registration; `true` once adopted ([registry end and adoption](#registry-end)).                                                                                                                                                                                                |
+| `cancel`      | cancellation handler?                                                  | Set by the owning contract; present while running.                                                                                                                                                                                                                                        |
+| `browserKill` | boolean                                                                | `false` at registration; `true` once a cancel is a browser kill ([task-browser.md, kill key](task-browser.md#kill-key)).                                                                                                                                                                  |
 
 A row carries the common fields above plus exactly the kind-specific fields of its task kind:
 
@@ -62,8 +62,8 @@ A row carries the common fields above plus exactly the kind-specific fields of i
 | `bash`    | `command`     | string         | The command text of the call, unchanged; set by the owning contract.                                                                                                                         |
 
 The display label of a task row is the first line of `label` with ANSI escape sequences and
-control characters removed; the task tree widget, `Task` `list`, and the completion notification
-MUST render the display label, never the raw `label`.
+control characters removed. Every surface that shows a task row's label MUST render the display
+label, never the raw `label`.
 
 Rows MUST be kept in registration order and MUST NOT be removed while the task registry
 exists; `end` moves running and unconsumed rows out by adoption ([registry end and adoption](#registry-end)).
@@ -107,6 +107,9 @@ first committed outcome is preserved.
 
 ## 5. Cohorts and completion notification {#cohorts}
 
+A summary line of a task row is `<taskId> · <status> · <label>`, `<label>` being the display
+label ([task row](#task-row)); the completion and interrupted notifications use it.
+
 - Every row registered from one assistant message MUST carry that message's first tool-call ID
   as its cohort ID; a registration with no originating assistant message MUST get a fresh
   unique cohort ID.
@@ -114,8 +117,7 @@ first committed outcome is preserved.
   row. A pre-start rejection MUST be consumed before it settles.
 - The first time `settle` or adoption leaves no running row in a cohort, every unconsumed background
   row of the cohort whose status is `completed`, `failed`, or `cancelled` MUST be listed, one
-  summary line per row ([task-tool.md, `list`](task-tool.md#list)), using each row's
-  display label ([task row](#task-row)), in registration order, after the line `Background tasks settled:`,
+  summary line per row, in registration order, after the line `Background tasks settled:`,
   as one completion notification;
   a row whose `browserKill` is `true` and whose `status` is `cancelled` MUST have its line
   followed by ` · killed by the user from the task browser`; no message is sent when no row is
@@ -138,11 +140,11 @@ first committed outcome is preserved.
   task registry that is not live MUST send none.
 - After a rebuild ([task-record.md, rebuild](task-record.md#rebuild)), the session's task registry MUST
   send one interrupted notification when the rebuild inserted one or more `interrupted` rows: a
-  message listing those rows in registration order, one summary line per row
-  ([task-tool.md, `list`](task-tool.md#list)), after the line
+  message listing those rows in registration order, one summary line per row, after the line
   `Interrupted tasks (resume with Agent resume=<taskId>):` (`<taskId>` literally), through the same
-  `sendMessage` call shape as the completion notification. The interrupted notification MUST NOT
-  consume the rows.
+  `sendMessage` call shape as the completion notification. It MUST list only the rows the current
+  rebuild inserted, never a row an earlier rebuild inserted into the same task registry. The
+  interrupted notification MUST NOT consume the rows.
 - A `Task` `read` or `kill` follows [task-tool.md, operations](task-tool.md#operations). A browser kill follows
   [task-browser.md, kill key](task-browser.md#kill-key).
 
@@ -153,8 +155,8 @@ first committed outcome is preserved.
   own. Recovery attempts replace it.
 - When an attempt ends, the attempt's task registry ends and adopts per [registry end and adoption](#registry-end) before the next
   attempt attaches. An attempt that ends normally holds no running row
-  ([agent-tool.md, child session](agent-tool.md#child-session)), so only a failed, cancelled, or timed-out
-  attempt leaves rows to adopt.
+  ([agent-tool.md, child session](agent-tool.md#child-session)), though its unconsumed rows are
+  still adopted.
 - `script` and `bash` rows MUST NOT have `children`.
 
 ## 7. Registry changes {#registry-changes}

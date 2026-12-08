@@ -1,7 +1,7 @@
 # Task tool specification
 
 This document specifies the `Task` tool: the uniform surface for listing, reading output from,
-and cancelling tasks owned by the current session. The task is owned by [task.md](task.md); the
+and cancelling tasks owned by the invoking session. The task is owned by [task.md](task.md); the
 task row, task registry, and completion notification by [task-registry.md](task-registry.md);
 how a task runs, produces output, and cancels is
 owned by the tool that registered it ([agent-tool.md](agent-tool.md),
@@ -71,11 +71,12 @@ Returns a point-in-time snapshot of `taskId`:
   the groups; and a final `Full output: <resultPath>` line, present exactly when no line of the
   preview is such a header line. A read of a rebuilt row previews its `resultPath` file text
   by this same rule.
-  A rebuilt row carries no `result` ([task-record.md, rebuild](task-record.md#rebuild)): its text is
+  For a rebuilt row ([task-record.md, rebuild](task-record.md#rebuild)): its text is
   the content of the `resultPath` file when it carries one, and otherwise the single line
   `(result not retained; resume with Agent resume=<taskId>)`.
-- When a settled row carries no `result` and its preview needs the text of its `resultPath`
-  file, and that file cannot be read, the call MUST return a tool error whose text is
+- When a settled row carries no `result` and its preview needs the text of the file at its
+  `resultPath` — the row's result spill or output file ([task-registry.md, task row](task-registry.md#task-row)) —
+  and that file cannot be read, the call MUST return a tool error whose text is
   `cannot read the result file <resultPath>: <error>`, `<error>` being the `message` of the
   error the read threw, or that error converted to a string when it carries no string
   `message`. Such a read MUST NOT `consume` the row.
@@ -99,17 +100,14 @@ Invokes the task row's cancellation handler and MUST `consume` the row, whatever
 
 Returns all task rows owned by the invoking session in registration order.
 
-The summary line of a task row is `<taskId> · <status> · <label>`, where `<label>` is the
-display label ([task-registry.md, task row](task-registry.md#task-row)); the completion and interrupted
-notifications use it ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)).
-
 - One list line per task: `<taskId> · <status> · <elapsed> · <figures> · <label>`, with
   `<figures> · ` left out when `<figures>` is empty, where:
   - `<elapsed>` is the duration from the row's `startedAt` to its `settledAt`, or to the time of
     the call while it has none, rendered as `<elapsed>` of [task.md, task tree widget](task.md#task-tree-widget).
+  - `<label>` is the row's display label ([task-registry.md, task row](task-registry.md#task-row)).
   - `<figures>` is taken from the row's ledger row ([task-ledger.md, ledger row](task-ledger.md#ledger-row)), read once per call after the checks of [tool registration surface](#registration) have passed: for an `agent`
-    row, `<turns> <unit> · $<cost>` of its own usage, `<unit>` being `turn` when `turns` is 1,
-    else `turns`; then, when the ledger row has at least one descendant, `total $<total>` of its
+    row, `<turns> <unit> · $<cost>` of its own usage, `<unit>` as in
+    [agent-tool.md, usage](agent-tool.md#usage); then, when the ledger row has at least one descendant, `total $<total>` of its
     cumulative usage ([task-ledger.md, derived figures](task-ledger.md#derived-figures)), separated from what precedes
     it by a space, `·`, and a space. `<cost>` and `<total>` are rendered as `<cost>` of
     [agent-tool.md, usage](agent-tool.md#usage). A `script` or `bash` row without a descendant has

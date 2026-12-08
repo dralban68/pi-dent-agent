@@ -1,6 +1,6 @@
 # Task specification
 
-This document specifies the task: the supervised record of one `Agent`, `Script`, or `Bash`
+This document specifies the task: the supervised execution of one `Agent`, `Script`, or `Bash`
 invocation or one `Fleet` query dispatch, its kinds, lifecycle, task tree, and task tree widget. The task
 row, its storage, and completion notification are owned by
 [task-registry.md](task-registry.md). How a task executes, what it outputs, and how it cancels
@@ -59,8 +59,8 @@ A tool's spec states only what the working directory is used for and any default
   settled when its `status` is terminal. The owning contract sets its `label` and maps its
   outcome to `completed`, `failed`, or `cancelled`. A task is `interrupted` only by a rebuild
   ([task-record.md, rebuild](task-record.md#rebuild)) that finds its task record `running`. A task's
-  ledger row in the task ledger can also become `interrupted` when the process that ran the task
-  ends first ([task-ledger.md, settling rows of ended processes](task-ledger.md#settling)); that changes no task row.
+  ledger row in the task ledger can also become `interrupted` by the sweep or a rebuild
+  ([task-ledger.md, settling rows of ended processes](task-ledger.md#settling)); that changes no task row.
 - A task belongs to one task registry at a time; when that registry ends, the task follows
   [task-registry.md, registry end and adoption](task-registry.md#registry-end).
 
