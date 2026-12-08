@@ -28,7 +28,7 @@ export async function waitForMcpTool<T>(
   if (registered !== undefined) return registered;
   const timeoutMessage =
     session === "host"
-      ? `MCP tool "${name}" was not registered in the host session within ${MCP_TOOL_REGISTRATION_TIMEOUT_MS} ms; /mcp shows whether its server is still connecting or needs sign-in.`
+      ? `MCP tool "${name}" was not registered in the host session within ${MCP_TOOL_REGISTRATION_TIMEOUT_MS} ms.`
       : `MCP tool "${name}" was not registered in the plugin UI proxy session within ${MCP_TOOL_REGISTRATION_TIMEOUT_MS} ms; the host has it, but its server is slow to start or failed in the headless proxy.`;
   const timedOut = () => {
     const reason = options.failureDetails?.();

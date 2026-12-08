@@ -22,6 +22,7 @@ import {
   extensionShutdown,
   type InheritedExtensions,
 } from "./engine.ts";
+import type { McpStatusProbe } from "./plugin-ui/mcp-failure.ts";
 import { ProxyMcpRegistration } from "./plugin-ui/reconnect.ts";
 import type { NestedCallOutcome } from "./script-tool-calls.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
@@ -189,6 +190,20 @@ export class PluginUiToolProxy {
     const session = await this.ensureStarted();
     this.mcp ??= new ProxyMcpRegistration(session);
     return this.mcp;
+  }
+
+  /**
+   * The rejection of a registered MCP call whose owning server needs sign-in or has failed, from one
+   * bounded status read and no reconnect (specs/plugin-ui.md#tool-functions). `undefined` before the
+   * proxy session starts.
+   */
+  async mcpRejection(
+    name: string,
+    owner: string | null | undefined,
+  ): Promise<McpStatusProbe["rejection"]> {
+    if (this.session === undefined) return undefined;
+    this.mcp ??= new ProxyMcpRegistration(this.session);
+    return this.mcp.failureOf(name, owner);
   }
 
   /** Execute one proxied tool call once ready (specs/plugin-ui.md#tool-proxy). */

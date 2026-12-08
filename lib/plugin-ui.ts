@@ -16,7 +16,7 @@ import {
   type ScriptRunResult,
   type ScriptRunTools,
 } from "./script-runner.ts";
-import { callBoundTool, type NestedCallOutcome } from "./script-tool-calls.ts";
+import { callBoundTool, type NestedCallOutcome, type ToolCallReply } from "./script-tool-calls.ts";
 import {
   allowMatches,
   type CallableTool,
@@ -219,6 +219,17 @@ export interface PluginUiToolDeps {
   createProxy?: () => PluginUiToolProxy | undefined;
 }
 
+/**
+ * The owner of a proxied tool for the proxy's MCP wait and status read: undefined when the host
+ * reports no source (name rules apply), the namespace alias for builtin:mcp, else null
+ * (specs/plugin-ui.md#tool-proxy).
+ */
+function proxiedOwner(tool: SessionToolInfo): string | null | undefined {
+  const source = tool.sourceInfo?.path;
+  if (source === undefined) return undefined;
+  return source === "builtin:mcp" ? (tool.namespace?.aliases?.[0] ?? null) : null;
+}
+
 function isProxiedCandidate(tool: SessionToolInfo, active?: ReadonlySet<string>): boolean {
   if (PLUGIN_UI_EXCLUDED_TOOLS.has(tool.name)) return false;
   const exposure = tool.exposure ?? "direct";
@@ -385,6 +396,154 @@ export class PluginUiController {
     let callSeq = 0;
     /** The last MCP failure a tool call of this run raised (specs/plugin-ui.md#ui-feed). */
     let mcpFailure: McpFailure | undefined;
+    /** Record a rejection's MCP failure when it names a server (specs/plugin-ui.md#ui-feed). */
+    const remember = (reply: ToolCallReply): ToolCallReply => {
+      if (!reply.ok) {
+        const failure = mcpFailureFields(reply.error);
+        if (failure?.server !== undefined) mcpFailure = failure;
+      }
+      return reply;
+    };
+    const invoke = async (
+      name: string,
+      args: unknown,
+      callSignal: AbortSignal,
+    ): Promise<ToolCallReply> => {
+      const directTool = directMap.get(name);
+      if (directTool !== undefined) {
+        const toolCallId = `ui:${id}/${++callSeq}`;
+        return callBoundTool(
+          directTool,
+          args,
+          async (_toolName, toolArgs, options) => {
+            try {
+              return await directTool.execute(
+                toolCallId,
+                toolArgs,
+                options.signal,
+                ctx.toolContext,
+              );
+            } catch (error) {
+              return {
+                result: { content: [{ type: "text", text: errorMessage(error) }] },
+                isError: true,
+              };
+            }
+          },
+          callSignal,
+        );
+      }
+
+      let proxiedTool = proxiedMap.get(name);
+      // Another extension's tool can carry an MCP-shaped name, and a shortened MCP name need not
+      // match the shape, so either signal makes the call wait (specs/plugin-ui.md#tool-proxy).
+      const registeredSource = proxiedTool?.sourceInfo?.path;
+      const isMcpCall = registeredSource === "builtin:mcp" || isMcpServerToolName(name);
+      const deadline = isMcpCall ? mcpRegistrationDeadline() : undefined;
+      if (
+        proxiedTool === undefined &&
+        lateMcpTools &&
+        deadline !== undefined &&
+        !unavailableSet.has(name) &&
+        allowMatches(allow, name)
+      ) {
+        let probe: (() => McpStatusProbe) | undefined;
+        const proxy = this.getOrCreateProxy();
+        if (proxy !== undefined) {
+          // The proxy starts for this read too, and the wait keeps running until the probe
+          // answers (specs/plugin-ui.md#tool-functions).
+          void proxy.mcpStatus().then(
+            (status) => {
+              probe = status.probeOwner(
+                name,
+                undefined,
+                () => !callSignal.aborted && performance.now() < deadline,
+              );
+            },
+            (error: unknown) => {
+              if (!callSignal.aborted) {
+                process.stderr.write(
+                  `pi-dent: Plugin UI proxy failed to start: ${errorMessage(error)}\n`,
+                );
+              }
+            },
+          );
+        }
+        try {
+          const registered = await waitForMcpTool(
+            name,
+            "host",
+            () => this.toolDeps?.allTools?.().find((tool) => tool.name === name),
+            callSignal,
+            deadline,
+            { probe: () => probe?.() ?? {} },
+          );
+          const active = this.toolDeps?.activeToolNames?.();
+          if (isProxiedCandidate(registered, active === undefined ? undefined : new Set(active))) {
+            proxiedTool = selectTools([registered], allow).bound[0];
+          }
+        } catch (error) {
+          const failure = mcpFailureFields(error);
+          return {
+            ok: false,
+            error: {
+              name: "ToolError",
+              message: errorMessage(error),
+              ...(failure === undefined
+                ? {}
+                : {
+                    code: failure.code,
+                    ...(failure.server === undefined ? {} : { server: failure.server }),
+                  }),
+            },
+          };
+        }
+      }
+      if (proxiedTool !== undefined) {
+        const proxy = this.getOrCreateProxy();
+        if (proxy === undefined) {
+          return {
+            ok: false,
+            error: { name: "Error", message: "No live host session for proxied tool call" },
+          };
+        }
+        const target = proxiedTool;
+        return callBoundTool(
+          target,
+          args,
+          async (_toolName, toolArgs, options) => {
+            const owner = proxiedOwner(target);
+            let outcome: NestedCallOutcome;
+            try {
+              outcome = await proxy.call(name, toolArgs, options.signal, deadline, owner);
+            } catch (error) {
+              // A proxy wait's MCP failure keeps its code and server (specs/plugin-ui.md#tool-functions).
+              const failure = mcpFailureFields(error);
+              return {
+                result: { content: [{ type: "text", text: errorMessage(error) }] },
+                isError: true,
+                ...(failure === undefined ? {} : { mcpFailure: failure }),
+              };
+            }
+            if (!outcome.isError) return outcome;
+            // The owning server's status names the failure, not the tool's own error text.
+            const rejection = await proxy.mcpRejection(name, owner);
+            if (rejection === undefined) return outcome;
+            return {
+              result: { content: [{ type: "text", text: rejection.message }] },
+              isError: true,
+              mcpFailure: { code: rejection.code, server: rejection.server },
+            };
+          },
+          callSignal,
+        );
+      }
+
+      return {
+        ok: false,
+        error: { name: "Error", message: `tool ${name} is unavailable in a plugin UI call` },
+      };
+    };
     return {
       names: boundNames,
       unavailableNames,
@@ -394,142 +553,7 @@ export class PluginUiController {
         mcpFailure?.server === undefined
           ? undefined
           : { code: mcpFailure.code, server: mcpFailure.server },
-      call: async (name, args, callSignal) => {
-        const directTool = directMap.get(name);
-        if (directTool !== undefined) {
-          const toolCallId = `ui:${id}/${++callSeq}`;
-          return callBoundTool(
-            directTool,
-            args,
-            async (_toolName, toolArgs, options) => {
-              try {
-                return await directTool.execute(
-                  toolCallId,
-                  toolArgs,
-                  options.signal,
-                  ctx.toolContext,
-                );
-              } catch (error) {
-                return {
-                  result: { content: [{ type: "text", text: errorMessage(error) }] },
-                  isError: true,
-                };
-              }
-            },
-            callSignal,
-          );
-        }
-
-        let proxiedTool = proxiedMap.get(name);
-        // Another extension's tool can carry an MCP-shaped name, and a shortened MCP name need not
-        // match the shape, so either signal makes the call wait (specs/plugin-ui.md#tool-proxy).
-        const registeredSource = proxiedTool?.sourceInfo?.path;
-        const isMcpCall = registeredSource === "builtin:mcp" || isMcpServerToolName(name);
-        const deadline = isMcpCall ? mcpRegistrationDeadline() : undefined;
-        if (
-          proxiedTool === undefined &&
-          lateMcpTools &&
-          deadline !== undefined &&
-          !unavailableSet.has(name) &&
-          allowMatches(allow, name)
-        ) {
-          let probe: (() => McpStatusProbe) | undefined;
-          const proxy = this.getOrCreateProxy();
-          if (proxy !== undefined) {
-            // The proxy starts for this read too, and the wait keeps running until the probe
-            // answers (specs/plugin-ui.md#tool-functions).
-            void proxy.mcpStatus().then(
-              (status) => {
-                probe = status.probeOwner(
-                  name,
-                  undefined,
-                  () => !callSignal.aborted && performance.now() < deadline,
-                );
-              },
-              (error: unknown) => {
-                if (!callSignal.aborted) {
-                  process.stderr.write(
-                    `pi-dent: Plugin UI proxy failed to start: ${errorMessage(error)}\n`,
-                  );
-                }
-              },
-            );
-          }
-          try {
-            const registered = await waitForMcpTool(
-              name,
-              "host",
-              () => this.toolDeps?.allTools?.().find((tool) => tool.name === name),
-              callSignal,
-              deadline,
-              { probe: () => probe?.() ?? {} },
-            );
-            const active = this.toolDeps?.activeToolNames?.();
-            if (
-              isProxiedCandidate(registered, active === undefined ? undefined : new Set(active))
-            ) {
-              proxiedTool = selectTools([registered], allow).bound[0];
-            }
-          } catch (error) {
-            const failure = mcpFailureFields(error);
-            if (failure?.server !== undefined) {
-              mcpFailure = { code: failure.code, server: failure.server };
-            }
-            return {
-              ok: false,
-              error: {
-                name: "ToolError",
-                message: errorMessage(error),
-                ...(failure === undefined
-                  ? {}
-                  : {
-                      code: failure.code,
-                      ...(failure.server === undefined ? {} : { server: failure.server }),
-                    }),
-              },
-            };
-          }
-        }
-        if (proxiedTool !== undefined) {
-          const proxy = this.getOrCreateProxy();
-          if (proxy === undefined) {
-            return {
-              ok: false,
-              error: { name: "Error", message: "No live host session for proxied tool call" },
-            };
-          }
-          return callBoundTool(
-            proxiedTool,
-            args,
-            async (_toolName, toolArgs, options) => {
-              try {
-                // builtin:mcp registers the original server name as its tool namespace alias.
-                const source = proxiedTool.sourceInfo?.path;
-                const owner =
-                  source === "builtin:mcp" ? proxiedTool.namespace?.aliases?.[0] : undefined;
-                return await proxy.call(
-                  name,
-                  toolArgs,
-                  options.signal,
-                  deadline,
-                  source === undefined ? undefined : (owner ?? null),
-                );
-              } catch (error) {
-                return {
-                  result: { content: [{ type: "text", text: errorMessage(error) }] },
-                  isError: true,
-                };
-              }
-            },
-            callSignal,
-          );
-        }
-
-        return {
-          ok: false,
-          error: { name: "Error", message: `tool ${name} is unavailable in a plugin UI call` },
-        };
-      },
+      call: async (name, args, callSignal) => remember(await invoke(name, args, callSignal)),
     };
   }
 
