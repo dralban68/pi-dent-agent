@@ -1608,7 +1608,8 @@ export interface EngineDeps {
    * Reports a task notification the host did not deliver (specs/task-registry.md#cohorts) and the
    * results a registry end leaves untaken (specs/task-registry.md#registry-end) through the boot
    * window's UI. A child engine is given the dispatching session's warning channel instead,
-   * prefixed `pi-dent: `, as its own `reportNotification`.
+   * prefixed `pi-dent: `, as its own `reportNotification`, except a `Fleet` query dispatch's child
+   * engine, whose registry reports nothing.
    */
   reportNotification?: ((message: string) => void) | undefined;
   /** Boot-window warnings, shared with child engines, whose Fleet warnings report through it (specs/agent-tool.md#tools). */
@@ -3379,11 +3380,13 @@ export class DispatchEngine {
         // A child's registry reports a notification it could not deliver, and the results its end
         // leaves untaken, through the dispatching session's warning channel with the texts
         // specs/task-registry.md#cohorts and specs/task-registry.md#registry-end give
-        // (specs/agent-tool.md#tools); its Bash calls the boot window's settings reader.
+        // (specs/agent-tool.md#tools); its Bash calls the boot window's settings reader. A `Fleet`
+        // query dispatch's attempt reports neither, its registry having no reporter
+        // (specs/task-registry.md#registry-end).
         const childDeps: EngineDeps = {
           bashSettings: this.bashSettings,
           reportWarning: this.deps.reportWarning,
-          reportNotification: notifyWarning,
+          reportNotification: opts.fleetQuery === true ? undefined : notifyWarning,
           builtinExtensions: this.deps.builtinExtensions,
           liveCatalog: this.liveCatalog,
           // The child's messages count in the main session's tally (specs/agent-tool.md#usage).

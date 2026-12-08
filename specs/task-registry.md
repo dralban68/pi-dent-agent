@@ -97,13 +97,17 @@ first committed outcome is preserved.
   that registry's attaching task registry, and so on, keeping `taskId`, `cohort`, and
   `consumed`, marked `orphan`, appended after the adopting registry's existing rows. An adopted row
   counts as registered at adoption. With no live task registry among them, `end` MUST `cancelAll`
-  instead, and the results of the rows running or settled and unconsumed at that moment are
-  delivered to no one: when at least one such row exists, `end` MUST report one `warning` through
-  the reporter [cohorts and completion notification](#cohorts) gives the task registry, with the
-  text `pi-dent: task results were not delivered: no live session to take over ` followed by
-  those rows' task IDs in registration order, separated by `, `. A task registry with no reporter
-  reports nothing, a `Fleet` query dispatch's included. Consumed settled rows stay in the ended
-  task registry.
+  instead. A row that has a task record ([task-record.md, lifecycle](task-record.md#lifecycle)) is
+  left out of what follows: the next start of the session rebuilds it from that record, a running
+  one as `interrupted` and resumable ([task-record.md, rebuild](task-record.md#rebuild)), so no
+  result of it is lost. Every other row running or settled and unconsumed at that moment has its
+  result delivered to no one: when at least one such row exists, `end` MUST report one `warning`
+  through the reporter [cohorts and completion notification](#cohorts) gives the task registry,
+  with the text `pi-dent: task results were not delivered: no live session to take over ` followed
+  by those rows' task IDs in registration order, separated by `, `. A task registry with no
+  reporter reports nothing. A `Fleet` query dispatch's task registry and the task registry of that
+  dispatch's attempt ([nesting](#nesting)) have none, so an `end` of either reports nothing.
+  Consumed settled rows stay in the ended task registry.
 - An adopted `agent` row keeps its `children`; the adopting registry becomes their attaching
   task registry.
 - When the owning session ends — replacement, close, or host shutdown — or on reload, its task
@@ -145,8 +149,9 @@ label ([task row](#task-row)); the completion and interrupted notifications use 
   session ([agent-tool.md, tools](agent-tool.md#tools)).
 - A session's task registry sends a completion notification into that session's conversation
   through the host `sendMessage` API with `customType` `"pi-dent-tasks"`, `display: true`,
-  `deliverAs: "followUp"`, and `triggerTurn: true`. A `Fleet` query dispatch's task registry and a
-  task registry that is not live MUST send none and report no notification failure.
+  `deliverAs: "followUp"`, and `triggerTurn: true`. A `Fleet` query dispatch's task registry, the
+  task registry of that dispatch's attempt ([nesting](#nesting)), and a task registry that is not
+  live MUST send none and report no notification failure.
 - After a rebuild ([task-record.md, rebuild](task-record.md#rebuild)), the session's task registry MUST
   send one interrupted notification when the rebuild inserted one or more `interrupted` rows: a
   message listing those rows in registration order, one summary line per row, after the line

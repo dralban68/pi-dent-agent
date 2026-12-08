@@ -87,6 +87,52 @@ test("end reports nothing when every result was delivered", () => {
   assert.deepEqual(reported, []);
 });
 
+test("end reports only the untaken results no task record keeps", () => {
+  const reported: string[] = [];
+  const root = new TaskRegistry(
+    () => undefined,
+    undefined,
+    (message) => reported.push(message),
+  );
+  // specs/task-record.md#rebuild: the next start of the session rebuilds a row with a task record,
+  // a running one as `interrupted` and resumable, so `end` does not name it as undelivered. The
+  // engine sets `recordPath` when it writes the record (specs/task-record.md#lifecycle).
+  const resumable = root.register({
+    kind: "agent",
+    cohort: "c1",
+    label: "agent",
+    background: true,
+  });
+  resumable.recordPath = "/records/report-1.task.json";
+  const script = root.register({ kind: "script", cohort: "c2", label: "spin", background: true });
+
+  root.end();
+
+  assert.deepEqual(reported, [
+    `task results were not delivered: no live session to take over ${script.taskId}`,
+  ]);
+});
+
+test("end reports nothing when every untaken result has a task record", () => {
+  const reported: string[] = [];
+  const root = new TaskRegistry(
+    () => undefined,
+    undefined,
+    (message) => reported.push(message),
+  );
+  const resumable = root.register({
+    kind: "agent",
+    cohort: "c1",
+    label: "agent",
+    background: true,
+  });
+  resumable.recordPath = "/records/report-2.task.json";
+
+  root.end();
+
+  assert.deepEqual(reported, []);
+});
+
 test("end adopts through a dead intermediate registry", () => {
   const { root } = fixture();
   const outer = root.register({ kind: "agent", cohort: "c1", label: "outer", background: true });
