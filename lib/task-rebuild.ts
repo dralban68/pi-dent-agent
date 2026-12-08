@@ -15,7 +15,8 @@ import { recordFileName, scanRecords } from "./task-record.ts";
 /**
  * A record whose taskId is already a row of the registry is skipped by `rebuild` and not counted.
  * With `ledger`, each inserted row is linked to the ledger row specs/task-ledger.md#rebuild finds,
- * which an `interrupted` row makes `interrupted`.
+ * which an `interrupted` row makes `interrupted`. The return value is the number of rows inserted,
+ * and 0 without calling `rebuild` when the scan finds no record.
  */
 export function rebuildInterruptedTasks(
   registry: TaskRegistry,

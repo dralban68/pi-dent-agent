@@ -168,8 +168,8 @@ export function startTaskWidget(registry: TaskRegistry, host: TaskWidgetHost): T
           try {
             lines = renderTaskTree(collectTaskTree(registry), Date.now(), width, paint) ?? [];
           } catch {
-            // A failing render shows an empty tree for this frame; a failed widget update reports no
-            // failure (specs/task.md#task-tree-widget).
+            // A failing render shows an empty tree until the next invalidation; a failed widget update
+            // reports no failure (specs/task.md#task-tree-widget).
           }
           cache = { width, lines };
         }

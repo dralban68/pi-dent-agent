@@ -243,6 +243,19 @@ test("session events: the derivation table, text rule, and skipped lines", () =>
   assert.equal(deriveSessionEvents("").length, 0);
 });
 
+test("session events: a timestamp is a date-time of the time-values rule", () => {
+  // specs/task-browser.md#session-events and specs/schedule-tool.md#time-values: the case of `T` and
+  // `Z` is free, and the calendar date and the second value are checked.
+  const eventsAt = (timestamp: string): SessionEvent[] =>
+    deriveSessionEvents(line({ type: "model_change", timestamp, provider: "p" }));
+  assert.equal(eventsAt("2026-01-02T03:04:05.000Z").length, 1);
+  assert.equal(eventsAt("2026-01-02t03:04:05z").length, 1, "a lowercase t and z are date-times");
+  assert.equal(eventsAt("2026-01-02T03:04:05+02:00").length, 1);
+  assert.equal(eventsAt("2026-02-30T03:04:05Z").length, 0, "no such calendar date");
+  assert.equal(eventsAt("2026-01-02T03:04:60Z").length, 0, "a second value of 60 is no date-time");
+  assert.equal(eventsAt("2026-01-02").length, 0);
+});
+
 test("details agent: sections, field order, collapsed and expanded events, padding", () => {
   const start = 1_000_000;
   const root = reg();
