@@ -164,10 +164,21 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
     `server: "<server>"`.
   - Another status, an unreadable status, or a status that names no single server: the call MUST
     keep waiting until the deadline. If registration has not occurred by then, the call rejects as
-    a `ToolError` naming the MCP tool, the host session, and the timeout, and pointing to `/mcp` to
-    check if the server is still connecting or needs sign-in, carrying
-    `code: "mcp-registration-timeout"` and, when the status read named the owning server, that
+    a `ToolError` whose message is `MCP tool "<name>" was not registered in the host session within 12000 ms.`,
+    carrying `code: "mcp-registration-timeout"` and, when the status read named the owning server, that
     `server`.
+- A registered proxied MCP call ([tool proxy](#tool-proxy)) whose nested result is `isError`, or
+  whose proxy registration wait rejects, MUST read its owning server's status once through the
+  proxy session's built-in MCP, with no reconnect, the read taking at most 1000 ms; a longer read
+  counts as unreadable. The owner follows [tool proxy](#tool-proxy). When that status reports
+  `needs sign-in`, or `failed: …`, the call MUST reject as a `ToolError` with the own properties
+  `code` (`mcp-needs-sign-in` or `mcp-server-failed`) and `server`, and a message starting
+  `MCP server "<server>" needs sign-in` or `MCP server "<server>" failed: <reason>`, `<reason>` one
+  of the reasons of [tool proxy](#tool-proxy), followed by `; tool "<name>" failed.`. That message
+  MUST carry no `/mcp` or `/login` advice. Any other status, an unreadable status, or an owner that
+  names no server leaves the call's own error unchanged, with no `code`. A proxy registration
+  timeout carries `code: "mcp-registration-timeout"` and, when the status read named the owning
+  server, that `server`. Each such rejection is the run's MCP failure ([ui feed](#ui-feed)).
 - Tool calls made by a plugin UI call write no tool log. Tasks dispatched through `Agent` or
   `Bash` register in the session's task registry as usual.
 - On settlement (normal completion, `/dent-ui cancel`, or `session_shutdown`), every in-flight
