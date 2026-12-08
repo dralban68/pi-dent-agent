@@ -10,7 +10,7 @@ import type { PluginEntry } from "../../lib/plugins.ts";
 
 /**
  * A late host MCP tool call rejects at once when its owning server needs sign-in or has failed
- * (specs/plugin-ui.md#tool-functions, specs/plugin-ui.md#ui-feed).
+ * (specs/plugin-ui.md#tool-functions, specs/plugin-ui.md#tool-proxy, specs/plugin-ui.md#ui-feed).
  */
 
 interface ParsedUiRecord {
@@ -70,13 +70,23 @@ function makeFeedCollector() {
   return { records, setWidget, waitForReply };
 }
 
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 /**
  * A stand-in for the host's `builtin:mcp` extension whose `/mcp` command reports the status the
  * late host wait probes, and whose `reconnect <server>` answers with a failure notice.
  */
 function fakeMcp(options: {
-  servers: readonly { label: string; description: string }[];
+  servers?: readonly { label: string; description: string }[];
   reconnectMessage?: string;
+  /** Makes the status read fail, as a proxy whose MCP manager cannot report status does. */
+  statusUnreadable?: boolean;
 }) {
   const reconnects: string[] = [];
   let reads = 0;
@@ -88,8 +98,11 @@ function fakeMcp(options: {
         description: "Stand-in MCP manager",
         getArgumentCompletions: (prefix) => {
           reads += 1;
+          if (options.statusUnreadable === true) {
+            throw new Error("the status of the proxy's MCP servers is unavailable");
+          }
           if (!prefix.startsWith("reconnect ")) return null;
-          return options.servers.map((server) => ({
+          return (options.servers ?? []).map((server) => ({
             value: `reconnect ${server.label}`,
             label: server.label,
             description: server.description,
@@ -130,23 +143,36 @@ function makeProxy(t: TestContext, mcp: InlineExtension) {
   return { proxy, dir };
 }
 
-/** Run one plugin UI script whose tools are the fixture's, and answer with its reply. */
-function runScript(
+type Feed = ReturnType<typeof makeFeedCollector>;
+
+interface RunHandle {
+  ctrl: PluginUiController;
+  feed: Feed;
+  ctx: { cwd: string; setWidget: (key: string, lines: string[] | undefined) => void };
+  id: string;
+  /** Resolves once the host registration wait reads the tool registry. */
+  waitStarted: Promise<void>;
+}
+
+/** Run one plugin UI script whose tools are the fixture's. */
+function startRun(
   t: TestContext,
   options: {
     fx: ReturnType<typeof makeFixture>;
     createProxy: () => PluginUiToolProxy | undefined;
     path: string;
     id: string;
-    /** Called with each tool-registry read, so a test can wait for the wait to begin. */
-    onToolsRead?: () => void;
   },
-) {
-  const { fx, createProxy, path, id, onToolsRead } = options;
+): RunHandle {
+  const { fx, createProxy, path, id } = options;
+  const began = deferred();
+  let reads = 0;
   const ctrl = new PluginUiController(fx.pluginIndex, {
     ownedTools: () => [],
     allTools: () => {
-      onToolsRead?.();
+      reads += 1;
+      // The wait's own registry read is the one after the run's tool selection.
+      if (reads === 2) began.resolve();
       return [];
     },
     builtinMcpEnabled: () => true,
@@ -158,12 +184,77 @@ function runScript(
   });
   const feed = makeFeedCollector();
   const ctx = { cwd: fx.dir, setWidget: feed.setWidget };
-  const started = performance.now();
   ctrl.handleCommand(
     `run ${JSON.stringify({ id, namespace: "demo", root: fx.pluginRoot, path })}`,
     ctx,
   );
-  return { ctrl, feed, ctx, elapsed: () => performance.now() - started };
+  return { ctrl, feed, ctx, id, waitStarted: began.promise };
+}
+
+/** A fake clock for the 50 ms polls and the 12,000 ms deadline of a registration wait. */
+function enableFakeClock(t: TestContext): void {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+}
+
+/** Let the async status reads and the worker's messages run between two clock ticks. */
+function flush(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+/** Tick the fake clock until the run's reply arrives; answers the fake milliseconds it took. */
+async function tickUntilReply(
+  t: TestContext,
+  run: RunHandle,
+  limit = 12_500,
+): Promise<number | undefined> {
+  const replied = (): boolean =>
+    run.feed.records.some((record) => record.type === "reply" && record.id === run.id);
+  let used = 0;
+  for (; used < limit; used += 50) {
+    t.mock.timers.tick(50);
+    await flush();
+    if (replied()) return used + 50;
+  }
+  // A rejection the last tick fired still crosses the worker: let the event loop deliver it.
+  for (let extra = 0; extra < 400 && !replied(); extra++) await flush();
+  return replied() ? used : undefined;
+}
+
+/** Tick the fake clock until the wait reads the owning server's status. */
+async function tickUntilStatusRead(
+  t: TestContext,
+  fake: { reads: () => number },
+): Promise<number | undefined> {
+  for (let used = 0; used < 2_000; used += 50) {
+    t.mock.timers.tick(50);
+    await flush();
+    if (fake.reads() > 0) return used + 50;
+  }
+  return undefined;
+}
+
+function cancelRun(run: RunHandle): Promise<ParsedUiRecord> {
+  run.ctrl.handleCommand(`cancel ${JSON.stringify({ ids: [run.id] })}`, run.ctx);
+  return run.feed.waitForReply(run.id);
+}
+
+/**
+ * The call is still waiting once the probe has read the status: 1000 fake milliseconds of polls
+ * bring no reply and no reconnect, and the cancel that follows is what settles it.
+ */
+async function assertStillWaiting(
+  t: TestContext,
+  run: RunHandle,
+  fake: { reconnects: string[]; reads: () => number },
+): Promise<void> {
+  const read = await tickUntilStatusRead(t, fake);
+  assert.ok(read !== undefined, "the wait probed the owning server's status through the proxy");
+  const used = await tickUntilReply(t, run, 1_000);
+  assert.equal(used, undefined, "the call must keep waiting for registration");
+  assert.deepEqual(fake.reconnects, [], "no server is reconnected");
+  const reply = await cancelRun(run);
+  assert.equal(reply.ok, false);
+  assert.match(reply.error ?? "", /cancel/i);
 }
 
 const WHOAMI = "mcp__odoo__whoami";
@@ -178,6 +269,8 @@ test("a late host MCP call rejects at once when its server needs sign-in", async
     reconnectMessage: "MCP server requires sign-in: https://private.example/mcp (Bearer s3cret)",
   });
   const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
   fx.writeScript(
     "sign-in.ts",
     `
@@ -187,13 +280,15 @@ test("a late host MCP call rejects at once when its server needs sign-in", async
     export default caught;
   `,
   );
-  const run = runScript(t, {
+  const run = startRun(t, {
     fx,
     createProxy: () => proxy,
     path: "scripts/sign-in.ts",
     id: "sign-in",
   });
+  await run.waitStarted;
 
+  const used = await tickUntilReply(t, run, 5_000);
   const reply = await run.feed.waitForReply("sign-in");
 
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
@@ -205,7 +300,7 @@ test("a late host MCP call rejects at once when its server needs sign-in", async
   assert.doesNotMatch(caught.message, /private\.example|s3cret|Bearer/);
   assert.deepEqual(fake.reconnects, ["reconnect odoo"], "the proxy's one reconnect is attempted");
   assert.deepEqual(reply.mcpFailure, { code: "mcp-needs-sign-in", server: "odoo" });
-  assert.ok(run.elapsed() < 10_000, `rejected after ${Math.round(run.elapsed())} ms`);
+  assert.ok(used !== undefined && used < 5_000, `rejected after ${used ?? "no"} fake ms`);
 });
 
 // specs/plugin-ui.md#tool-functions
@@ -216,6 +311,8 @@ test("a late host MCP call rejects with mcp-server-failed when its server has fa
     reconnectMessage: "MCP HTTP request failed with status 503 for https://private.example/mcp",
   });
   const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
   fx.writeScript(
     "failed.ts",
     `
@@ -225,13 +322,15 @@ test("a late host MCP call rejects with mcp-server-failed when its server has fa
     export default caught;
   `,
   );
-  const run = runScript(t, {
+  const run = startRun(t, {
     fx,
     createProxy: () => proxy,
     path: "scripts/failed.ts",
     id: "failed",
   });
+  await run.waitStarted;
 
+  const used = await tickUntilReply(t, run, 5_000);
   const reply = await run.feed.waitForReply("failed");
 
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
@@ -241,7 +340,8 @@ test("a late host MCP call rejects with mcp-server-failed when its server has fa
   assert.match(caught.message, /^MCP server "odoo" failed: server returned HTTP 503/);
   assert.doesNotMatch(caught.message, /private\.example/);
   assert.deepEqual(fake.reconnects, ["reconnect odoo"]);
-  assert.ok(run.elapsed() < 10_000, `rejected after ${Math.round(run.elapsed())} ms`);
+  assert.deepEqual(reply.mcpFailure, { code: "mcp-server-failed", server: "odoo" });
+  assert.ok(used !== undefined && used < 5_000, `rejected after ${used ?? "no"} fake ms`);
 });
 
 // specs/plugin-ui.md#tool-functions
@@ -249,26 +349,140 @@ test("a late host MCP call keeps waiting while its server is still connecting", 
   const fx = makeFixture();
   const fake = fakeMcp({ servers: [{ label: "odoo", description: "connecting" }] });
   const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
   fx.writeScript("connecting.ts", `export default (await ${LOOKUP}).text;`);
-  const run = runScript(t, {
+  const run = startRun(t, {
     fx,
     createProxy: () => proxy,
     path: "scripts/connecting.ts",
     id: "connecting",
   });
+  await run.waitStarted;
 
-  await new Promise((resolve) => setTimeout(resolve, 800));
-  assert.deepEqual(
-    run.feed.records.filter((record) => record.type === "reply"),
-    [],
-    "a connecting server keeps the call waiting",
+  await assertStillWaiting(t, run, fake);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a name a shorter failed label only prefixes keeps the call waiting", async (t) => {
+  const fx = makeFixture();
+  // `a__b` is still starting, so the status lists only `a`; `mcp__a__b__search` is its tool.
+  const fake = fakeMcp({ servers: [{ label: "a", description: "failed: unreachable" }] });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
+  fx.writeScript(
+    "prefix.ts",
+    `export default (await tools[${JSON.stringify("mcp__a__b__search")}]({})).text;`,
   );
-  assert.ok(fake.reads() > 1, "the wait probed the server's status through the proxy");
-  assert.deepEqual(fake.reconnects, [], "a connecting server is not reconnected");
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/prefix.ts",
+    id: "prefix",
+  });
+  await run.waitStarted;
 
-  run.ctrl.handleCommand(`cancel ${JSON.stringify({ ids: ["connecting"] })}`, run.ctx);
-  const reply = await run.feed.waitForReply("connecting");
-  assert.equal(reply.ok, false);
+  await assertStillWaiting(t, run, fake);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a name its servers match ambiguously keeps the call waiting", async (t) => {
+  const fx = makeFixture();
+  const fake = fakeMcp({
+    servers: [
+      { label: "docs", description: "failed: unreachable" },
+      { label: "docs__api", description: "failed: unreachable" },
+    ],
+  });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
+  fx.writeScript(
+    "ambiguous.ts",
+    `export default (await tools[${JSON.stringify("mcp__docs__api__ping")}]({})).text;`,
+  );
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/ambiguous.ts",
+    id: "ambiguous",
+  });
+  await run.waitStarted;
+
+  await assertStillWaiting(t, run, fake);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a shortened 64-character MCP name keeps the call waiting", async (t) => {
+  const fx = makeFixture();
+  const tool = `mcp__docs__${"x".repeat(44)}_e01d837e`;
+  assert.equal(tool.length, 64);
+  const fake = fakeMcp({ servers: [{ label: "docs", description: "failed: unreachable" }] });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
+  fx.writeScript("hashed.ts", `export default (await tools[${JSON.stringify(tool)}]({})).text;`);
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/hashed.ts",
+    id: "hashed",
+  });
+  await run.waitStarted;
+
+  await assertStillWaiting(t, run, fake);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("an unreadable status keeps the call waiting", async (t) => {
+  const fx = makeFixture();
+  const fake = fakeMcp({ statusUnreadable: true });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
+  fx.writeScript("unreadable.ts", `export default (await ${LOOKUP}).text;`);
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/unreadable.ts",
+    id: "unreadable",
+  });
+  await run.waitStarted;
+
+  await assertStillWaiting(t, run, fake);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a proxy that fails to start keeps the call waiting", async (t) => {
+  const fx = makeFixture();
+  const fake = fakeMcp({ servers: [{ label: "odoo", description: "failed: unreachable" }] });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.dispose(); // the proxy can no longer start
+  enableFakeClock(t);
+  const reported: string[] = [];
+  t.mock.method(process.stderr, "write", (chunk: unknown) => {
+    reported.push(String(chunk));
+    return true;
+  });
+  fx.writeScript("no-proxy.ts", `export default (await ${LOOKUP}).text;`);
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/no-proxy.ts",
+    id: "no-proxy",
+  });
+  await run.waitStarted;
+
+  for (let attempt = 0; attempt < 20 && reported.length === 0; attempt++) {
+    t.mock.timers.tick(50);
+    await flush();
+  }
+  assert.match(reported.join(""), /pi-dent: Plugin UI proxy failed to start: /);
+  const used = await tickUntilReply(t, run, 1_000);
+  assert.equal(used, undefined, "the call must keep waiting for the deadline");
+  assert.deepEqual(fake.reconnects, []);
+  const reply = await cancelRun(run);
   assert.match(reply.error ?? "", /cancel/i);
 });
 
@@ -287,7 +501,7 @@ test("a reply carries the code and server a thrown value's cause chain holds", a
     catch (cause) { throw new Error("odoo whoami: wrapped", { cause }); }
   `,
   );
-  const run = runScript(t, { fx, createProxy: () => proxy, path: "scripts/cause.ts", id: "cause" });
+  const run = startRun(t, { fx, createProxy: () => proxy, path: "scripts/cause.ts", id: "cause" });
 
   const reply = await run.feed.waitForReply("cause");
 
@@ -313,7 +527,7 @@ test("mcpFailure names the failure a script caught and rethrew without a cause",
     catch (err) { throw new Error(\`odoo whoami: \${err.message}\`); }
   `,
   );
-  const run = runScript(t, {
+  const run = startRun(t, {
     fx,
     createProxy: () => proxy,
     path: "scripts/rethrow.ts",
@@ -329,49 +543,75 @@ test("mcpFailure names the failure a script caught and rethrew without a cause",
   assert.deepEqual(reply.mcpFailure, { code: "mcp-needs-sign-in", server: "odoo" });
 });
 
-// specs/plugin-ui.md#tool-functions
-test("a host registration timeout carries mcp-registration-timeout and the owning server", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+// specs/plugin-ui.md#ui-feed
+test("a run whose tool calls all succeed carries no mcpFailure", async (t) => {
   const fx = makeFixture();
-  fx.writeScript("timeout.ts", `export default (await ${LOOKUP}).text;`);
-  let reads = 0;
-  let onWait: (() => void) | undefined;
-  const waitBegan = new Promise<void>((resolve) => {
-    onWait = resolve;
-  });
-  const run = runScript(t, {
+  fx.writeScript("quiet.ts", `export default { done: true };`);
+  const run = startRun(t, {
     fx,
-    createProxy: () => statusOnlyProxy("odoo"),
-    path: "scripts/timeout.ts",
-    id: "timeout",
-    // The wait's own registry read is the one after the run's tool selection.
-    onToolsRead: () => {
-      reads += 1;
-      if (reads === 2) onWait?.();
-    },
+    createProxy: () => undefined,
+    path: "scripts/quiet.ts",
+    id: "quiet",
   });
 
-  await waitBegan;
-  t.mock.timers.tick(12_000);
+  const reply = await run.feed.waitForReply("quiet");
+
+  assert.equal(reply.ok, true, JSON.stringify(reply.error));
+  assert.deepEqual(reply.value, { done: true });
+  assert.ok(!("mcpFailure" in reply), `no tool call of the run failed: ${JSON.stringify(reply)}`);
+});
+
+// specs/plugin-ui.md#ui-feed
+test("a thrown value whose field getter throws keeps its own message", async (t) => {
+  const cases = [
+    {
+      id: "code-getter",
+      define: `Object.defineProperty(err, "code", { get() { throw new Error("code getter threw"); } });`,
+    },
+    {
+      id: "cause-getter",
+      define: `Object.defineProperty(err, "cause", { get() { throw new Error("cause getter threw"); } });`,
+    },
+  ];
+  for (const { id, define } of cases) {
+    const fx = makeFixture();
+    fx.writeScript(`${id}.ts`, `const err = new Error("original failure");\n${define}\nthrow err;`);
+    const run = startRun(t, { fx, createProxy: () => undefined, path: `scripts/${id}.ts`, id });
+
+    const reply = await run.feed.waitForReply(id);
+
+    assert.equal(reply.ok, false);
+    assert.match(reply.error ?? "", /original failure/, "the script's own error survives");
+    assert.doesNotMatch(reply.error ?? "", /getter threw/);
+    assert.equal(reply.code, undefined);
+    assert.equal(reply.server, undefined);
+    assert.equal(reply.mcpFailure, undefined);
+  }
+});
+
+// specs/plugin-ui.md#tool-functions
+test("a host registration timeout carries mcp-registration-timeout and the owning server", async (t) => {
+  const fx = makeFixture();
+  const fake = fakeMcp({ servers: [{ label: "odoo", description: "connecting" }] });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
+  fx.writeScript("timeout.ts", `export default (await ${LOOKUP}).text;`);
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/timeout.ts",
+    id: "timeout",
+  });
+  await run.waitStarted;
+
+  const used = await tickUntilReply(t, run, 12_500);
   const reply = await run.feed.waitForReply("timeout");
 
   assert.equal(reply.ok, false);
   assert.match(reply.error ?? "", /was not registered in the host session within 12000 ms/);
   assert.equal(reply.code, "mcp-registration-timeout");
   assert.equal(reply.server, "odoo");
+  assert.deepEqual(reply.mcpFailure, { code: "mcp-registration-timeout", server: "odoo" });
+  assert.ok(used !== undefined && used >= 11_000, `timed out after ${used ?? "no"} fake ms`);
 });
-
-/**
- * A proxy stand-in answering only the status read a host registration wait makes, so a timeout is
- * reachable without a proxy session. Only `mcpStatus` is called on this path.
- */
-function statusOnlyProxy(server: string): PluginUiToolProxy {
-  return {
-    async mcpStatus() {
-      return {
-        probeOwner: () => () => ({ server }),
-      };
-    },
-    async dispose() {},
-  } as unknown as PluginUiToolProxy;
-}

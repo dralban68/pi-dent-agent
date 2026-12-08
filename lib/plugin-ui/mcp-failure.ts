@@ -39,8 +39,29 @@ export function isMcpFailureCode(value: unknown): value is McpFailureCode {
 }
 
 /**
+ * A value's own field, `undefined` when it has none or its getter throws
+ * (specs/plugin-ui.md#ui-feed).
+ */
+function ownField(value: object, key: string): unknown {
+  try {
+    return Object.prototype.hasOwnProperty.call(value, key) ? Reflect.get(value, key) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A value's `cause`, `undefined` when it has none or its getter throws. */
+function causeOf(value: object): unknown {
+  try {
+    return Reflect.get(value, "cause");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The MCP failure fields of a thrown value, its own or those of the first value on its `cause`
- * chain that carries a `code` (specs/plugin-ui.md#ui-feed).
+ * chain whose own `code` is an MCP failure code (specs/plugin-ui.md#ui-feed).
  */
 export function mcpFailureFields(thrown: unknown): McpFailure | undefined {
   // A chain that loops stops at the value it repeats, so the walk always ends.
@@ -49,11 +70,12 @@ export function mcpFailureFields(thrown: unknown): McpFailure | undefined {
   for (let depth = 0; depth <= MAX_CAUSE_DEPTH; depth++) {
     if (!isPlainObject(value) || seen.has(value)) return undefined;
     seen.add(value);
-    const { code, server } = value;
+    const code = ownField(value, "code");
     if (isMcpFailureCode(code)) {
+      const server = ownField(value, "server");
       return { code, ...(typeof server === "string" && server !== "" ? { server } : {}) };
     }
-    value = value.cause;
+    value = causeOf(value);
   }
   return undefined;
 }
