@@ -46,6 +46,14 @@ export class RegistryNotLiveError extends Error {
   }
 }
 
+/**
+ * Whether the session wrote a task record for the row — only a background `agent` task has one
+ * (specs/task-record.md#lifecycle) — so a rebuild restores the task and its result survives.
+ */
+function recorded(row: TaskRow): boolean {
+  return row instanceof AgentTaskRow && row.recordPath !== undefined;
+}
+
 /** What a `register` call tells the task ledger beyond the row (specs/task-ledger.md#ledger-row and specs/task-ledger.md#parent-row). */
 export interface RegisterCall {
   /** The tool call that registers the row; absent for a `Fleet` query dispatch. */
@@ -263,10 +271,14 @@ export class TaskRegistry {
 
   /**
    * specs/task-registry.md#registry-end: the rows no live task registry takes over lose their
-   * result, so `end` names them once, through the same sink as a refused notification.
+   * result, so `end` names them once, through the same sink as a refused notification. A row with
+   * a task record is left out: the next start of the session rebuilds it from that record
+   * (specs/task-record.md#rebuild).
    */
   private reportUndeliveredResults(): void {
-    const dropped = this.owned.filter((row) => row.status === "running" || !row.consumed);
+    const dropped = this.owned.filter(
+      (row) => (row.status === "running" || !row.consumed) && !recorded(row),
+    );
     if (dropped.length === 0) return;
     const taskIds = dropped.map((row) => row.taskId).join(", ");
     this.report?.(`task results were not delivered: no live session to take over ${taskIds}`);
