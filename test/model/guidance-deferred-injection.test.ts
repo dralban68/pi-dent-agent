@@ -191,9 +191,9 @@ test("a compaction during the wait leaves the deferred billing text to inject", 
 });
 
 test("a session_start whose poll ends at once adds no second copy of the billing text", async () => {
-  // specs/model-guidance.md#guidance-message: the message goes out from held billing as it stands
-  // before the poll, so a deferred injection a poll releases inside the handler finds it already on
-  // the branch.
+  // specs/model-guidance.md#guidance-message: the handler's message is computed at the event, from
+  // held billing as it stands before the poll it starts answers, so it goes out before a deferred
+  // injection that poll releases inside the handler, which then finds it already on the branch.
   const s = setup();
   s.purse.answer = () => reply({}, { status: "not-ready" });
   s.ctl.sessionStart(s.ctx());
@@ -208,15 +208,25 @@ test("a session_start whose poll ends at once adds no second copy of the billing
   s.ctl.sessionStart(s.ctx());
   await tick();
   assert.equal(s.sent.length, 2, "the branch already carries the rules and the billing text");
+  // The branch as a compaction leaves it: the guidance message goes out of its window, and the
+  // session_compact injection is still waiting on its own cached query.
+  s.branch.push({ type: "compaction" });
   // The service goes away: the poll ends without an answer and releases the deferred injection
   // while the handler still runs.
   s.purse.bus.listeners.delete("purse:query:v1");
   s.ctl.sessionStart(s.ctx());
   await tick();
-  assert.equal(s.sent.length, 2, JSON.stringify(s.sent));
+  assert.equal(s.sent.length, 3, JSON.stringify(s.sent));
+  const billing = at(s.sent, 1);
+  assert.match(billing, /^Model billing:/u);
+  assert.equal(
+    at(s.sent, 2),
+    `${billing}\n\n${PLAIN}`,
+    "one message of the billing text and the rules, not the billing text twice",
+  );
   assert.equal(
     s.sent.filter((text) => text.startsWith("Model billing:")).length,
-    1,
-    "one copy of the billing text",
+    2,
+    "one copy of the billing text per injection",
   );
 });
