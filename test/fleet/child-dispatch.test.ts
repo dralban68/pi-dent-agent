@@ -11,7 +11,12 @@ import {
   type FauxResponseStep,
 } from "@earendil-works/pi-ai/compat";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { DispatchEngine, type BootSnapshot, type ToolResult } from "../../lib/engine.ts";
+import {
+  DispatchEngine,
+  type BootSnapshot,
+  type EngineDeps,
+  type ToolResult,
+} from "../../lib/engine.ts";
 import { FleetCoordinator, type FleetEndpoint } from "../../lib/fleet.ts";
 import type { HostSession } from "../../lib/host.ts";
 import { makeFleetTool } from "../../lib/tools.ts";
@@ -145,14 +150,18 @@ function openFleet(root: string): FleetCoordinator {
   });
 }
 
-function newEngine(fleet: FleetCoordinator, boot: Partial<BootSnapshot> = {}): DispatchEngine {
+function newEngine(
+  fleet: FleetCoordinator,
+  boot: Partial<BootSnapshot> = {},
+  deps: EngineDeps = engineDeps(),
+): DispatchEngine {
   return new DispatchEngine(
     { ...bootSnapshot(), ...boot },
     () => undefined,
     fleet,
     undefined,
     undefined,
-    engineDeps(),
+    deps,
   );
 }
 
@@ -732,6 +741,39 @@ test("a child registration the closed store skips warns about the store, not ano
     notices.some((notice) => notice.includes("already owned")),
     false,
     "a closed store is not another live boot window",
+  );
+});
+
+test("a Fleet child warning reaches the boot window's reporter with one prefix", async () => {
+  // specs/agent-tool.md#tools: the warning is one warning-level notification, before the
+  // reporter that shows it adds `pi-dent:`.
+  const { root, sessionFile } = newRoot();
+  const fleet = openFleet(root);
+  registerMain(fleet, root);
+  const host = mainHost(root, sessionFile);
+  fleet.close();
+  faux.setResponses([() => fauxAssistantMessage("done without a record")]);
+  // The main engine's reporter prefixes the text it shows (index.ts reportDiagnostic).
+  const shown: string[] = [];
+  const result = await newEngine(
+    fleet,
+    {},
+    {
+      ...engineDeps(),
+      reportWarning: (message: string) => shown.push(`pi-dent: ${message}`),
+    },
+  ).dispatch({
+    toolCallId: "call-reported",
+    params: { prompt: "P", task: "go" },
+    host,
+    cohortId: "cohort-reported",
+  });
+
+  assert.equal(result.isError, undefined, textOf(result));
+  assert.equal(shown.length, 1, JSON.stringify(shown));
+  assert.match(
+    at(shown, 0),
+    /^pi-dent: Fleet child registration for session [0-9a-f-]{36} skipped: the local session store is closed$/u,
   );
 });
 

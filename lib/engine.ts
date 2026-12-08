@@ -2405,9 +2405,14 @@ export class DispatchEngine {
       emitWarning(warningChannel, `pi-dent: ${message}`);
     };
     // A Fleet child warning (specs/agent-tool.md#child-session): the boot window's reporter where it has one,
-    // else the dispatching session's warning channel.
+    // which prefixes the text it shows, else the dispatching session's warning channel.
     const warnFleet = (message: string): void => {
-      emitWarning(this.deps.reportWarning ?? warningChannel, `pi-dent: ${message}`);
+      const report = this.deps.reportWarning;
+      if (report === undefined) {
+        emitWarning(warningChannel, `pi-dent: ${message}`);
+        return;
+      }
+      report(message);
     };
     let childEngine: DispatchEngine | undefined;
     let unsubscribe: (() => void) | undefined;
@@ -3375,13 +3380,13 @@ export class DispatchEngine {
           this.fleet,
           this.billing,
           this.responseBus,
-          // A child's registry reports a notification it could not deliver through the dispatching
-          // session's warning channel (specs/task-registry.md#cohorts); its Bash calls the boot
-          // window's settings reader.
+          // A child's registry reports a notification it could not deliver, with the text
+          // specs/task-registry.md#cohorts gives, through the dispatching session's warning channel
+          // (specs/agent-tool.md#tools); its Bash calls the boot window's settings reader.
           {
             bashSettings: this.bashSettings,
             reportWarning: this.deps.reportWarning,
-            reportNotification: this.deps.reportWarning,
+            reportNotification: notifyWarning,
             builtinExtensions: this.deps.builtinExtensions,
             liveCatalog: this.liveCatalog,
             // The child's messages count in the main session's tally (specs/agent-tool.md#usage).
