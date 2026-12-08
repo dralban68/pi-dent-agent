@@ -207,3 +207,60 @@ test("the rules and the billing text as two messages are not injected again", ()
     "the billing text is missing from the branch",
   );
 });
+
+test("the rules count only as the guidance message just before the latest", () => {
+  // specs/model-guidance.md#guidance-message: the skip compares the deferred billing text with the
+  // message just before it, which carries the rules either alone or after a blank line.
+  assert.equal(
+    guidanceToInject(guidance, available, model, [...rulesMessage, ...billingMessage], billing),
+    undefined,
+    "the rules are the message just before the billing text",
+  );
+  assert.equal(
+    guidanceToInject(
+      guidance,
+      available,
+      model,
+      [...message("older rules"), ...rulesMessage, ...billingMessage],
+      billing,
+    ),
+    undefined,
+    "a message further back changes nothing",
+  );
+  assert.equal(
+    guidanceToInject(
+      guidance,
+      available,
+      model,
+      [...message(`${staleText}\n\nverify fast model output`), ...billingMessage],
+      billing,
+    ),
+    undefined,
+    "a billing text and the rules in one message before it",
+  );
+  assert.equal(
+    guidanceToInject(
+      guidance,
+      available,
+      model,
+      [...rulesMessage, ...message("another rule"), ...billingMessage],
+      billing,
+    ),
+    billingContent,
+    "the rules two messages back are not in effect after another one",
+  );
+});
+
+test("the rules before a compaction are not those the billing text went out after", () => {
+  // specs/model-guidance.md#guidance-message: the skip reads the messages after the latest compaction.
+  assert.equal(
+    guidanceToInject(
+      guidance,
+      available,
+      model,
+      [...rulesMessage, { type: "compaction" }, ...billingMessage],
+      billing,
+    ),
+    billingContent,
+  );
+});

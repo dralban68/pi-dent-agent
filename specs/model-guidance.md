@@ -170,8 +170,9 @@ compaction entry — has text equal to the content.
 Because the deferred `session_start` injection carries the guidance billing text on its own, two
 injections MUST also be skipped: an injection whose content is the guidance billing text, when the
 latest message's text begins with it; and an injection of content with guidance billing text and
-rules, when the latest message is that guidance billing text and the guidance messages before it
-include those rules. Earlier `pi-dent-model-guidance` messages are not compared otherwise.
+rules, when the latest message's text is that guidance billing text and the text of the guidance
+message just before it is those rules — equal to them, or ending with a blank line followed by
+them. No earlier `pi-dent-model-guidance` message is compared otherwise.
 
 The extension MUST register a host message renderer for `"pi-dent-model-guidance"`. Collapsed, it
 renders one line: `[pi-dent-model-guidance]` in the theme colour `customMessageLabel`, bold, then

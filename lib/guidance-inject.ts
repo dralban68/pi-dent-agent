@@ -55,7 +55,7 @@ function guidanceTexts(branch: Branch): string[] {
  * Determine the guidance message content to inject into the main session, or
  * undefined if no content is produced (guidanceContent is empty) or the branch
  * already holds it: as its latest guidance message, or as the guidance billing
- * text of the deferred `session_start` injection followed by the rules
+ * text of the deferred `session_start` injection whose predecessor is the rules
  * (specs/model-guidance.md#guidance-message).
  */
 export function guidanceToInject(
@@ -76,8 +76,13 @@ export function guidanceToInject(
   }
   const billingText = childGuidance(guidance, available, billing);
   const rules = sessionRules(guidance, model).join("\n\n");
+  // The rules count as in effect only from the guidance message just before the latest one
+  // (specs/model-guidance.md#guidance-message).
+  const previous = earlier[0];
+  const rulesBefore =
+    previous !== undefined && (previous === rules || previous.endsWith(`\n\n${rules}`));
 
-  if (billingText !== "" && rules !== "" && latest === billingText && earlier.includes(rules)) {
+  if (billingText !== "" && rules !== "" && latest === billingText && rulesBefore) {
     return undefined;
   }
 
