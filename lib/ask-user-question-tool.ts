@@ -202,7 +202,7 @@ export function validateAskQuestions(params: unknown): AskValidation {
 
 /** The no-UI result text (specs/ask-user-question-tool.md#other-results). */
 export const ASK_USER_NO_UI_TEXT =
-  "AskUserQuestion is unavailable: this session has no interactive terminal UI. Ask in your reply instead.";
+  "AskUserQuestion is unavailable: this session has no user interface. Ask in your reply instead.";
 /** The dismissed result text (specs/ask-user-question-tool.md#other-results). */
 export const ASK_USER_DISMISSED_TEXT =
   "The user declined to answer the questions. Proceed on your own judgement, or ask in your reply.";

@@ -229,7 +229,7 @@ invoking session — executed by a dispatch on the target:
   ([agent-tool.md, tools](agent-tool.md#tools)) and MUST contain only the read-only tools
   `read`, `grep`, `find`, and `ls` present in the target's tool cap.
   Its `prompt` is exactly
-  `You are answering a Fleet query from a sibling session in an isolated child session. Inspect the workspace and answer concisely.`;
+  `You are answering a Fleet query from another session in an isolated child session. Inspect the workspace and answer concisely.`;
   its model and thinking resolve from the dispatching-session tier
   ([agent-tool.md, model and thinking](agent-tool.md#model-thinking)).
 - Delivered queries run concurrently, without a per-target limit. A query is delivered and run

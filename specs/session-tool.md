@@ -21,7 +21,7 @@ Any supplied parameter MUST be rejected by the schema, before the tool runs ([ta
 
 The report describes the invoking session: the main session, or the child session whose tool
 call invoked it — never its dispatching session. If the call has no session ID, it MUST
-immediately fail as a tool error with the text `no live session identity for Session`, before
+immediately fail as a tool error with the text `no session ID for Session`, before
 gathering other report data. A call MUST NOT change session state; its report query
 ([billing.md, report query](billing.md#report-query)) updates held billing only.
 

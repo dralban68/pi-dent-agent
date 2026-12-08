@@ -459,7 +459,7 @@ The user answered your questions:
 
 | Result    | `isError` | `terminate` | Text                                                                                                                                 |
 | --------- | --------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| no-UI     | `true`    | unset       | `AskUserQuestion is unavailable: this session has no interactive terminal UI. Ask in your reply instead.`                            |
+| no-UI     | `true`    | unset       | `AskUserQuestion is unavailable: this session has no user interface. Ask in your reply instead.`                                     |
 | dismissed | unset     | unset       | `The user declined to answer the questions. Proceed on your own judgement, or ask in your reply.`                                    |
 | stopped   | unset     | `true`      | `The user declined to answer the questions and stopped the agent run. Do not assume an answer; end your turn and wait for the user.` |
 | aborted   | `true`    | unset       | `The questions were withdrawn because the agent run was aborted; the user did not answer.`                                           |

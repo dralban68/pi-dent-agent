@@ -1774,7 +1774,7 @@ export class DispatchEngine {
         toolCallId: `query-${query.correlationId}`,
         params: {
           prompt:
-            "You are answering a Fleet query from a sibling session in an isolated child session. Inspect the workspace and answer concisely.",
+            "You are answering a Fleet query from another session in an isolated child session. Inspect the workspace and answer concisely.",
           task: query.body,
           background: false,
         },

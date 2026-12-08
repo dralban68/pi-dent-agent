@@ -53,8 +53,8 @@ condition on the arguments is the tool's.
 The checks the schema cannot express MUST reject the call as a pre-start rejection ([timeout, termination, and delivery](#timeout-delivery)),
 checked in this order, the first failure reported:
 
-- The host session that invoked the call; the failure text is verbatim
-  `pi-dent: no live host session for the Bash call`.
+- The invoking session ([task.md, host terms](task.md#host-terms)); the failure text is
+  verbatim `pi-dent: no invoking session for the Bash call`.
 - The `cwd` check of [task.md, the `cwd` parameter](task.md#cwd-parameter).
 - A shell that cannot be resolved ([execution model](#execution-model)).
 

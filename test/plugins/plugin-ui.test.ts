@@ -685,14 +685,14 @@ test("handles undefined return, process.exit(0), non-zero exit, thrown errors, n
     assert.equal(rFn.ok, false);
     assert.equal(
       rFn.error,
-      "Return value must be a JSON value — it was a function; export the value itself (call the function top-level and export default its result)",
+      "Return value must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and export default its result)",
     );
 
     assert.equal(rNan.ok, false);
-    assert.equal(rNan.error, "Return value must be a JSON value (got number)");
+    assert.equal(rNan.error, "Return value must be a JSON-compatible value (got number)");
 
     assert.equal(rSym.ok, false);
-    assert.equal(rSym.error, "Return value must be a JSON value (got symbol)");
+    assert.equal(rSym.error, "Return value must be a JSON-compatible value (got symbol)");
 
     assert.equal(rExact.ok, true);
     assert.equal(typeof rExact.value, "string");
@@ -703,10 +703,10 @@ test("handles undefined return, process.exit(0), non-zero exit, thrown errors, n
 
     assert.equal(rSend.ok, true);
     assert.deepEqual(rSend.value, [
-      "UI message data must be a JSON value (got undefined)",
-      "UI message data must be a JSON value (got symbol)",
-      "UI message data must be a JSON value (got number)",
-      "UI message data must be a JSON value — it was a function; export the value itself (call the function top-level and export default its result)",
+      "UI message data must be a JSON-compatible value (got undefined)",
+      "UI message data must be a JSON-compatible value (got symbol)",
+      "UI message data must be a JSON-compatible value (got number)",
+      "UI message data must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and export default its result)",
       `UI message data exceeds ${PLUGIN_UI_PAYLOAD_CAP_BYTES} bytes`,
     ]);
     const sentMessages = feed.records.filter((r) => r.id === "r-send" && r.type === "message");

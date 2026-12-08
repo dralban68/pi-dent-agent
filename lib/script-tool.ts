@@ -435,7 +435,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
       };
 
       const host = deps.hostProvider();
-      if (!host) return reject("pi-dent: no live host session for the Script call");
+      if (!host) return reject("pi-dent: no invoking session for the Script call");
 
       // specs/script-tool.md#validation, in order: cwd (specs/task.md#cwd-parameter), then the plugin source.
       const resolvedCwd = resolveCwdParam(params.cwd, host.cwd());

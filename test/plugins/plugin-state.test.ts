@@ -161,11 +161,11 @@ test("enforces validation rules, stable PluginStateError codes, and exact error 
     );
     await assert.rejects(
       () => setPluginState(ws, "k", undefined),
-      expectCode("INVALID_VALUE", "State value must be a JSON value"),
+      expectCode("INVALID_VALUE", "State value must be a JSON-compatible value"),
     );
     await assert.rejects(
       () => setPluginState(ws, "k", Number.NaN),
-      expectCode("INVALID_VALUE", "State value must be a JSON value"),
+      expectCode("INVALID_VALUE", "State value must be a JSON-compatible value"),
     );
     await assert.rejects(
       () => setPluginState(ws, "k", "x".repeat(PLUGIN_STATE_VALUE_CAP_BYTES - 1)),

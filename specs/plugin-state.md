@@ -109,7 +109,7 @@ these exact `code` and `message` values (`<store>` is `<scope>/<namespace>`):
 | Key not a non-empty string        | `INVALID_KEY`            | `State key must be a non-empty string`                  |
 | Key length > 256                  | `INVALID_KEY`            | `State key exceeds 256 characters`                      |
 | Key contains `\0`                 | `INVALID_KEY`            | `State key must not contain null characters`            |
-| Value not a JSON-compatible value | `INVALID_VALUE`          | `State value must be a JSON value`                      |
+| Value not a JSON-compatible value | `INVALID_VALUE`          | `State value must be a JSON-compatible value`           |
 | Value size > 262,144 bytes        | `VALUE_TOO_LARGE`        | `State value exceeds 262144 bytes`                      |
 | Store size > 5,242,880 bytes      | `STORE_TOO_LARGE`        | `State store exceeds 5242880 bytes`                     |
 | Unreadable store file             | `STORE_UNREADABLE`       | `Plugin state store unreadable (<store>): <cause>`      |

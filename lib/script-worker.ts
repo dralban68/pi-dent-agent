@@ -308,8 +308,8 @@ const UI_PAYLOAD_CAP_BYTES = 262_144;
  */
 const nonJsonValueMessage = (value: unknown, label: string): string =>
   typeof value === "function"
-    ? `${label} must be a JSON value — it was a function; export the value itself (call the function top-level and export default its result)`
-    : `${label} must be a JSON value (got ${typeof value})`;
+    ? `${label} must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and export default its result)`
+    : `${label} must be a JSON-compatible value (got ${typeof value})`;
 const serializeUiJson = (value: unknown, label: string): string => {
   if (!isJsonCompatible(value)) {
     throw new Error(nonJsonValueMessage(value, label));

@@ -361,7 +361,7 @@ test("Session: a call with no session ID fails before reporting anything", async
   const first = res.content[0];
   assert.equal(
     first?.type === "text" ? first.text : "",
-    "no live session identity for Session",
+    "no session ID for Session",
     "specs/session-tool.md#result: the failure is the call's whole result",
   );
 });

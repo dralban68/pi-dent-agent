@@ -143,16 +143,16 @@ function validateKey(key: unknown): string {
 
 function validateValueJson(value: unknown): string {
   if (!isJsonCompatible(value)) {
-    throw new PluginStateError("INVALID_VALUE", "State value must be a JSON value");
+    throw new PluginStateError("INVALID_VALUE", "State value must be a JSON-compatible value");
   }
   let json: string | undefined;
   try {
     json = JSON.stringify(value);
   } catch {
-    throw new PluginStateError("INVALID_VALUE", "State value must be a JSON value");
+    throw new PluginStateError("INVALID_VALUE", "State value must be a JSON-compatible value");
   }
   if (typeof json !== "string") {
-    throw new PluginStateError("INVALID_VALUE", "State value must be a JSON value");
+    throw new PluginStateError("INVALID_VALUE", "State value must be a JSON-compatible value");
   }
   if (Buffer.byteLength(json, "utf8") > PLUGIN_STATE_VALUE_CAP_BYTES) {
     throw new PluginStateError(
