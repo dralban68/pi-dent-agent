@@ -22,8 +22,6 @@ name-char        = <any character except whitespace, "/", and ":">
 thinking-level   = "off" / "minimal" / "low" / "medium" / "high" / "xhigh" / "max"
 ```
 
-Whitespace is every character the ECMAScript pattern `\s` matches ([ECMA-262]).
-
 The grammar is closed: every model string parses to exactly one descriptor or fails. A class
 name MUST be non-empty and MUST contain no whitespace, `/`, or `:`. `model-id` is further
 constrained by [concrete selector](#concrete-selector). Class names are
@@ -169,8 +167,6 @@ descriptor (round-trip).
 
 ## 7. Normative references {#references}
 
-- [ECMA-262] ECMAScript Language Specification, 14th edition (June 2023), Ecma International:
-  Regular Expressions (the `\s` class), for whitespace in [grammar](#grammar).
 - [RFC 5234] Augmented BNF for Syntax Specifications: ABNF (STD 68), D. Crocker, P. Overell,
   2008: the grammar notation of [grammar](#grammar).
 

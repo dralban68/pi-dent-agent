@@ -46,7 +46,7 @@ The `modelGuidance` root key loads and merges per the
   layer MUST load before a key of a lower-priority layer (`project`, then `global`, then `bundled`
   per [config-file.md, layers](config-file.md#layers)), and within one layer the first in the
   object's key order MUST load; each other key MUST produce one diagnostic and be skipped
-  ([model-string.md, grammar](model-string.md#grammar)).
+  ([config-file.md, attribution](config-file.md#attribution)).
 - Regular expressions are ECMAScript regular expressions ([ECMA-262]) compiled with the `u` flag
   and no other flag, and are unanchored: a value matches when the expression matches any
   substring.
@@ -69,7 +69,7 @@ The guided models of a model list are the model entries whose keyed `provider/id
 `provider/id` of at least one model of the list and, when the key carries a thinking level, at
 least one such model supports that level, decided per [model-string.md, thinking precedence](model-string.md#thinking-precedence). Each guided model is identified by its key in canonical serialization
 ([model-string.md, canonical serialization](model-string.md#serialization)) and carries its entry's `when`; guided models are
-ordered by identifier in ascending ASCII order. A model entry failing either condition is
+ordered by identifier in lexicographic order. A model entry failing either condition is
 omitted. Without a model runtime the list is empty, so there are no guided models.
 
 The model list is the inventory for the dispatch restriction ([dispatch restriction](#dispatch-restriction)) and the configured

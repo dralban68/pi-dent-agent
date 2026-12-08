@@ -97,11 +97,16 @@ limited to its last 24000 UTF-16 code units, with no truncation marker. When thi
 input, the command MUST show the `info` notification
 `Recap input limited to the most recent <limit> characters.`, deriving `<limit>` from this bound.
 
-`recapModel` is configured per [config-file.md, format](config-file.md#format); a value ignored at
-boot counts as absent. Resolution MUST use [model-string.md, resolution](model-string.md#resolution),
-against the full host inventory. An absent setting, failed resolution, or a resolved model
-without configured authentication MUST select the session's current model and current thinking
-level. If a present setting cannot be used, the command MUST show
+`recapModel`, a root key of the configuration file ([config-file.md, format](config-file.md#format)),
+optionally selects the model for `/recap`. When present it MUST be a model string satisfying
+[model-string.md, grammar](model-string.md#grammar) and
+[model-string.md, components](model-string.md#components). An invalid value MUST produce one boot
+diagnostic naming `recapModel` and its owning file ([config-file.md, attribution](config-file.md#attribution)),
+and MUST be ignored; a value ignored at boot counts as absent. Inventory, class and authentication
+checks occur on invocation, not at boot. Resolution MUST use
+[model-string.md, resolution](model-string.md#resolution), against the full host inventory. An
+absent setting, failed resolution, or a resolved model without configured authentication MUST
+select the session's current model and current thinking level. If a present setting cannot be used, the command MUST show
 `Recap model unavailable; using the session model.` at `warning` level. An absent setting uses
 the current model without a notice. Otherwise the resolved thinking level MUST be used. If
 neither selection provides a model, the command MUST show `Recap failed.` at `error` level.

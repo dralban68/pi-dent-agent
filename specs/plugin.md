@@ -13,7 +13,7 @@ The plugin root is the plugin directory, the resolved `path` of its `plugins` en
 | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `plugin.json`                          | Required. JSON object; the plugin manifest of [plugin manifest](#plugin-manifest).                  |
 | `context.md`                           | Optional. Plugin context per [plugin context](#plugin-context); not a resource.                     |
-| `README.md`                            | Optional. Plugin README per [plugin README](#plugin-readme); a resource.                            |
+| `README.md`                            | Optional. Plugin README per [plugin README](#plugin-readme); not a resource.                        |
 | `commands/*.md`                        | Optional. Markdown resources, one file per resource, flat (no subdirectory traversal).              |
 | `agents/*.md`                          | Optional. Markdown resources, one file per resource, flat (no subdirectory traversal).              |
 | `skills/<name>/SKILL.md`               | Optional. Skill layout per [skill.md, skill files](skill.md#skill-files).                           |
@@ -44,37 +44,37 @@ which are not plugin resources.
 - `plugin.json` is parsed as JSON ([RFC 8259]); a comment is a parse failure.
 - A plugin manifest that fails to parse, or lacks a valid `name`, MUST cause the plugin to
   be skipped with one diagnostic naming the directory.
-- A `displayName` or `icon` that is not valid MUST be ignored as if absent, with one warning
+- A `displayName` or `icon` that is not valid MUST be ignored as if absent, with one
   diagnostic naming the plugin manifest and the key (`invalid displayName ignored` or `invalid icon ignored`); the plugin still loads. The namespace stays the plugin's identity.
 - Unknown plugin manifest keys follow the unknown-key rule
   ([config-file.md, format](config-file.md#format)).
 - An unknown key inside an `author` object follows the unknown-key rule
   ([config-file.md, format](config-file.md#format)) as well; its diagnostic names the plugin manifest.
-- `mcpServers`, when present and not a plain JSON object, MUST be ignored with one warning
+- `mcpServers`, when present and not a plain JSON object, MUST be ignored with one
   diagnostic naming the plugin manifest. When it is a plain JSON object, its entries are checked
-  in ascending UTF-16 code-unit order of their key `<name>`:
+  in lexicographic order of their key `<name>`:
   - `<name>` MUST be non-empty with no whitespace, `:`, or `/`, and its value MUST be a plain
-    JSON object; otherwise the entry MUST be skipped with one warning diagnostic naming the
+    JSON object; otherwise the entry MUST be skipped with one diagnostic naming the
     plugin manifest and `<name>`.
   - Unknown keys inside a server entry follow the unknown-key rule
     ([config-file.md, format](config-file.md#format)); their diagnostic names the plugin manifest.
   - `url` (required string) MUST contain no whitespace and MUST parse as an `https:` URL with a
     non-empty host (`http:`, `file:`, local commands, and sockets are forbidden); otherwise the
-    entry MUST be skipped with one warning diagnostic.
+    entry MUST be skipped with one diagnostic.
   - `headers` (optional object), when present, MUST be a plain JSON object mapping non-empty
     header names to string values; any value starting with `!` (no local command execution) or
     containing `$` (the host expands `$NAME` and `${NAME}` in header values from the
     environment, so a manifest must not read it) MUST be rejected; otherwise the entry MUST be
-    skipped with one warning diagnostic.
+    skipped with one diagnostic.
   - `auth` (optional string), when present, MUST be `"oauth"`; any other value MUST cause the
-    entry to be skipped with one warning diagnostic.
+    entry to be skipped with one diagnostic.
   - `oauth` (optional object), when present, is valid only when `auth` is `"oauth"` and MUST be a
     plain JSON object with `clientId` (required non-blank string), optional `scope` (non-blank
     string), and optional `callbackUrl` (string parsing as an `https:` URL or an `http:`
     `localhost`/`127.0.0.1`/`[::1]` URL with no whitespace, credentials, or fragment); unknown
     keys inside `oauth` follow the unknown-key rule ([config-file.md, format](config-file.md#format))
     naming the plugin manifest; any other value or missing `auth: "oauth"` MUST cause the entry
-    to be skipped with one warning diagnostic.
+    to be skipped with one diagnostic.
   - `description` (optional string): a non-string value is ignored.
 - A plugin manifest declares no other capabilities: a plugin contributes only the [plugin layout](#plugin-layout)
   resources and [plugin MCP servers](#mcp-servers) MCP servers.
@@ -162,11 +162,12 @@ A path that is not contained MUST be rejected.
 - The plugin catalog is the boot-snapshot index of admitted plugins by namespace. Namespace
   changes, admission, and removal MUST take effect only at the next boot and MUST NOT be observed
   mid-window, except that a namespace the catalog does not hold is resolved, for a plugin surface
-  that asks, by a late read that leaves the catalog unchanged ([live catalog](#live-catalog), which states when).
+  ([live catalog](#live-catalog) lists them), by a late read that leaves the catalog unchanged
+  ([live catalog](#live-catalog), which states when).
 - A `Plugin` or `Script` call naming a namespace the live catalog ([live catalog](#live-catalog))
   does not resolve MUST fail as a tool error whose message is
   `unknown plugin "<namespace>". Known namespaces: <list>`, `<list>`
-  being the namespaces in the boot snapshot's plugin catalog, sorted in ascending ASCII order and
+  being the namespaces in the boot snapshot's plugin catalog, sorted in lexicographic order and
   joined by `", "` (`(none)` when that catalog is empty).
 - Resource file contents and plugin scripts are read fresh at call time when accessed through
   [slash commands](#slash-commands), [plugin-tool.md](plugin-tool.md), or [script-tool.md](script-tool.md); a file reached
@@ -212,7 +213,7 @@ resolves; it is not the plugin catalog.
 - Every diagnostic of a late read — the configuration's and its plugin discovery's, in production
   order — MUST be reported once for that read, as a diagnostic produced after boot
   ([config-file.md, diagnostics](config-file.md#diagnostics)).
-- When the late read of a `Plugin` or `Script` call throws, the call MUST report one `warning`
+- When the late read of a `Plugin` or `Script` call throws, the call MUST report one
   diagnostic whose message is exactly
   `plugin: failed to read the configuration for the plugin lookup: <message>`, `<message>` being
   the thrown value's `message` when that is a string, else the thrown value converted to a string,
@@ -281,9 +282,9 @@ A plugin's context is the text of its root `context.md` file, read once into the
 - Main session: on every turn, the blocks are appended to the system prompt after the
   `<available_skills>` injection when the main session carries one ([skill-tool.md, binding and catalog injection](skill-tool.md#binding)), and whether or not the main session binds `Skill`. With no blocks, the prompt is
   unchanged.
-- Child session: the blocks are appended to the child system prompt after the `<available_skills>`
-  injection and before the session rules ([agent-tool.md, child session](agent-tool.md#child-session)). This holds for a
-  `resume` dispatch too ([agent-tool.md, continuation (`resume`)](agent-tool.md#resume)).
+- Child session: the blocks' place in the child system prompt is owned by
+  [agent-tool.md, child session](agent-tool.md#child-session). This holds for a `resume` dispatch
+  too ([agent-tool.md, continuation (`resume`)](agent-tool.md#resume)).
 - A plugin context changes no tool surface and no `noContextFiles` setting: a child still receives
   no context file of its own.
 - A diagnostic of this section is reported per [config-file.md, diagnostics](config-file.md#diagnostics), as a
@@ -299,8 +300,9 @@ no boot reads it, and it enters no boot snapshot, no system prompt and no catalo
   as [plugin context](#plugin-context) reads `context.md`: the same decoding, the same
   normalization, and the same outcomes and diagnostics, except that an empty one has neither;
   each names `README.md` in place of `context.md`. There is no size limit.
-- The README is a resource ([plugin-tool.md, path rules](plugin-tool.md#path-rules)): the `Plugin`
-  tool reads it at `README.md`, fresh on every call, verbatim, with the substitution rule of
+- The README is not a plugin resource; the `Plugin` tool reads it at `README.md`
+  ([plugin-tool.md, path rules](plugin-tool.md#path-rules)), fresh on every call, verbatim, with the
+  substitution rule of
   [plugin-tool.md, execution contract](plugin-tool.md#execution-contract).
 - A README is exposed only through the plugin inventory ([shape](#shape)) and the `Plugin` tool
   ([plugin-tool.md, execution contract](plugin-tool.md#execution-contract)).
@@ -390,7 +392,7 @@ An admitted plugin is an object:
 | `agents`      | array of resources       | The plugin's entries of the agent catalog ([catalog composition](#catalog-composition)), in catalog order. `name` is the definition's `name` without the namespace, `file` is `agents/<file name>`.              |
 | `skills`      | array of resources       | The plugin's entries of the skill catalog ([catalog composition](#catalog-composition)), in catalog order. `name` is the skill's `name` without the namespace, `file` is `skills/<name>/SKILL.md`.               |
 | `scripts`     | array of resources       | The plugin scripts [plugin script listing](#script-listing) lists. `name` equals `file`; `description` is `null`.                                                                                                |
-| `mcpServers`  | array of MCP servers     | The valid `mcpServers` entries of [plugin manifest](#plugin-manifest), in ascending UTF-16 code-unit order of `name`.                                                                                            |
+| `mcpServers`  | array of MCP servers     | The valid `mcpServers` entries of [plugin manifest](#plugin-manifest), in lexicographic order of `name`.                                                                                                         |
 
 A resource is an object:
 
@@ -402,13 +404,13 @@ A resource is an object:
 
 An MCP server is an object:
 
-| Field         | Type                | Value                                                                                                              |
-| ------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `name`        | string              | The server's key in `mcpServers`.                                                                                  |
-| `url`         | string              | The server's `url` verbatim.                                                                                       |
-| `headerNames` | array of strings    | The keys of `headers` in ascending UTF-16 code-unit order (empty when absent); header values MUST NOT be included. |
-| `auth`        | `"oauth"` or `null` | `"oauth"` when `auth` is `"oauth"`, else `null`.                                                                   |
-| `description` | string or `null`    | The server's `description` when it is a string, else `null`.                                                       |
+| Field         | Type                | Value                                                                                                 |
+| ------------- | ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `name`        | string              | The server's key in `mcpServers`.                                                                     |
+| `url`         | string              | The server's `url` verbatim.                                                                          |
+| `headerNames` | array of strings    | The keys of `headers` in lexicographic order (empty when absent); header values MUST NOT be included. |
+| `auth`        | `"oauth"` or `null` | `"oauth"` when `auth` is `"oauth"`, else `null`.                                                      |
+| `description` | string or `null`    | The server's `description` when it is a string, else `null`.                                          |
 
 - A diagnostic belongs to a candidate when [plugin manifest](#plugin-manifest), [identity and namespace](#identity-namespace), [discovery](#discovery), [slash commands](#slash-commands),
   [catalog composition](#catalog-composition), [plugin context](#plugin-context) or
@@ -479,8 +481,8 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
   `mcpServers`. The host allows only letters, digits, `_`, and `-` in a server name, so a
   namespace or server name with any other character cannot register and is reported like any
   failed registration.
-- Registration runs in plugin admission order ([discovery](#discovery)), and within each plugin in ascending
-  UTF-16 code-unit order of `<name>`.
+- Registration runs in plugin admission order ([discovery](#discovery)), and within each plugin in
+  lexicographic order of `<name>`.
 - An `Agent` child session or the plugin UI tool proxy session that has at least one valid server
   to register, and whose settings do not name `-builtin:mcp`, MUST enable the host's MCP extension
   (`builtin:mcp`) in its loader even when its inherited sources do not name it yet: the built-in
@@ -489,7 +491,7 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
 - When the host settings that apply to an `Agent` child session's or the plugin UI tool proxy
   session's working directory name `-builtin:mcp` in their `extensions` setting and at least one
   admitted plugin declares a valid server, that session MUST NOT register plugin servers and MUST
-  report that once as one warning diagnostic naming `-builtin:mcp`. The main session reads no such setting: it registers its servers whatever that
+  report that once as one diagnostic naming `-builtin:mcp`. The main session reads no such setting: it registers its servers whatever that
   setting names.
 - At `session_start`, a session that registers MUST register each server by calling the host's
   `registerMcpServer` with the registered name and a config of `{ url, headers?, oauth?,
@@ -497,10 +499,10 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
   "oauth"` adds no field: signing in over OAuth is the host's default for an HTTPS server. When
   `oauth` is present, its `clientId`, `scope`, and `callbackUrl` pass through unchanged.
 - When two entries resolve to the same registered name in one session, the session MUST
-  register only the first in registration order and report each later one as one warning
+  register only the first in registration order and report each later one as one
   diagnostic naming the registered name; the host would otherwise replace the earlier server
   without a report.
-- A registration call that throws MUST be reported as one warning diagnostic naming the
+- A registration call that throws MUST be reported as one diagnostic naming the
   registered server name, and the remaining servers still register. A call that returns MUST NOT
   be reported: the host reports its own registration failures (a missing MCP handler included)
   as extension errors, and a server of the same name in `mcp.json` takes precedence over a
@@ -508,7 +510,7 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
 - Ending the session (`session_shutdown`) MUST unregister every plugin MCP registration the
   extension made in that session, so its connections close and a subsequent session registers
   cleanly.
-- An unregister call that throws MUST be reported as one warning diagnostic naming the
+- An unregister call that throws MUST be reported as one diagnostic naming the
   registered server name; the remaining servers still unregister.
 
 ## 15. Normative references {#references}

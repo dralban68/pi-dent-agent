@@ -19,10 +19,11 @@ Each file is `<name>.md`; a tool spec (`<name>-tool.md`) links its resource spec
 ## Differences
 
 - Identifiers are pi-dent's own: `pi-dent.conf`, `~/.pi/pi-dent/`, `PI_DENT_*`.
-- Root configuration keys go into `config-file.md`, the only configuration spec. Its section
-  [config-file.md, format](config-file.md#format) owns the unknown-key policy.
+- Every root configuration key is listed in [config-file.md, format](config-file.md#format), which
+  also owns the unknown-key policy; the spec the key's row names defines its value.
 - A length in characters counts UTF-16 code units unless the spec names another unit; a duration
   in whole seconds rounds down.
+- Whitespace is every character the ECMAScript pattern `\s` matches.
 - Lexicographic and ascending ASCII order compare strings by UTF-16 code unit, unless the spec
   names another collation.
 - A tool spec also registers `renderShell` where set.
@@ -32,8 +33,10 @@ Each file is `<name>.md`; a tool spec (`<name>-tool.md`) links its resource spec
   session index); a failed side write that does not carry the result (task record, output file,
   session temporary folder, agent directory); a failed widget update, host `notify` call, or
   periodic feed, sweep or prune; a billing query outcome; a wrong-typed optional manifest or
-  frontmatter field; a dangling symbolic link, an invalid basename, or an unreadable or uncontained
-  plugin command file in discovery; a bounded buffer dropping its oldest entries.
+  frontmatter field; a plugin command whose frontmatter fails to parse, registered without a
+  description, and a plugin file decoded with `U+FFFD` in place of an invalid UTF-8 sequence; a
+  dangling symbolic link, an invalid basename, or an unreadable or uncontained plugin command file
+  in discovery; a bounded buffer dropping its oldest entries.
 - `../docs/concepts.md` is non-normative; a change to a key term or its relationships updates it.
 
 ## Terms

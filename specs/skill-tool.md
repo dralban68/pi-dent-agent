@@ -12,8 +12,8 @@ body loads only on demand.
 
 - When the skill catalog of [skill.md](skill.md) is non-empty, the main session MUST register
   the tool with `name` `Skill`, `label` `Skill`, and the parameter schema of [parameter schema](#parameter-schema),
-  backed by the boot-snapshot skill catalog. A child session MUST register it when its tool cap
-  includes `Skill` ([agent-tool.md, tools](agent-tool.md#tools)).
+  backed by the boot-snapshot skill catalog. A child session MUST register it when the skill
+  catalog is non-empty and its tool cap includes `Skill` ([agent-tool.md, tools](agent-tool.md#tools)).
 - A session whose active tools include `Skill` MUST carry, appended to its system prompt after
   a blank line, exactly `<available_skills>\n<lines>\n</available_skills>`, where `<lines>` is
   one `<key> — <description>` line per skill catalog entry ([skill.md, skill files](skill.md#skill-files)),
@@ -21,7 +21,6 @@ body loads only on demand.
   space on each side. Each run of `\r\n`, `\r` or `\n` in a description is replaced by one
   space. This is appended on every main-session turn and in a child session per
   [agent-tool.md, child session](agent-tool.md#child-session). A session without `Skill` MUST carry no injection.
-  Main-session plugin context blocks follow it ([plugin.md, plugin context](plugin.md#plugin-context)).
 - A session MUST NOT expose the host's own skill store in its system prompt: on every
   main-session turn, whether or not the skill catalog is empty, pi-dent MUST clear the host's
   skill list from the turn's prompt options before the system prompt is rendered; a child session

@@ -13,7 +13,7 @@ counts as a directory; a dangling symlink is ignored silently. The frontmatter c
 skill catalog entry; the Markdown body after the frontmatter is the skill body and MUST be
 non-empty.
 
-| Scope     | Path                                     |
+| Layer     | Path                                     |
 | --------- | ---------------------------------------- |
 | `global`  | `skills/` in the global layer directory  |
 | `project` | `skills/` in the project layer directory |

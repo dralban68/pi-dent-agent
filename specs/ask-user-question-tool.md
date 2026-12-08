@@ -104,9 +104,9 @@ Each schema property carries this `description`:
 
 ### 1.4 Activation {#activation}
 
-A main session is a user session when the host reports a user interface for it, and an agent
-session otherwise ([session-tool.md, session kind](session-tool.md#session-kind)). At every `session_start`,
-before the session's first model request, the extension MUST:
+A main session is a user session or an agent session per
+[session-tool.md, session kind](session-tool.md#session-kind). At every `session_start`, before the
+session's first model request, the extension MUST:
 
 - in an agent session, remove `AskUserQuestion` from the session's active tool set through the
   host's active-tool API, leaving every other tool's activity unchanged, so that the tool is not

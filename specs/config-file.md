@@ -26,14 +26,11 @@ A missing file contributes no layer, silently. One layer alone stands as the who
 pi-dent ignores project trust and trusts the workspace: it reads the project layer whether or not
 the host marks the project as trusted.
 
-The `Script` tool reads another environment variable, `PI_DENT_SCRIPT_PACKAGES`;
-[script-tool.md, execution model](script-tool.md#execution-model) specifies it.
-
 ## 2. Format {#format}
 
 Each layer is a JSONC document ([JSONC]): JSON ([RFC 8259]) with comments and trailing commas. Its root MUST be an
 object. A layer whose parse fails or whose root is not an object MUST produce one diagnostic and
-be dropped; the remaining layer MUST still provide its values. A file-read failure other than a
+be dropped; the remaining layers MUST still provide their values. A file-read failure other than a
 missing file MUST produce one diagnostic and the layer dropped.
 
 The unknown-key rule covers the keys of an object this folder's specifications define and read
@@ -55,7 +52,7 @@ the diagnostic also names the file and the supported set.
 | `modelGuidance` | [model-guidance.md, configuration](model-guidance.md#configuration)       |
 | `taskBrowser`   | [task-browser.md, configuration](task-browser.md#configuration)           |
 | `footer`        | [footer.md, configuration](footer.md#configuration)                       |
-| `recapModel`    | This section                                                              |
+| `recapModel`    | [slash-commands.md, input and model](slash-commands.md#input)             |
 | `script`        | [script-tool.md, configuration](script-tool.md#configuration)             |
 | `terms`         | pi-dent-terms `specs/terms-tool.md`, Section 4.2                          |
 | `web`           | pi-dent-web-fetch `specs/web-fetch.md`, Section 8                         |
@@ -68,9 +65,9 @@ pi-dent MUST accept each as a root key, MUST NOT validate its value or the keys 
 NOT report an unknown key within it. Substitution ([value substitution](#value-substitution)) applies to their string values like
 any value. Merge ([merge](#merge)) and attribution ([attribution](#attribution)) apply to them like any root key.
 
-`recapModel` optionally selects the model for `/recap` ([slash-commands.md, `recap`](slash-commands.md#recap)). When present it MUST be a model string satisfying [model-string.md, grammar](model-string.md#grammar), [model-string.md, components](model-string.md#components); surrounding whitespace MUST be trimmed. An invalid value MUST produce one boot
-diagnostic naming `recapModel` and its owning file ([attribution](#attribution)), and MUST be ignored. Inventory,
-class and authentication checks occur on invocation, with fallback per [slash-commands.md, input and model](slash-commands.md#input), not boot diagnostics.
+`recapModel` optionally selects the model for `/recap` ([slash-commands.md, `recap`](slash-commands.md#recap)).
+[slash-commands.md, input and model](slash-commands.md#input) owns its value, the boot diagnostic of an
+invalid one, and its resolution.
 
 ## 3. Merge {#merge}
 
