@@ -214,6 +214,11 @@ export interface PluginUiToolDeps {
   allToolNames?: () => readonly string[];
   /** `script.tools.allow` (specs/script-tool.md#configuration); absent gives the default. */
   toolsAllow?: () => readonly string[];
+  /**
+   * Report a plugin-UI warning of this session (specs/plugin-ui.md#tool-proxy), such as a proxy that
+   * fails to start; without one the message goes to stderr.
+   */
+  reportWarning?: ((message: string) => void) | undefined;
   /** Lazily creates the parent session's long-lived tool proxy on the first proxied call. */
   createProxy?: () => PluginUiToolProxy | undefined;
 }
@@ -336,6 +341,16 @@ export class PluginUiController {
     const created = this.toolDeps?.createProxy?.();
     if (created) this.proxy = created;
     return this.proxy;
+  }
+
+  /** A proxy failure this session's user can act on (specs/plugin-ui.md#tool-proxy). */
+  private reportWarning(message: string): void {
+    const report = this.toolDeps?.reportWarning;
+    if (report !== undefined) {
+      report(message);
+      return;
+    }
+    process.stderr.write(`pi-dent: ${message}\n`);
   }
 
   private sessionToolNames(): string[] {
@@ -461,9 +476,7 @@ export class PluginUiController {
             },
             (error: unknown) => {
               if (!callSignal.aborted) {
-                process.stderr.write(
-                  `pi-dent: Plugin UI proxy failed to start: ${errorMessage(error)}\n`,
-                );
+                this.reportWarning(`Plugin UI proxy failed to start: ${errorMessage(error)}`);
               }
             },
           );

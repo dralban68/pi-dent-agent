@@ -225,7 +225,11 @@ payload cap is 262,144 bytes.
   through this proxy session's built-in MCP: the same status read, the same one reconnect per
   server, and the same sanitised failure reasons this section gives the proxy's own wait, so a host
   wait and a proxy wait for one server share the attempt. The proxy session MUST start for that read
-  even when the run makes no proxied call, and an unreadable status leaves the host wait running.
+  even when the run makes no proxied call, and an unreadable status leaves the host wait running. A
+  proxy session that fails to start for that read MUST be reported as one `warning` with the text
+  `pi-dent: Plugin UI proxy failed to start: <message>`, `<message>` the error's message, through
+  the host `notify` API ([config-file.md, diagnostics](config-file.md#diagnostics)), unless the
+  call was cancelled, and the host wait MUST run on.
 - The owner of a proxied MCP tool is the server that registers it. The proxy MUST use the server
   name the host reports for a tool whose source is the built-in MCP extension — a tool of that
   source that reports no server name, and a tool of any other source, has no owner — and, for a
@@ -252,6 +256,15 @@ payload cap is 262,144 bytes.
   reject queued calls, abort any in-flight call, wait up to `1000` ms for inherited extensions to
   complete `session_shutdown`, and dispose its proxy session so inherited extensions (including
   MCP server connections) shut down cleanly.
+- A failed abort or dispose of the proxy session MUST be reported as one `warning` through the host
+  `notify` API ([config-file.md, diagnostics](config-file.md#diagnostics)), and MUST NOT be written
+  to stderr. The text MUST be
+  `pi-dent: Plugin UI proxy failed to abort the proxy session: <message>` for a failed abort and
+  `pi-dent: Plugin UI proxy failed to dispose the proxy session: <message>` for a failed dispose,
+  `<message>` the error's message. Such a failure MUST NOT stop the remaining shutdown steps.
+
+  > Note (non-normative): a line written to stderr corrupts the prompt an interactive terminal UI
+  > draws.
 
 ## 5. UI feed {#ui-feed}
 

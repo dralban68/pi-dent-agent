@@ -2268,6 +2268,24 @@ export function formatFleetList(
   return [...lines, caveat].join("\n");
 }
 
+/** The one reply text of a query whose boot window holds no live host (specs/fleet-tool.md#query). */
+export const NO_LIVE_SESSION_QUERY_TEXT = "no live session to answer the query";
+
+/**
+ * The query answer of one boot window (specs/fleet-tool.md#query): the query runs as a dispatch on
+ * the live host the window holds for the target session; with none, the dispatch fails without
+ * starting and the reply is an error carrying `NO_LIVE_SESSION_QUERY_TEXT`.
+ */
+export function runFleetQuery<Host>(
+  host: Host | undefined,
+  run: (host: Host) => Promise<{ text: string; isError: boolean }>,
+): Promise<{ text: string; isError: boolean }> {
+  if (host === undefined) {
+    return Promise.resolve({ text: NO_LIVE_SESSION_QUERY_TEXT, isError: true });
+  }
+  return run(host);
+}
+
 /** The `compact` line of one session (specs/fleet-tool.md#list). */
 export function formatFleetCompactLine(session: FleetSessionRecord): string {
   const last = session.turns[session.turns.length - 1];
