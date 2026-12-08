@@ -414,7 +414,7 @@ export class TaskRegistry {
     return () => this.listeners.delete(listener);
   }
 
-  /** The summary line of specs/task-tool.md#list, with the display label (specs/task-registry.md#task-row). */
+  /** The summary line of specs/task-registry.md#cohorts, with the display label (specs/task-registry.md#task-row). */
   listLine(row: TaskRow): string {
     return `${row.taskId} · ${row.status} · ${labelText(row.label)}`;
   }
