@@ -1,6 +1,6 @@
 # pi extension repositories
 
-Non-normative. What a pi extension or library repository (pi-dent, pi-dent-terms, pi-dent-web-fetch, pi-dent-web-search, pi-dent-markdown, pi-dent-purse)
+Non-normative. What a pi extension or library repository (pi-dent, pi-dent-terms, pi-dent-web-fetch, pi-dent-web-search, pi-dent-office, pi-dent-markdown, pi-dent-purse)
 adds to the dev repo standard (`dev:repo-setup`). pi-dent's own manifest rules are in
 [specs/package.md](../specs/package.md).
 

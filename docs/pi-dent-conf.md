@@ -1,9 +1,9 @@
 # A sample `pi-dent.conf`
 
-A complete `pi-dent.conf` covering every root key; read it when writing yours. The format, layers,
-merge, diagnostics, and `${…}` substitution are specified in
-[specs/config-file.md](../specs/config-file.md); the table of root keys and the layer paths are
-in the [README](../README.md#configure).
+A sample touching every root key; read it when writing yours. The format, the layer paths and
+their merge order, the diagnostics, the `${…}` substitution and the table of root keys are in
+[specs/config-file.md, format](../specs/config-file.md#format) and
+[specs/config-file.md, layers](../specs/config-file.md#layers).
 
 ```jsonc
 // ~/.pi/pi-dent/pi-dent.conf — the global layer; machine-wide values.
@@ -56,6 +56,10 @@ in the [README](../README.md#configure).
   // The model /recap uses; a model string (specs/model-string.md#grammar, specs/model-string.md#components).
   "recapModel": "zai/glm-5.3-flash",
 
+  // The Script tool's options; `tools.allow` lists the tools a script may call, default ["*"]
+  // (specs/script-tool.md#configuration).
+  "script": { "tools": { "allow": ["*"] } },
+
   // The terms extension's settings (pi-dent-terms, specs/terms-tool.md, Section 4.2).
   "terms": { "checkAfterEdit": true },
 
@@ -70,6 +74,10 @@ in the [README](../README.md#configure).
     "backend": "auto",
     "order": ["exa", "perplexity", "brave", "google", "duckduckgo"],
   },
+
+  // The office extension's settings; pi-dent accepts this key without validating it
+  // (owned by the pi-dent-office package).
+  "office": {},
 }
 ```
 
@@ -95,14 +103,12 @@ plugin offers — MCP servers, slash commands, context, agents, skills — arriv
 reload, and a plugin README never does: it is documentation read on request through `Plugin` or
 the plugin inventory ([plugin.md, plugin README](../specs/plugin.md#plugin-readme)).
 
-## The configuration pi-dent is developed with
+## An excerpt from a developed configuration
 
-The real files this repository is developed with, as of this writing. The global layer carries
-what every project on the machine shares, the `dev` plugin included; this repository has no
-project layer. The plugin is loaded only here, never also as a pi package in pi's `packages`:
-its skills would then be listed twice, once without the `dev:` namespace.
-
-`~/.pi/pi-dent/pi-dent.conf`:
+Two keys from a developer's global layer, illustrative rather than a copy of any file: the values
+of `models` change with the models in use. A repository's own layer lives in its
+`.pi/pi-dent/pi-dent.conf` and wins every conflict; the global layer carries what every project on
+the machine shares.
 
 ```jsonc
 {
@@ -111,50 +117,20 @@ its skills would then be listed twice, once without the `dev:` namespace.
     // An absolute path: plugin paths do not expand `~` (specs/plugin.md#discovery).
     "dev": { "path": "<absolute path of the dev plugin checkout>" },
   },
-  // Model guidance: which models an Agent call may name, and when to pick each.
-  // The dispatcher sees these sorted by model id, so each `when` must stand alone.
+  // Model guidance: which models an Agent call may name, and when to pick each
+  // (specs/model-guidance.md#configuration). The dispatcher sees these sorted by
+  // model id, so each `when` must stand alone.
   "modelGuidance": {
     "models": {
-      "anthropic/claude-fable-5-2": {
-        "when": "Use for design docs, specifications, and debugging that two implementation attempts already failed to fix.",
-      },
-      "anthropic/claude-opus-5-5": {
-        "when": "Use to review, critique, or verify work another model produced; do not dispatch first-pass implementation here.",
-      },
-      "anthropic/claude-haiku-5-5": {
-        "when": "Use for implementation, refactors, tests, and doc edits when zai/glm-5.3-flash and deepseek/deepseek-flash are unavailable or their attempts failed, and for the implementers beyond the first two of a parallel batch. Alternate with openai-codex/gpt-6-luna from one dispatch to the next so that neither allowance runs out.",
-      },
-      "amd/DeepSeek-V4.1-Flash": {
-        "when": "Use for implementation when zai/glm-5.3-flash, deepseek/deepseek-flash, anthropic/claude-haiku-5-5 and openai-codex/gpt-6-luna are all unavailable. Dispatch at most 2 agents in parallel to it: it is rate limited.",
-      },
-      "deepseek/deepseek-flash": {
-        "when": "Use for implementation, refactors, tests, and doc edits of well-specified tasks as the second implementer of a parallel batch beside zai/glm-5.3-flash, when zai/glm-5.3-flash is unavailable, and for a second attempt on a task where its attempt failed once.",
-      },
-      "dgx/deepseek-v4-flash": {
-        "when": "Slow and free. Use for jobs of low value or low urgency that can run in the background while other work goes on, and for implementation when every other implementation model is unavailable. Do not use it for work that blocks the user. Dispatch at most 2 agents in parallel to it, and merge small edits into one call instead of many.",
-      },
-      "openai-codex/gpt-6-astra": {
-        "when": "Use for a second opinion on work another model produced, and for hard problems earlier attempts failed to solve.",
-      },
-      "openai-codex/gpt-6.1-sol": {
-        "when": "Use as the developer: design and build end to end a feature that still needs design. Do not use it for work a written spec already decides: that goes to an implementer. Its allowance is limited, so run at most one at a time unless the user asks for more.",
-      },
-      "openai-codex/gpt-6-luna": {
-        "when": "Use for implementation of well-specified tasks (refactors, tests, and doc edits) when zai/glm-5.3-flash and deepseek/deepseek-flash are unavailable or their attempts failed, and for the implementers beyond the first two of a parallel batch. Alternate with anthropic/claude-haiku-5-5 from one dispatch to the next so that neither allowance runs out.",
-      },
-      "zai/glm-5.3": {
-        "when": "Use for implementation that is well specified but too large or intricate for a flash-class implementer (many files, concurrency, a subtle refactor), and to redo a task two flash-class attempts failed. Do not use it for mechanical edits.",
-      },
-      "zai/glm-5.3-flash": {
-        "when": "Use as the default implementer: the first choice for implementation, refactors, tests, and doc edits of well-specified tasks.",
+      "zai/glm-5.4": { "when": "deep multi-step debugging with the whole codebase in view" },
+      "opencode-go/deepseek-v4.1-flash": {
+        "when": "implementation, tests and doc edits of a well-specified task",
       },
     },
-    "rules": [
-      {
-        "match": "^google/gemini-4-",
-        "rule": "You are billed per token from a small fixed budget.",
-      },
-    ],
+    "rules": [{ "match": "flash", "rule": "verify its output before relying on it" }],
   },
 }
 ```
+
+A plugin declared here is loaded only from this file, never also as a pi package in pi's
+`packages`: its skills would then be listed twice, once without its namespace.

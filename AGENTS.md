@@ -31,9 +31,9 @@ pi -ne -e ./      # run the agent with this repository's extensions only
 
 ## Rules
 
-- pi-dent owns its identifiers: `pi-dent.conf`, `~/.pi/pi-dent/`, `PI_DENT_*`.
+- pi-dent owns its identifiers ([specs/AGENTS.md](specs/AGENTS.md)).
 - One host: the pi extension. No embedded-host concepts.
-- The entry is `index.ts`, registered under `pi.extensions` in `package.json`.
+- The entry is `index.ts`, the first row of [package.md, entry list](specs/package.md#entry-list).
 - Commit no absolute home path or user name: write `<absolute path of …>`. Only `package.json`'s
   publishing fields name the owner's account; `test/repo/no-personal-paths.test.ts` enforces it.
 - Published to npm, so package.json is not private: one of the two accepted dev audit findings.
