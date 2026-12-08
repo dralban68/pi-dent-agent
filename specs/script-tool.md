@@ -556,7 +556,9 @@ type-check a script against them, and a script that misuses a tool function fail
      `Error` whose message is `tools.<name> args must be a JSON-compatible object`.
   2. It starts a nested call of the tool with `args`. When the nested call's `isError` is true,
      it rejects with an `Error` whose `name` is `ToolError` and whose message is the result's
-     text, or `tool <name> failed` when that text is empty.
+     text, or `tool <name> failed` when that text is empty; a rejection of a plugin UI call also
+     carries the MCP failure fields [plugin-ui.md, tool functions](plugin-ui.md#tool-functions)
+     owns.
   3. When the tool has an `outputSchema`, and the result has no `structuredContent`, or one that
      does not validate against the `outputSchema`, or the `outputSchema` is one the validator
      cannot evaluate, it rejects with an `Error` whose message is
