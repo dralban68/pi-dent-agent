@@ -186,7 +186,8 @@ breaks and tabs removed:
 
 `error`, `task`, `command`, `output`, and the `events` fields carry the text as the row or the
 session file holds it, with ANSI escape sequences and control characters other than line breaks
-and tabs removed and no agent-directory substitution.
+and tabs removed, and with the agent-directory substitution of
+[agent-tool.md, child session](agent-tool.md#child-session).
 
 - The feed MUST be set when the task is watched, on a registry change that changes its text, and,
   for a running `agent` row, after each read of the session file, which follows the reading rule
