@@ -6,6 +6,7 @@ import { ChildProcess } from "node:child_process";
 import * as vm from "node:vm";
 import { Writable } from "node:stream";
 import { isMcpServerToolName } from "./mcp/names.ts";
+import { mcpFailureFields } from "./plugin-ui/mcp-failure.ts";
 import { isJsonCompatible, renderReturn } from "./script-render.ts";
 import {
   deletePluginState,
@@ -145,8 +146,14 @@ const scriptConsole = new Console({
 // --- unhandled rejection ----------------------------------------------------
 // The runner settles `threw` from this message and the tool renders it
 // (specs/script-tool.md#execution-model), so the text is never duplicated onto the captured stderr.
-const reportError = (err: { name: unknown; message: unknown; stack?: unknown }) => {
+const reportError = (
+  err: { name: unknown; message: unknown; stack?: unknown },
+  thrown: unknown = err,
+) => {
   closeStateWatchers();
+  // The MCP failure fields the thrown value or its `cause` chain carries, for the run's reply
+  // (specs/plugin-ui.md#ui-feed).
+  const failure = mcpFailureFields(thrown);
   try {
     // name/message/stack are user-controllable (a thrown Error may carry a
     // non-string stack); coerce so the tool always renders text (specs/script-tool.md#result-contract).
@@ -155,6 +162,12 @@ const reportError = (err: { name: unknown; message: unknown; stack?: unknown }) 
       message: String(err.message),
       stack: String(err.stack ?? ""),
       name: String(err.name),
+      ...(failure === undefined
+        ? {}
+        : {
+            code: failure.code,
+            ...(failure.server === undefined ? {} : { server: failure.server }),
+          }),
     });
   } catch {
     // Port closed.
@@ -164,13 +177,13 @@ process.on("unhandledRejection", (reason) => {
   // The exit has settled the run; its sentinel is not a script failure.
   if (exitCalled || isScriptExit(reason)) return;
   const err = reason instanceof Error ? reason : new Error(String(reason));
-  reportError(err);
+  reportError(err, reason);
 });
 process.on("uncaughtException", (thrown: unknown) => {
   // The sentinel leaves a timer or another callback when the script calls
   // process.exit outside its own flow: the loop must keep running (specs/script-tool.md#timeout-delivery).
   if (exitCalled || isScriptExit(thrown)) return;
-  reportError(thrown instanceof Error ? thrown : new Error(String(thrown)));
+  reportError(thrown instanceof Error ? thrown : new Error(String(thrown)), thrown);
 });
 
 // --- tool functions and dent (specs/script-tool.md#tool-functions, specs/script-tool.md#calling-tool)
@@ -216,8 +229,13 @@ const onToolResult = (message: unknown): void => {
     return;
   }
   const failure = isRecord(reply) && isRecord(reply.error) ? reply.error : {};
-  const error = new Error(String(failure.message ?? "tool call failed"));
+  const error: Error & { code?: string; server?: string } = new Error(
+    String(failure.message ?? "tool call failed"),
+  );
   if (typeof failure.name === "string" && failure.name !== "Error") error.name = failure.name;
+  // The MCP failure a plugin UI tool call rejected with (specs/plugin-ui.md#ui-feed).
+  if (typeof failure.code === "string") error.code = failure.code;
+  if (typeof failure.server === "string") error.server = failure.server;
   call.reject(error);
 };
 
@@ -1239,7 +1257,7 @@ void (async () => {
     // runner's termination and the reaping of the tree it kills (specs/script-tool.md#timeout-delivery).
     if (exitCalled || isScriptExit(err)) return;
     const e = err instanceof Error ? err : new Error(String(err));
-    reportError(e);
+    reportError(e, err);
     return;
   }
   closeStateWatchers();

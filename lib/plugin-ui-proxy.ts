@@ -155,7 +155,7 @@ export class PluginUiToolProxy {
   private session: AgentSession | undefined;
   private startPromise: Promise<AgentSession> | undefined;
   private failedTools = new Map<string, string>();
-  private mcpRegistration: ProxyMcpRegistration | undefined;
+  private mcp: ProxyMcpRegistration | undefined;
   private queue: QueuedProxyItem[] = [];
   private pumping = false;
   private disposed = false;
@@ -179,6 +179,16 @@ export class PluginUiToolProxy {
   /** Start the child while a late MCP call waits for host registration. */
   async warm(): Promise<void> {
     await this.ensureStarted();
+  }
+
+  /**
+   * The proxy session's MCP status reads, starting the proxy session when needed: a late host MCP
+   * call probes its server's status through them (specs/plugin-ui.md#tool-functions).
+   */
+  async mcpStatus(): Promise<ProxyMcpRegistration> {
+    const session = await this.ensureStarted();
+    this.mcp ??= new ProxyMcpRegistration(session);
+    return this.mcp;
   }
 
   /** Execute one proxied tool call once ready (specs/plugin-ui.md#tool-proxy). */
@@ -214,8 +224,8 @@ export class PluginUiToolProxy {
     }
 
     if (mcpDeadline !== undefined) {
-      this.mcpRegistration ??= new ProxyMcpRegistration(session);
-      await this.mcpRegistration.wait(session, name, mcpServer, preparation, mcpDeadline);
+      this.mcp ??= new ProxyMcpRegistration(session);
+      await this.mcp.wait(session, name, mcpServer, preparation, mcpDeadline);
       preparation.throwIfAborted();
     }
 

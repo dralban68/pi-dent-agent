@@ -119,6 +119,8 @@ export interface ScriptRunTools {
   declarations: string;
   /** Runs one nested call; the signal aborts at settlement. */
   call: (name: string, args: unknown, signal: AbortSignal) => Promise<ToolCallReply>;
+  /** Plugin UI only: the last MCP failure a tool call of the run raised (specs/plugin-ui.md#ui-feed). */
+  mcpFailure?: () => { code: string; server: string } | undefined;
 }
 
 export interface ScriptRunResult {
@@ -135,7 +137,8 @@ export interface ScriptRunResult {
   exitReason: ScriptExitReason;
   exitCode?: number;
   durationMs: number;
-  error?: { name: string; message: string; stack: string };
+  /** The thrown value, with the MCP failure fields it or its `cause` chain carries (specs/plugin-ui.md#ui-feed). */
+  error?: { name: string; message: string; stack: string; code?: string; server?: string };
   /** Pre-validated return outcome of a plugin UI call (specs/plugin-ui.md#ui-feed). */
   uiReturn?: UiReturnOutcome;
 }
@@ -389,6 +392,8 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
               name: String(msg.name),
               message: String(msg.message),
               stack: String(msg.stack ?? ""),
+              ...(typeof msg.code === "string" ? { code: msg.code } : {}),
+              ...(typeof msg.server === "string" ? { server: msg.server } : {}),
             },
           });
           break;

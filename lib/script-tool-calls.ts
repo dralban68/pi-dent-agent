@@ -22,7 +22,15 @@ export interface ToolCallValue {
 
 export type ToolCallReply =
   | { ok: true; value: ToolCallValue }
-  | { ok: false; error: { name: string; message: string } };
+  | { ok: false; error: ToolCallFailure };
+
+/** A rejection a tool function settles with, and the MCP failure fields it may carry (specs/plugin-ui.md#ui-feed). */
+export interface ToolCallFailure {
+  name: string;
+  message: string;
+  code?: string;
+  server?: string;
+}
 
 /** The host's outcome of a nested call, as `ctx.executeTool` resolves it. */
 export interface NestedCallOutcome {
