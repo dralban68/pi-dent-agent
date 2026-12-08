@@ -205,8 +205,8 @@ attempt delivers.
 
 ## 4. Action `query` {#query}
 
-`query` is request/reply over one other session — a sibling of the invoking session or a child
-session of it — executed by a dispatch on the target:
+`query` is request/reply over one other session — a live fleet session or a child session of the
+invoking session — executed by a dispatch on the target:
 
 - The call enqueues the query `body` to the target and returns immediately with the request's
   `messageId` (statusable under [action `status`](#status)), a `correlationId` (`q-` and 8 lowercase hexadecimal
