@@ -1092,7 +1092,7 @@ export function resolvePluginResourcePath(
   const split = relativeSegments(path);
   if ("error" in split) return split;
   const { segments } = split;
-  // The plugin README is the one resource outside the resource folders (specs/plugin-tool.md#path-rules).
+  // The plugin README is the one file outside the resource folders (specs/plugin-tool.md#path-rules).
   if (path === README_FILE) return resolveContainedFile(root, segments, path);
   if (!RESOURCE_ROOTS.has(segments[0] ?? "")) {
     return {
