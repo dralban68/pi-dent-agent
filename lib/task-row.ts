@@ -205,9 +205,7 @@ export class AgentTaskRow extends TaskRow {
   readonly kind = "agent";
   /** Canonical serialization of the dispatch plan's model, set by the owning contract. */
   model?: string | undefined;
-  /** Agent identity of the dispatch. */
   agent?: string | undefined;
-  /** Task text of the dispatch. */
   task?: string | undefined;
   /** Session file of the current attempt's child session. */
   sessionPath?: string | undefined;

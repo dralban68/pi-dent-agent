@@ -233,11 +233,9 @@ export interface SessionTitle {
 export interface IndexItemRow {
   /** `item_id`, assigned by the database at insertion. */
   itemId: number;
-  /** The `file_id` of the item's file. */
   fileId: number;
   /** The session file's absolute path with symbolic links resolved. */
   path: string;
-  /** The line number of the item's entry. */
   line: number;
   /** The item's part, or the empty string when it has none. */
   part: string;
@@ -247,11 +245,8 @@ export interface IndexItemRow {
   tool: string | null;
   /** True for a `tool_result` item that is an error result. */
   isError: boolean;
-  /** The item's tool-call ID, else null. */
   callId: string | null;
-  /** The item's `time`. */
   time: number;
-  /** The entry ID of the item's entry. */
   entryId: string;
   /** The offset of the first byte of the entry's line. */
   offset: number;
@@ -292,11 +287,9 @@ export interface CatchUpOptions {
 
 /** The filters a reader applies to one session's items (specs/search-tool.md#candidates). */
 export interface ItemFilter {
-  /** Only items of this entry ID. */
   entryId?: string | undefined;
   /** Only items of this part; the empty string is an item without a part. */
   part?: string | undefined;
-  /** Only items of these kinds. */
   kinds?: readonly string[] | undefined;
   /** Only `tool_call` and `tool_result` items of this tool, compared with `A-Z` lowercased. */
   tool?: string | undefined;
@@ -368,7 +361,6 @@ export interface CandidateFilter {
   exactBound?: boolean | undefined;
   /** The other, inclusive end of a bounded time window the page holds (specs/search-tool.md#abort). */
   withinTime?: number | undefined;
-  /** Only items of these kinds. */
   kinds?: readonly string[] | undefined;
   /** Only `tool_call` and `tool_result` items of this tool, with `A-Z` lowercased. */
   tool?: string | undefined;
@@ -384,9 +376,7 @@ export interface CandidateFilter {
   trigrams?: readonly string[] | undefined;
   /** Fetch at most this many matching item IDs first and select the rows by them. */
   narrowFirst?: number | undefined;
-  /** Only these item IDs. */
   itemIds?: readonly number[] | undefined;
-  /** Only items of these files. */
   fileIds?: readonly number[] | undefined;
   /**
    * True: the files are a large part of the index, and `fileIds` only filters the
@@ -421,7 +411,6 @@ export interface CandidateFilter {
 export interface CandidatePage {
   /** The candidate rows, in ascending or descending `time` order as asked. */
   rows: IndexItemRow[];
-  /** The `files` rows of the files the rows belong to. */
   files: IndexFileRow[];
   /** With trigrams: the IDs among `rows` whose text matches every trigram; undefined without. */
   matched: ReadonlySet<number> | undefined;
@@ -445,7 +434,6 @@ export interface ContinuationOutcome {
 
 /** A continuation of catch-up the caller starts and stops (specs/search-tool.md#coverage). */
 export interface CatchUpContinuation {
-  /** Settles when the continuation ends. */
   readonly done: Promise<ContinuationOutcome>;
   /** Stop the continuation; it ends after the transaction in flight. */
   stop(): void;

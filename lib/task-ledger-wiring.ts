@@ -80,7 +80,6 @@ export interface LedgerScope {
   holder: LedgerHolder;
   /** The ledger session ID of the session (specs/task-ledger.md#schema). */
   sessionId: () => string | undefined;
-  /** The session's working directory. */
   cwd: () => string | undefined;
   /** For a child session, the row of the dispatch whose child session it is (rule 2). */
   parent?: TaskRow | undefined;

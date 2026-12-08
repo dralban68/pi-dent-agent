@@ -145,12 +145,10 @@ export class GuidanceController {
     });
   }
 
-  /** `session_compact`. */
   async sessionCompact(ctx: GuidanceContext): Promise<void> {
     await this.cachedQueryThenInject(ctx);
   }
 
-  /** `model_select`. */
   async modelSelect(ctx: GuidanceContext, model: { provider: string; id: string } | null) {
     await this.cachedQueryThenInject(ctx, model);
   }
@@ -167,7 +165,6 @@ export class GuidanceController {
     this.injectNow(ctx, modelOverride);
   }
 
-  /** `session_shutdown` of the extension instance. */
   shutdown(): void {
     this.deferred = undefined;
     this.billing?.close();

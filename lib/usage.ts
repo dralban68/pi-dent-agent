@@ -47,7 +47,6 @@ export function formatTokens(n: number): string {
   return `${Math.round(n / 1_000_000)}M`;
 }
 
-/** The three segments of `<usage>`: turns, tokens, cost. */
 function usageSegments(sum: UsageSum): [turns: string, tokens: string, cost: string] {
   const cache =
     (sum.cacheRead === 0 ? "" : ` R${formatTokens(sum.cacheRead)}`) +
@@ -59,7 +58,6 @@ function usageSegments(sum: UsageSum): [turns: string, tokens: string, cost: str
   ];
 }
 
-/** `a` plus `b`, field by field. */
 export function addUsageSums(a: UsageSum, b: UsageSum): UsageSum {
   return {
     input: a.input + b.input,

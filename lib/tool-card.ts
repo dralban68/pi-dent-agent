@@ -2,7 +2,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { cardText } from "./task-row.ts";
 import { shortenSessionDir } from "./util.ts";
 
-/** The tool card of a `Bash` or `Script` call (tool-card.md). */
+// The tool card of a `Bash` or `Script` call (specs/tool-card.md#shell).
 
 const SOURCE_LINES = 5;
 const RESULT_LINES = 10;

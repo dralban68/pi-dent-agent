@@ -24,7 +24,6 @@ export function ensureOutputDir(agentDir: string): void {
   }
 }
 
-/** The output file of `taskId` in `agentDir`. */
 export function outputPathsFor(agentDir: string, taskId: string): { outputPath: string } {
   return { outputPath: join(agentDir, "output", `${safeName(taskId)}.log`) };
 }

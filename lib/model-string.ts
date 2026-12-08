@@ -48,7 +48,6 @@ export function isThinkingLevel(value: string): value is ThinkingLevel {
   return THINKING_LEVELS.some((level) => level === value);
 }
 
-/** Final `:`-separated segment of a model id. */
 function lastSegment(id: string): string {
   const index = id.lastIndexOf(":");
   return index === -1 ? id : id.slice(index + 1);

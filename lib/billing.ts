@@ -30,12 +30,11 @@ export interface BillingBus {
   on(channel: string, handler: (data: unknown) => void): () => void;
 }
 
-/** Injectable timers (tests use a fake clock). */
-/** A started timer: calling `clear` cancels it. */
 export interface TimerHandle {
   clear(): void;
 }
 
+/** Injectable timers (tests use a fake clock). */
 export interface Timers {
   set(callback: () => void, ms: number): TimerHandle;
   clear(handle: TimerHandle | undefined): void;

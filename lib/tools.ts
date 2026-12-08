@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
-import { defineTool, keyHint, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { defineTool, keyHint } from "@earendil-works/pi-coding-agent";
 import { Text, TruncatedText } from "@earendil-works/pi-tui";
 import type { BootSnapshot, DispatchFn, ToolResult, UpdateCallback } from "./engine.ts";
 import type { HostSession } from "./host.ts";
@@ -559,7 +559,6 @@ const MAX_SETTIMEOUT_DELAY = 2_147_483_647;
 /** The tool error for a `timeout` paired with a non-`wait` action (specs/task-tool.md#registration). */
 const TIMEOUT_ONLY_WITH_WAIT = 'timeout is only valid when action is "wait"';
 
-/** The host's result for an aborted tool call. */
 const abortResult = (): ToolResult => textError("Operation aborted");
 
 /**
@@ -767,7 +766,7 @@ export interface SessionToolDeps {
   ledger?: SessionLedgerSource | undefined;
 }
 
-/** The `Session` tool (session-tool.md): a read-only report on the invoking session. */
+/** The `Session` tool (specs/session-tool.md#registration). */
 export function makeSessionTool(deps: SessionToolDeps) {
   const { guidance } = parsedModelGuidance(deps.boot.config);
   return defineTool({
@@ -1125,7 +1124,6 @@ export function makeFleetTool(deps: FleetToolDeps) {
           };
         }
 
-        // Fan-out: targets or broadcast.
         const resolvedRecipients: FleetSessionRecord[] = [];
         const seenSessionIds = new Set<string>();
         const failed: Array<{ target: string; messageId?: number; error: string }> = [];
@@ -1287,7 +1285,6 @@ export function makeFleetTool(deps: FleetToolDeps) {
         };
       }
 
-      // action === "status"
       if (typeof params.messageId !== "number" || !Number.isInteger(params.messageId)) {
         return textError('messageId is required and must be an integer for action "status"');
       }
@@ -1306,6 +1303,3 @@ export function makeFleetTool(deps: FleetToolDeps) {
     },
   });
 }
-
-/** Re-exported for engine wiring (customTools arrays). */
-export type AnyTool = ToolDefinition;

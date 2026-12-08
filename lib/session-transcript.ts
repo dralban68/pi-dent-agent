@@ -449,11 +449,9 @@ export type ItemKind =
 
 /** One searchable piece of a session entry (specs/session-transcript.md#transcript-items). */
 export interface TranscriptItem {
-  /** The item kind. */
   kind: ItemKind;
   /** The part: the content element index in decimal digits, `error`, or undefined when the item has none. */
   part: string | undefined;
-  /** The item's text. */
   text: string;
   /** The label when a non-empty string; the tool name for a `tool_call` or `tool_result` item. */
   label: string | undefined;
@@ -1059,7 +1057,6 @@ export function realPath(path: string): string {
 export interface ItemAddress {
   /** The session key: `self`, a stem path, or `~` and up to 13 safe characters with an optional stem path. */
   sessionKey: string;
-  /** The entry ID. */
   entryId: string;
   /** The part, or undefined when the address names no part. */
   part?: string | undefined;
@@ -1121,7 +1118,6 @@ export interface SessionItem {
    * the comparator resolves `sessionPath` when it is absent (specs/session-transcript.md#transcript-order).
    */
   resolvedPath?: string | undefined;
-  /** The transcript item. */
   item: TranscriptItem;
 }
 

@@ -367,7 +367,6 @@ function actionOf(value: unknown): SearchAction | undefined {
   return;
 }
 
-/** The scope a call names, or undefined. */
 function scopeOf(value: unknown): SearchScope | undefined {
   for (const scope of SEARCH_SCOPES) {
     if (scope === value) return scope;
@@ -375,7 +374,6 @@ function scopeOf(value: unknown): SearchScope | undefined {
   return;
 }
 
-/** The order a call names, or undefined. */
 function orderOf(value: unknown): SearchOrder | undefined {
   for (const order of SEARCH_ORDERS) {
     if (order === value) return order;

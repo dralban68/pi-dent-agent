@@ -188,7 +188,6 @@ export function figureRowOf(row: unknown): LedgerFigureRow {
   };
 }
 
-/** `a` plus `b`, field by field. */
 export function addUsage(a: UsageSum, b: UsageSum): UsageSum {
   return {
     input: a.input + b.input,

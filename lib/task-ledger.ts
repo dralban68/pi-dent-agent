@@ -185,7 +185,6 @@ export interface LedgerTaskInsert {
   agent?: string | undefined;
   label: string;
   model?: string | undefined;
-  /** The task row's `startedAt`. */
   startedAt: number;
   sessionPath?: string | undefined;
   /** The row's `toolCalls`: present for an `agent` or `script` row, absent for a `bash` row. */
@@ -222,9 +221,7 @@ export type LedgerResume =
   | { by: "path"; sessionPath?: string | undefined };
 
 export interface LedgerDispatched {
-  /** The working directory the task runs in. */
   cwd: string;
-  /** Present for a `resume` dispatch. */
   resume?: LedgerResume | undefined;
 }
 
@@ -271,11 +268,8 @@ export interface LedgerRowFigures {
   toolCalls: number | undefined;
   /** The cumulative usage. */
   total: UsageSum;
-  /** The number of descendants. */
   descendants: number;
-  /** The wall time, in milliseconds. */
   wallMs: number;
-  /** The descendant time, in milliseconds. */
   descendantMs: number;
   agents: LedgerAgentFigures;
 }

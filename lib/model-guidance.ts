@@ -140,7 +140,6 @@ export interface ParsedModelGuidance {
 /** The parsed configuration of each boot snapshot, by its configuration object. */
 const parsedConfigs = new WeakMap<BootConfig, ParsedModelGuidance>();
 
-/** Parse merged `modelGuidance` (config.merged.modelGuidance). */
 export function parseModelGuidance(config: BootConfig): ParsedModelGuidance {
   const raw = config.merged.modelGuidance;
   if (raw === undefined) {

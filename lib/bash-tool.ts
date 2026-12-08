@@ -897,7 +897,6 @@ export function makeBashTool(deps: BashToolDeps) {
       if ("error" in shell) return reject(shell.error);
       // The checks of specs/bash-tool.md#validation passed (specs/task-ledger.md#ledger-row).
       ledgerDispatched(row, cwd);
-      // Above 2147483647 the call imposes no timeout; an omitted one defaults for foreground only.
       const timeoutMs = resolveBashTimeout(params.timeout, background);
 
       const prefix =

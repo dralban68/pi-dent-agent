@@ -49,11 +49,9 @@ export interface PluginMcpServer {
   url: string;
   /** Validated headers when declared (non-empty names, string values not starting with `!`). */
   headers?: Record<string, string>;
-  /** Optional `"oauth"` auth mode. */
   auth?: "oauth";
   /** Optional OAuth client settings when `auth` is `"oauth"`. */
   oauth?: PluginMcpOAuth;
-  /** Optional string description. */
   description?: string;
 }
 
@@ -560,7 +558,6 @@ export function appendPluginContext(prompt: string, plugins: readonly PluginEntr
 
 /** One plugin candidate (specs/plugin.md#plugin-inventory): a merged `plugins` entry and what discovery made of it. */
 export interface PluginCandidate {
-  /** The entry key. */
   key: string;
   /** The owning layer's file path for `plugins.<key>.path` (specs/config-file.md#attribution). */
   configFile: string;
