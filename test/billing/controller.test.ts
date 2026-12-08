@@ -105,18 +105,17 @@ test("bad-request, cancelled, invalid, timeout: same text, nothing injected on t
     const s = setup();
     s.purse.answer = answer;
     s.ctl.sessionStart(s.ctx());
+    assert.deepEqual(s.sent, [PLAIN], "the rules, at once");
     await tick();
-    assert.deepEqual(s.sent, [PLAIN]);
-    await tick();
-    assert.deepEqual(s.sent, [PLAIN]);
+    assert.deepEqual(s.sent, [PLAIN], "an answer that brings no billing data adds nothing");
   }
   const slow = setup();
   slow.purse.mode = "manual";
   slow.ctl.sessionStart(slow.ctx());
-  assert.deepEqual(slow.sent, [], "a slow service delays the start-up message");
+  assert.deepEqual(slow.sent, [PLAIN], "a slow service delays only the billing lines");
   slow.timers.advance(25_000);
   await tick();
-  assert.deepEqual(slow.sent, [PLAIN], "after the timeout the plain text goes out");
+  assert.deepEqual(slow.sent, [PLAIN], "a timeout adds no billing lines either");
 });
 
 test("billing disabled: no emit, no subscription, no held billing", async () => {
@@ -135,21 +134,21 @@ test("billing disabled: no emit, no subscription, no held billing", async () => 
 
 // ------------------------------------------------------------ session_start
 
-test("session_start: the poll's outcome decides the single injection, with billing text", async () => {
+test("session_start: the rules at once, then the poll's answer adds the billing lines", async () => {
   const s = setup();
   s.purse.mode = "manual";
   s.ctl.sessionStart(s.ctx());
   assert.equal(s.purse.seen.length, 1);
   assert.equal(at(s.purse.seen, 0).mode, "auto");
-  assert.deepEqual(s.sent, []);
+  assert.deepEqual(s.sent, [PLAIN], "before the poll answered, without billing lines");
   at(s.purse.open, 0)(s.billingReply());
   await tick();
-  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent.length, 2);
   assert.match(
-    at(s.sent, 0),
+    at(s.sent, 1),
     /^Model billing:\n- anthropic\/opus: \[\$5\/\$25; unknown\]\n- google\/flash: \[\$0\.5\/\$3; unknown\]\n\nChoose by stated use first/u,
   );
-  assert.match(at(s.sent, 0), /unknown or untracked\.\n\nthink twice$/u);
+  assert.match(at(s.sent, 1), /unknown or untracked\.\n\nthink twice$/u);
 });
 
 test("a duplicate session_start injects once, and starts no second poll while one is pending", async () => {
@@ -158,15 +157,16 @@ test("a duplicate session_start injects once, and starts no second poll while on
   s.ctl.sessionStart(s.ctx());
   s.ctl.sessionStart(s.ctx());
   assert.equal(s.purse.seen.length, 1);
+  assert.deepEqual(s.sent, [PLAIN], "the same content is injected once");
   at(s.purse.open, 0)(s.billingReply());
   await tick();
-  assert.equal(s.sent.length, 1);
-  // A duplicate arriving after the first settled finds the message already on the branch.
+  assert.equal(s.sent.length, 2, "the poll's answer adds the billing lines");
+  // A duplicate arriving after that finds the message already on the branch.
   s.purse.mode = "auto";
   s.purse.answer = s.billingReply;
   s.ctl.sessionStart(s.ctx());
   await tick();
-  assert.equal(s.sent.length, 1, "same content: skipped");
+  assert.equal(s.sent.length, 2, "same content: skipped");
   assert.equal(s.purse.seen.length, 2, "every session_start polls when due");
 });
 
@@ -181,12 +181,13 @@ test("shutdown cancels the deferred injection and later settlements inject nothi
   const s = setup();
   s.purse.mode = "manual";
   s.ctl.sessionStart(s.ctx());
+  assert.deepEqual(s.sent, [PLAIN], "the rules went out at once");
   s.ctl.shutdown();
   at(s.purse.open, 0)(s.billingReply());
   await tick();
   s.timers.advance(60_000);
   await tick();
-  assert.deepEqual(s.sent, []);
+  assert.deepEqual(s.sent, [PLAIN], "the billing lines never follow");
 });
 
 // ------------------------------------------------------------ churn
@@ -196,7 +197,7 @@ test("billing data arriving never injects by itself; change notifications only u
   s.purse.answer = s.billingReply;
   s.ctl.sessionStart(s.ctx());
   await tick();
-  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent.length, 2, "the rules, then the billing lines of the poll's answer");
   s.purse.answer = () =>
     reply(
       { anthropic: entry({ models: { opus: model(1, 2) } }), google: entry() },
@@ -205,7 +206,7 @@ test("billing data arriving never injects by itself; change notifications only u
   s.bus.notify(["anthropic", "google"]);
   await tick();
   assert.equal(must(s.purse.seen.at(-1)).mode, "cached");
-  assert.equal(s.sent.length, 1, "no message from a change");
+  assert.equal(s.sent.length, 2, "no message from a change");
   assert.equal(must(s.ctl.billing).view().entries.get("anthropic")?.models.get("opus")?.input, 1);
 });
 
@@ -314,30 +315,32 @@ test("a change notification for a provider that is not a guidance provider start
 
 // ------------------------------------------------------------ not-ready start-up
 
-test("a not-ready poll answer keeps the start-up message waiting; a later answer under the change rule releases it", async () => {
+test("a not-ready poll answer adds no billing lines; a later answer under the change rule adds them", async () => {
   const s = setup();
   s.purse.answer = () => reply({}, { status: "not-ready" });
   s.ctl.sessionStart(s.ctx());
+  assert.deepEqual(s.sent, [PLAIN], "the rules, at once");
   await tick();
-  assert.deepEqual(s.sent, [], "not-ready is not an answer");
+  assert.deepEqual(s.sent, [PLAIN], "not-ready is not an answer");
   s.timers.advance(60_000);
   await tick();
-  assert.deepEqual(s.sent, [], "no timer releases it");
-  // purse became ready and announced a change: a poll starts, and its answer releases the message.
+  assert.deepEqual(s.sent, [PLAIN], "no timer answers for it");
+  // purse became ready and announced a change: a poll starts, and its answer is the deferred
+  // injection's occasion.
   s.purse.answer = (request) =>
     request.mode === "auto" ? s.billingReply() : reply({}, { status: "not-ready" });
   s.bus.notify(["anthropic"]);
   await tick();
   await tick();
-  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent.length, 2);
   assert.match(
-    at(s.sent, 0),
+    at(s.sent, 1),
     /- anthropic\/opus: \[\$5\/\$25; unknown\]/u,
     "content computed when the answer arrives",
   );
 });
 
-test("a session_start during the wait makes no injection of its own", async () => {
+test("a session_start during the wait injects the same rules once, and the billing lines still arrive once", async () => {
   const s = setup();
   s.purse.answer = () => reply({}, { status: "not-ready" });
   s.ctl.sessionStart(s.ctx());
@@ -345,15 +348,16 @@ test("a session_start during the wait makes no injection of its own", async () =
   s.ctl.sessionStart(s.ctx());
   s.ctl.sessionStart(s.ctx());
   await tick();
-  assert.deepEqual(s.sent, []);
+  assert.deepEqual(s.sent, [PLAIN], "the same rules, injected once");
   s.purse.answer = s.billingReply;
-  s.ctl.sessionStart(s.ctx());
+  s.bus.notify(["anthropic"]);
   await tick();
   await tick();
-  assert.equal(s.sent.length, 1, "one message once a poll is answered");
+  assert.equal(s.sent.length, 2, "one injection once a poll is answered");
+  assert.match(at(s.sent, 1), /^Model billing:/u);
 });
 
-test("shutdown cancels a start-up message that is waiting on not-ready", async () => {
+test("shutdown cancels the deferred injection that is waiting on not-ready", async () => {
   const s = setup();
   s.purse.answer = () => reply({}, { status: "not-ready" });
   s.ctl.sessionStart(s.ctx());
@@ -362,10 +366,10 @@ test("shutdown cancels a start-up message that is waiting on not-ready", async (
   s.purse.answer = s.billingReply;
   s.bus.notify(["anthropic"]);
   await tick();
-  assert.deepEqual(s.sent, []);
+  assert.deepEqual(s.sent, [PLAIN], "only the rules that went out at once");
 });
 
-test("a session_start whose poll answers at once injects once, with its own context", async () => {
+test("a poll that answers at once releases the deferred injection with the latest context", async () => {
   const s = setup({
     guidance: {
       ...guidance,
@@ -375,12 +379,13 @@ test("a session_start whose poll answers at once injects once, with its own cont
   s.purse.answer = () => reply({}, { status: "not-ready" });
   s.ctl.sessionStart(s.ctx(opus));
   await tick();
-  assert.deepEqual(s.sent, [], "the start-up message waits on the not-ready poll");
+  assert.deepEqual(s.sent, ["think twice"], "the first session's rules, at once");
   // The service is gone, so the next poll's outcome, `no-service`, is known the moment it is
-  // emitted, and the deferred injection is released synchronously inside `session_start`.
+  // emitted, and the deferred injection is released synchronously inside `session_start`, with
+  // the second call's context; the session_start injection that then follows adds nothing new.
   s.purse.detach();
   s.ctl.sessionStart(s.ctx(flash));
-  assert.deepEqual(s.sent, ["flash rule"], "one injection, computed with the second context");
+  assert.deepEqual(s.sent, ["think twice", "flash rule"], "one injection per session");
 });
 
 // ------------------------------------------------------------ diagnostics of failures (billing.md 4.5)
@@ -411,10 +416,12 @@ test("an unreadable guidance billing provider list is reported as one diagnostic
 
 test("a deferred injection that throws is reported as one diagnostic", async () => {
   const diagnostics: Diagnostic[] = [];
+  let sends = 0;
   const s = setup({
     diagnostics: (d) => diagnostics.push(d),
     send: () => {
-      throw new Error("the session is gone");
+      sends += 1;
+      if (sends > 1) throw new Error("the session is gone");
     },
   });
   s.purse.mode = "manual";

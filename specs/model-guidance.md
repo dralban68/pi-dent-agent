@@ -143,12 +143,15 @@ deferred `session_start` injection, when the poll outcome it waits for is known.
 non-empty, the extension MUST inject it into the main session with `customType`
 `"pi-dent-model-guidance"` and `display: true`, and only on these events:
 
-- `session_start`, for every reason, through the host `sendMessage` API with no turn started;
-  when a billing poll is pending once the handler has applied [billing.md, billing poll](billing.md#billing-poll), the injection is instead deferred until a billing poll has an outcome other than
-  `not-ready` — that poll, or a later one [billing.md, billing poll](billing.md#billing-poll) starts — and is
-  then made through `sendMessage` with no turn started; a `session_shutdown` of the extension
-  instance before that outcome cancels the deferred injection, and a `session_start` received
-  while a deferred injection is pending makes no injection of its own;
+- `session_start`, for every reason: the extension MUST inject the message during the handler,
+  through the host `sendMessage` API with no turn started, from held billing as it stands before
+  the poll it starts ([billing.md, billing poll](billing.md#billing-poll)) answers — on a fresh
+  extension instance, without billing lines. When a billing poll pending after that handler has
+  an outcome other than `not-ready` — that poll, or a later one
+  [billing.md, billing poll](billing.md#billing-poll) starts — the message is injected the same
+  way a second time, as a deferred `session_start` injection; a `session_shutdown` of the
+  extension instance before that outcome cancels the deferred injection, and a `session_start`
+  received while a deferred injection is pending makes no deferred injection of its own;
 - `session_compact` and `model_select`, through `sendMessage` with no turn started.
 
 A failure of that deferred `session_start` injection is reported per
@@ -166,9 +169,11 @@ description `to expand`, and `)` in `muted`, where `<n>` is the number of `"\n"`
 of the message text. Expanded, it renders nothing of its own, so the host renders the message as
 it renders a custom message without a renderer.
 
-> Note (non-normative): a change of billing data alone never injects, so the message changes at
-> most once per event above; comparing with the latest message only re-injects content that
-> returns to an earlier state, such as the rules after a model change from A to B and back.
+> Note (non-normative): a change of billing data alone never injects, so apart from a
+> `session_start`'s deferred injection — which repeats the rules and adds the billing lines the
+> first lacked — the message changes at most once per event above; comparing with the latest
+> message only re-injects content that returns to an earlier state, such as the rules after a
+> model change from A to B and back.
 
 ## 6. Model catalog {#model-catalog}
 

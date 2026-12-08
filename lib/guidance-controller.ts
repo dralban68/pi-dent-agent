@@ -113,9 +113,10 @@ export class GuidanceController {
   }
 
   /**
-   * `session_start`: poll, then inject now or, with a poll pending, once a poll
-   * has an outcome other than `not-ready`. A `session_start` during the wait
-   * makes no injection of its own.
+   * `session_start`: inject at once, before the poll it starts has answered, then,
+   * with a poll pending, inject again once a poll has an outcome other than
+   * `not-ready`. A `session_start` during the wait injects at once and makes no
+   * deferred injection of its own.
    */
   sessionStart(ctx: GuidanceContext): void {
     this.latest = ctx;
@@ -125,11 +126,8 @@ export class GuidanceController {
     const deferred = this.deferred;
     if (deferred) deferred.ctx = ctx;
     billing?.startPoll();
-    if (deferred) return;
-    if (!billing || !billing.pendingPoll()) {
-      this.injectNow(ctx);
-      return;
-    }
+    this.injectNow(ctx);
+    if (!billing || !billing.pendingPoll() || this.deferred) return;
     const registration = { ctx };
     this.deferred = registration;
     billing.onPollAnswer(() => {
