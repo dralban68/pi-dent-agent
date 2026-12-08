@@ -168,16 +168,28 @@ latest compaction entry on the session's current branch — or on the whole bran
 compaction entry — has text equal to the content.
 
 Because the deferred `session_start` injection carries the guidance billing text on its own, what
-the branch already carries also decides the injection:
+the branch already carries and the rules in effect also decide the injection:
 
 - An injection whose content is the guidance billing text MUST be skipped when the latest message's
-  text begins with it.
+  text begins with it and no rules are in effect.
 - An injection of content with guidance billing text and rules MUST carry the guidance billing text
   alone when the content's rules are in effect and the latest message's text does not begin with
   that billing text; when it does, the injection MUST be skipped.
+- While the model guidance has guidance rules ([configuration](#configuration)) and the content has
+  none, an injection MUST carry, when rules are in effect and the latest message's text does not
+  end with it — even when that text is equal to the content — the text
+  `No guidance rules apply to <model>.`, preceded by the content's text and a blank line when the
+  content is non-empty; `<model>` is the session's model as canonical `provider/id`
+  ([model-string.md, serialization](model-string.md#serialization)). An injection for a session
+  without a model carries no such text.
 
-The rules of a content are in effect when the newest message that carries rules carries them:
-reading those messages from the latest backwards, a text that ends with the billing note
+> Note (non-normative): a model with no rules of its own would otherwise keep following the rules
+> in effect, which belong to another model.
+
+The rules of a content are in effect when the newest guidance message that carries rules carries
+them, and no rules are in effect when the branch carries no such message. Reading the branch's
+guidance messages after its latest compaction — every one of them when it has no compaction entry —
+from the latest backwards, a text that ends with the billing note
 ([billing.md, billing note](billing.md#billing-note)) of the computed guidance billing text carries
 no rules and is passed over, and the first other text decides — it carries the rules when it is
 equal to them or ends with a blank line followed by them. No earlier `pi-dent-model-guidance`
@@ -190,9 +202,9 @@ description `to expand`, and `)` in `muted`, where `<n>` is the number of `"\n"`
 of the message text. Expanded, it renders nothing of its own, so the host renders the message as
 it renders a custom message without a renderer.
 
-> Note (non-normative): a change of billing data alone never injects, so an injection carries the
-> rules, the billing text, or both; walking back past the billing texts is what lets a later event
-> send only what changed, such as a second poll's numbers as the billing text alone.
+> Note (non-normative): a change of billing data alone never injects, so an injection carries what
+> the branch lacks; walking back past the billing texts is what lets a later event send only what
+> changed, such as a second poll's numbers as the billing text alone.
 
 ## 6. Model catalog {#model-catalog}
 

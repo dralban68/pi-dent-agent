@@ -305,3 +305,50 @@ test("the rules before a compaction are not those the billing text went out afte
     billingContent,
   );
 });
+
+test("a model whose rules are none is told those in effect do not apply", () => {
+  // specs/model-guidance.md#guidance-message: the content has no rules of its own while the branch
+  // carries another model's, so the injection says they no longer apply.
+  const other = "google/gemini-flash";
+  const notice = `No guidance rules apply to ${other}.`;
+  assert.equal(
+    guidanceToInject(guidance, available, other, rulesMessage, billing),
+    `${billingText}\n\n${notice}`,
+    "the billing text, then the notice",
+  );
+  assert.equal(
+    guidanceToInject(guidance, available, other, message(billingContent), billing),
+    `${billingText}\n\n${notice}`,
+    "another model's rules and the billing text in one message",
+  );
+  assert.equal(
+    guidanceToInject(guidance, available, other, message(`${billingText}\n\n${notice}`), billing),
+    undefined,
+    "the notice is the latest message",
+  );
+  assert.equal(
+    guidanceToInject(guidance, available, other, message(notice), billing),
+    undefined,
+    "the notice alone is the latest message",
+  );
+  assert.equal(
+    guidanceToInject(guidance, available, other, rulesMessage),
+    notice,
+    "without a billing text the notice goes out alone",
+  );
+  assert.equal(
+    guidanceToInject(guidance, available, other, []),
+    undefined,
+    "no rules in effect: no notice",
+  );
+  assert.equal(
+    guidanceToInject({ ...guidance, rules: [] }, available, other, rulesMessage),
+    undefined,
+    "no guidance rule configured: no notice",
+  );
+  assert.equal(
+    guidanceToInject(guidance, available, undefined, rulesMessage),
+    undefined,
+    "a session without a model receives no notice",
+  );
+});

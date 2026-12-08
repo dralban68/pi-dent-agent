@@ -7,6 +7,7 @@ import {
   type ModelGuidance,
   parseModelGuidance,
 } from "../../lib/model-guidance.ts";
+import type { InventoryModel } from "../../lib/model-string.ts";
 import {
   FakeBus,
   FakePurse,
@@ -67,14 +68,16 @@ const flash = { provider: "google", id: "flash" };
 
 const PLAIN = "think twice";
 
-function setup() {
+function setup(options: { guidance?: ModelGuidance; inventory?: InventoryModel[] } = {}) {
+  const configured = options.guidance ?? guidance;
+  const available = options.inventory ?? inventory;
   const bus = new FakeBus();
   const purse = new FakePurse(bus);
   const timers = new FakeTimers();
   const branch: Branch[] = [];
   const sent: string[] = [];
   const ctl = new GuidanceController({
-    guidance,
+    guidance: configured,
     billingEnabled: true,
     bus,
     timeZone: "UTC",
@@ -94,7 +97,7 @@ function setup() {
   const ctx = (sessionModel = opus): GuidanceContext => ({
     model: sessionModel,
     sessionManager: { getBranch: () => branch },
-    modelRegistry: { getAvailable: () => inventory },
+    modelRegistry: { getAvailable: () => available },
   });
   const billingReply = () =>
     reply({
@@ -205,6 +208,49 @@ test("a model change back to the first model injects after the deferred billing 
   assert.equal(s.sent.length, 3, JSON.stringify(s.sent));
   assert.match(at(s.sent, 2), /^Model billing:/u);
   // Back to the first model: its rules are not those the billing text went out after.
+  await s.ctl.modelSelect(s.ctx(), opus);
+  assert.equal(s.sent.length, 4, JSON.stringify(s.sent));
+  assert.match(at(s.sent, 3), /\n\nthink twice$/u, "the billing text and the rules");
+});
+
+test("a model change to a model whose rules are none says those in effect no longer apply", async () => {
+  // specs/model-guidance.md#guidance-message: the content has no rules of its own while the branch
+  // carries another model's, so the injection carries the billing text and the text saying they no
+  // longer apply, instead of leaving the model with the rules it saw last.
+  const noRules = { provider: "x", id: "y" };
+  const s = setup({
+    guidance: guidanceOf(
+      {
+        "anthropic/opus": { when: "hard problems" },
+        "google/flash": { when: "quick edits" },
+        "x/y": { when: "nothing to follow" },
+      },
+      [
+        { match: "^anthropic/", rule: "think twice" },
+        { match: "^google/", rule: "ask first" },
+      ],
+    ),
+    inventory: [...inventory, noRules],
+  });
+  s.purse.answer = () => reply({}, { status: "not-ready" });
+  s.ctl.sessionStart(s.ctx());
+  await tick();
+  assert.deepEqual(s.sent, [PLAIN], "the first model's rules");
+  // The poll answers: the deferred injection carries the billing text alone.
+  s.purse.answer = s.billingReply;
+  s.bus.notify(["anthropic"]);
+  await tick();
+  assert.equal(s.sent.length, 2, JSON.stringify(s.sent));
+  const billing = at(s.sent, 1);
+  assert.match(billing, /^Model billing:/u);
+  // The model changes to one whose rules are none: the notice follows the billing text.
+  await s.ctl.modelSelect(s.ctx(noRules), noRules);
+  assert.equal(s.sent.length, 3, JSON.stringify(s.sent));
+  assert.equal(at(s.sent, 2), `${billing}\n\nNo guidance rules apply to x/y.`);
+  // The notice is the latest message: another event of the same model injects nothing.
+  await s.ctl.modelSelect(s.ctx(noRules), noRules);
+  assert.equal(s.sent.length, 3, "the notice went out already");
+  // Back to the first model: its rules are not those in effect.
   await s.ctl.modelSelect(s.ctx(), opus);
   assert.equal(s.sent.length, 4, JSON.stringify(s.sent));
   assert.match(at(s.sent, 3), /\n\nthink twice$/u, "the billing text and the rules");
