@@ -14,19 +14,19 @@ The parameter schema is a JSON object schema with `type: "object"` and
 or `status`. All other fields are optional in the schema; each action accepts only its fields
 below, and every other action/field combination MUST be rejected as a tool error at execution time.
 
-| Field       | Type                                      | Actions         | Contract                                                                                                                                                                                                                                                   |
-| ----------- | ----------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `action`    | `"list" \| "send" \| "query" \| "status"` | all             | The sub-command to run.                                                                                                                                                                                                                                    |
-| `scope`     | `"children" \| "repo" \| "machine"`?      | `list`          | `machine` (default): every fleet session on this machine, across repositories. `repo`: the fleet sessions of the current Git repository only, worktrees shared. `children`: the live child sessions the invoking session spawned ([action `list`](#list)). |
-| `format`    | `"compact" \| "full" \| "json"`?          | `list`          | `compact` (default): one line per session; `full`: recent turns per session; `json`: structured ([action `list`](#list)).                                                                                                                                  |
-| `subject`   | string?                                   | `send`, `query` | Short subject, carried in the message envelope ([delivery modes](#delivery-modes)).                                                                                                                                                                        |
-| `body`      | string?                                   | `send`, `query` | Required for `send` and `query` (non-empty after trimming). The message text queued for the target session (or passed as `task` on a `query`).                                                                                                             |
-| `target`    | string?                                   | `send`, `query` | One target.                                                                                                                                                                                                                                                |
-| `targets`   | string[] (min 1)?                         | `send`          | Several targets; resolved targets are deduplicated.                                                                                                                                                                                                        |
-| `broadcast` | `"repo" \| "machine"`?                    | `send`          | Fan-out scope: the sessions a `list` of that scope returns, without the invoking session.                                                                                                                                                                  |
-| `deliver`   | delivery mode?                            | `send`          | `steer` or `followUp` ([delivery modes](#delivery-modes)). Default `followUp`.                                                                                                                                                                             |
-| `abort`     | boolean?                                  | `send`          | `true` is valid only with `deliver: "steer"`, else the call MUST be rejected as a tool error: abort the target's active turn before injecting. `false` (default) is a no-op with any delivery mode.                                                        |
-| `messageId` | number?                                   | `status`        | Required for `status`, an integer. The id returned by a prior `send` or `query`. Only messages the caller sent are visible.                                                                                                                                |
+| Field       | Type                                      | Actions         | Contract                                                                                                                                                                                                                                                      |
+| ----------- | ----------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `action`    | `"list" \| "send" \| "query" \| "status"` | all             | The sub-command to run.                                                                                                                                                                                                                                       |
+| `scope`     | `"children" \| "repo" \| "machine"`?      | `list`          | `machine` (default): every fleet session on this machine, across repositories. `repo`: the fleet sessions of the current Git repository only, worktrees shared. `children`: the live child sessions the invoking session dispatched ([action `list`](#list)). |
+| `format`    | `"compact" \| "full" \| "json"`?          | `list`          | `compact` (default): one line per session; `full`: recent turns per session; `json`: structured ([action `list`](#list)).                                                                                                                                     |
+| `subject`   | string?                                   | `send`, `query` | Short subject, carried in the message envelope ([delivery modes](#delivery-modes)).                                                                                                                                                                           |
+| `body`      | string?                                   | `send`, `query` | Required for `send` and `query` (non-empty after trimming). The message text queued for the target session (or passed as `task` on a `query`).                                                                                                                |
+| `target`    | string?                                   | `send`, `query` | One target.                                                                                                                                                                                                                                                   |
+| `targets`   | string[] (min 1)?                         | `send`          | Several targets; resolved targets are deduplicated.                                                                                                                                                                                                           |
+| `broadcast` | `"repo" \| "machine"`?                    | `send`          | Fan-out scope: the sessions a `list` of that scope returns, without the invoking session.                                                                                                                                                                     |
+| `deliver`   | delivery mode?                            | `send`          | `steer` or `followUp` ([delivery modes](#delivery-modes)). Default `followUp`.                                                                                                                                                                                |
+| `abort`     | boolean?                                  | `send`          | `true` is valid only with `deliver: "steer"`, else the call MUST be rejected as a tool error: abort the target's active turn before injecting. `false` (default) is a no-op with any delivery mode.                                                           |
+| `messageId` | number?                                   | `status`        | Required for `status`, an integer. The id returned by a prior `send` or `query`. Only messages the caller sent are visible.                                                                                                                                   |
 
 The session ID of the invoking session ([task.md, host terms](task.md#host-terms)) is the sender of
 the call's messages. A `Fleet` call other than `list` MUST fail as a tool error with the error text
@@ -48,7 +48,7 @@ a string, so a non-string value is a schema rejection ([task.md, task kinds](tas
 A target resolves, after trimming, as an exact session ID or else a unique session-ID prefix
 (case-sensitive), among the live fleet sessions and the invoking session's own live child sessions
 ([session-store.md, membership and lifecycle](session-store.md#membership-lifecycle)); a session that has ended, or whose owner process
-is gone, is an unknown target. A child session is a candidate only for the session that spawned
+is gone, is an unknown target. A child session is a candidate only for the session that dispatched
 it, so it is an unknown target for every other caller. A target MAY resolve to the invoking
 session. A target that does not resolve is rejected with one of these errors:
 
@@ -82,7 +82,7 @@ identity as above, then the action-specific checks in this order, reporting the 
   ([session-store.md, membership and lifecycle](session-store.md#membership-lifecycle)) is never among them, so a `broadcast` of
   either scope never reaches a child session.
 - Scope `children` lists the live child sessions whose parent is the invoking session — the agents
-  it spawned, whether it is a main session or a child session itself — and applies no repository
+  it dispatched, whether it is a main session or a child session itself — and applies no repository
   filter. Grandchildren are not in it: a child session's parent is the session that dispatched it.
 - Sessions are listed with `running` sessions first, then in ascending session-ID order by the
   host's default locale-sensitive string comparison. The invoking session is listed like any other.
@@ -112,7 +112,7 @@ identity as above, then the action-specific checks in this order, reporting the 
     "sessions": [<session>…] }` with no notice, where `<session>` is `{ "sessionId", "kind", "state",
     "cwd", "repoRoot"?, "parent"?, "turns": [{ "command", "goal", "files", "startedAt" }…] }`; `repoRoot` is
     omitted for a session in no repository. `parent` is present for a child session and is the
-    session ID of the session that spawned it.
+    session ID of the session that dispatched it.
 - When no session is in scope, `compact` and `full` return `(no active sessions in <scope> scope)`,
   one line break, and the snapshot notice; `json` returns its object with `"sessions": []`.
 - `details` carries `{ action: "list", scope, format, snapshot: true, sessions }`, `format` being
@@ -141,7 +141,7 @@ identity as above, then the action-specific checks in this order, reporting the 
 - Delivery is asynchronous: a `followUp` behind a running target stays queued until that turn
   ends.
 - A child session target is reachable only through `target` or `targets` of the session that
-  spawned it: no `broadcast` scope lists one ([action `list`](#list)).
+  dispatched it: no `broadcast` scope lists one ([action `list`](#list)).
 - Fan-out (`targets` or `broadcast`) is independent best-effort: each target resolves and delivers
   on its own, and a target failure is reported — never rolled back, never blocking the other
   targets. The call is a tool error only when no recipient succeeded, that is when every target
@@ -205,8 +205,8 @@ attempt delivers.
 
 ## 4. Action `query` {#query}
 
-`query` is request/reply over one sibling session — or over a child session of the invoking session
-— executed by a dispatch on the target:
+`query` is request/reply over one other session — a sibling of the invoking session or a child
+session of it — executed by a dispatch on the target:
 
 - The call enqueues the query `body` to the target and returns immediately with the request's
   `messageId` (statusable under [action `status`](#status)), a `correlationId` (`q-` and 8 lowercase hexadecimal
@@ -230,7 +230,7 @@ attempt delivers.
   `read`, `grep`, `find`, and `ls` present in the target's tool cap.
   Its `prompt` is exactly
   `You are answering a Fleet query from a sibling session in an isolated child session. Inspect the workspace and answer concisely.`;
-  its model and thinking resolve from the `inherited` tier
+  its model and thinking resolve from the dispatching-session tier
   ([agent-tool.md, model and thinking](agent-tool.md#model-thinking)).
 - Delivered queries run concurrently, without a per-target limit. A query is delivered and run
   at most once; identical queries are independent, each with its own `messageId` and
@@ -287,7 +287,7 @@ A `query` whose invoking session is a child session is a waited query. It differ
   `Fleet query failed: session <sessionId> is owned by another live boot window`, `<sessionId>`
   being the invoking session's ID, and MUST enqueue no query.
 - Any other message `pending` for a session with a hidden record MUST be rejected with the reason
-  `session takes query replies only`. A invoking session that has a child session record instead
+  `session takes query replies only`. An invoking session that has a child session record instead
   takes its other messages as a session does — its boot window delivers them to its conversation —
   and only the query reply settles the wait.
 

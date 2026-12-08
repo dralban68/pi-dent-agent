@@ -154,8 +154,9 @@ session (main or child)
 - The task browser's list page lists the running tasks of the task tree at open, and the whole
   tree under its `f` filter; `enter` opens the details page of the selected
   row, which renders that row.
-- The events on an `agent` row's details page are its session events, each derived from one content
-  block of a session entry.
+- The events on an `agent` row's details page are its session events, each derived from a session
+  entry, or from one content block of an assistant message
+  ([task-browser.md, session events](../specs/task-browser.md#session-events)).
 - The watched task is the one task that the `tasks` command names; its details page is the one the
   task detail feed carries.
 

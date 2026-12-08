@@ -186,7 +186,7 @@ fits 80 columns.
 
 | Section                           | Lines                                                                                                                                                                                                                                                                                                                          |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Script`; `Bash` for a `bash` row | `label: <label>`, then the `delivery`, `started`, `settled`, and `result` lines of 4.1.                                                                                                                                                                                                                                        |
+| `Script`; `Bash` for a `bash` row | `label: <label>`, `<label>` being the row's display label ([task-registry.md, task row](task-registry.md#task-row)), then the `delivery`, `started`, `settled`, and `result` lines of [`agent`](#agent-details).                                                                                                               |
 | `Command`                         | Only for a `bash` row: the row's `command`, one line per text line, each wrapped to the render width; a tab is rendered as 2 spaces.                                                                                                                                                                                           |
 | `Code`                            | Only for a `script` row whose `code` is not empty: the row's `code`, one line per text line, each wrapped to the render width; a tab is rendered as 2 spaces. Each line is syntax-highlighted as TypeScript through the highlighter the extension instance passes to the browser; where it provides none, the lines are plain. |
 | `Output`                          | The task's output as it arrives: the `line` of each progress projection entry, in append order ([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery); [bash-tool.md, output capture](bash-tool.md#output-capture)).                                                                                         |
@@ -216,10 +216,11 @@ Key-hint line, per the state of the kill key ([kill key](#kill-key)):
 
 ### 4.3 Session events {#session-events}
 
-The session events of a session file are derived from its lines in file order. Each line is one
-JSON object, an entry, with `type` and a `timestamp` in the date-time format of [ISO 8601]; a line
-that is not such an object and the entry of `type` `session` are skipped, and no failure is
-reported for them. Each remaining entry yields:
+The session events of a session file are derived from its lines in file order. A line is a
+session entry ([session-transcript.md, reading](session-transcript.md#reading)) when it is a JSON object with a
+string `type`; a line that is not, an entry of `type` `session`, and an entry whose `timestamp` is
+not a date-time ([schedule-tool.md, time values](schedule-tool.md#time-values)) yield no session event, and no
+failure is reported for any of them. Each remaining entry yields:
 
 | Entry                                         | Session events                   | `<kind>`            | `<summary>`                        | Expanded content                         |
 | --------------------------------------------- | -------------------------------- | ------------------- | ---------------------------------- | ---------------------------------------- |
@@ -239,8 +240,9 @@ reported for them. Each remaining entry yields:
 - The text of a message is its `content` when a string, else its `text` blocks joined by line
   breaks, every other block contributing the line `[<block type>]`.
 - A collapsed session event is one line: `<mark> <time> <kind> · <summary>`, `<time>` the
-  entry's `timestamp`, ` · <summary>` omitted when `<summary>` is empty; `<mark>` is `▸`
-  collapsed, `▾` expanded. `<kind>`: `accent`; `error` for a `toolResult` with `isError` `true`.
+  entry's `time` ([session-transcript.md, transcript items](session-transcript.md#transcript-items)) in the `<time>`
+  format of [common rendering](#common-rendering), ` · <summary>` omitted when `<summary>` is empty;
+  `<mark>` is `▸` collapsed, `▾` expanded. `<kind>`: `accent`; `error` for a `toolResult` with `isError` `true`.
 - An expanded session event is its collapsed line followed by its expanded content, each line
   indented by 2 columns and wrapped to the render width;
   a tab is rendered as 2 spaces; empty content renders `(empty)`. At most 200 wrapped content lines are rendered, followed by
@@ -256,20 +258,19 @@ reported for them. Each remaining entry yields:
 The kill key of every details page is `ctrl+k`.
 
 - At the time of a press, the key applies to the shown row exactly while the row is `running`
-  and a task registry that holds it is reachable from the browser's registry through the task
+  and a task registry that holds it is reachable from the main session's task registry through the task
   tree ([task.md, task tree](task.md#task-tree)): the session's own registry, or the registry of a child
   session at any depth, through the attached `children` registries
   ([task-registry.md, nesting](task-registry.md#nesting)).
-- A task the browser cannot reach MUST NOT be killed from it: a `Fleet` query dispatch's row sits
-  in a task registry attached to no row and is a member of no task tree
-  ([task-registry.md, ownership](task-registry.md#ownership)), so no page shows it and the key never applies
-  to it.
+- A task the browser cannot reach MUST NOT be killed from it: a `Fleet` query dispatch's row
+  ([task-registry.md, ownership](task-registry.md#ownership)) is in no task tree ([task.md, task tree](task.md#task-tree)),
+  so no page shows it and the key never applies to it.
 - For a row the key does not apply to, a press MUST do nothing, and the key-hint line MUST NOT
   carry the segment ([`agent`](#agent-details) and [`script` and `bash`](#script-bash)).
 - The first press on a row the key applies to MUST arm the key without cancelling anything; the
   key-hint line then carries the confirming segment. The next press MUST cancel the row in the
-  registry that holds it, by the cancellation `Task` `kill` performs there
-  ([task-tool.md, `kill`](task-tool.md#kill)), and disarm the key. A browser kill is the cancel
+  registry that holds it, as a browser kill ([task-registry.md, operations](task-registry.md#operations)), and
+  disarm the key. A browser kill is the cancel
   performed by the kill key's confirming press. A browser kill MUST NOT `consume` the row
   ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)): the settlement is delivered as any other
   settled task of the row's delivery mode is — a completion notification for a background row,
@@ -282,12 +283,7 @@ The kill key of every details page is `ctrl+k`.
 - After the cancelling press, the page MUST show the row's new status through the refresh rule
   of [common rendering](#common-rendering), with no further key press.
 
-## 5. Normative references {#references}
-
-- [ISO 8601] Date and time — Representations for information interchange (ISO 8601-1): the
-  date-time format of an entry's `timestamp`.
-
-## 6. Specification gaps {#gaps}
+## 5. Specification gaps {#gaps}
 
 - The marker, if any, and the handling of wide characters when a line is truncated to the render
   width are the terminal toolkit's.
