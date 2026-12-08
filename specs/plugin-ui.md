@@ -143,10 +143,31 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
   On invocation, the call MUST wait for the host to register that name before applying the same
   eligibility, validation, and execution rules as for a bound tool. A name excluded by
   `script.tools.allow` MUST reject as unavailable without waiting. The host and proxy registration
-  waits share one 12,000 ms deadline from invocation. If registration has not occurred by that
-  deadline in the host session, the call MUST reject as a `ToolError` naming the MCP tool, the
-  host session, and the timeout, and pointing to `/mcp` to check if the server is still connecting
-  or needs sign-in. Cancelling the call MUST stop the wait.
+  waits share one 12,000 ms deadline from invocation. Cancelling the call MUST stop the wait.
+  While the host registration wait runs, the call MUST probe the status of its owning server — the
+  server `/mcp` names for that tool ([tool proxy](#tool-proxy)) — through the proxy session's
+  built-in MCP, and MUST NOT wait for the deadline once that server needs sign-in or has failed.
+  Such a rejection is an MCP failure: a `ToolError` with the own properties `code`, one of the
+  values below, and `server`, the server label `/mcp` lists; a registration timeout of a call whose
+  owning server the status read does not name omits `server`. The text of a rejection message beyond
+  its prefix is unspecified, and MUST NOT carry a credential, a URL, a header value or raw server
+  output; a reason the message reports is one of the reasons of [tool proxy](#tool-proxy). The codes
+  are:
+  - `needs sign-in`: the call MUST first attempt the proxy's one reconnect for that server
+    ([tool proxy](#tool-proxy)) and then, when the status still reports `needs sign-in`, reject as
+    a `ToolError` whose message starts `MCP server "<server>" needs sign-in`, with own properties
+    `code: "mcp-needs-sign-in"` and `server: "<server>"`, `<server>` the server label `/mcp`
+    lists.
+  - `failed: …`: the call MUST attempt that reconnect in the same way and then, when the status
+    still reports `failed: …`, reject as a `ToolError` whose message starts
+    `MCP server "<server>" failed`, with own properties `code: "mcp-server-failed"` and
+    `server: "<server>"`.
+  - Another status, an unreadable status, or a status that names no single server: the call MUST
+    keep waiting until the deadline. If registration has not occurred by then, the call rejects as
+    a `ToolError` naming the MCP tool, the host session, and the timeout, and pointing to `/mcp` to
+    check if the server is still connecting or needs sign-in, carrying
+    `code: "mcp-registration-timeout"` and, when the status read named the owning server, that
+    `server`.
 - Tool calls made by a plugin UI call write no tool log. Tasks dispatched through `Agent` or
   `Bash` register in the session's task registry as usual.
 - On settlement (normal completion, `/dent-ui cancel`, or `session_shutdown`), every in-flight
@@ -188,6 +209,11 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
   registration deadline. A later call can try again if the previous attempt has ended. Calls ready
   to execute MUST NOT wait behind a call still waiting for registration. Interactive MCP sign-in
   takes place in the host session.
+- A host registration wait ([tool functions](#tool-functions)) reads its owning server's status
+  through this proxy session's built-in MCP: the same status read, the same one reconnect per
+  server, and the same sanitised failure reasons this section gives the proxy's own wait, so a host
+  wait and a proxy wait for one server share the attempt. The proxy session MUST start for that read
+  even when the run makes no proxied call, and an unreadable status leaves the host wait running.
 - The owner of a proxied MCP tool is the server that registers it. The proxy MUST use the server
   name the host reports for a tool whose source is the built-in MCP extension — a tool of that
   source that reports no server name, and a tool of any other source, has no owner — and, for a
@@ -219,15 +245,23 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
 The UI feed uses the widget key `pi-dent-ui`. Each UI message and each reply MUST be emitted as
 one host `setWidget("pi-dent-ui", [line])` call, where `line` is the JSON text of one of:
 
-| `piDent` | `type`    | Other fields                                     |
-| -------- | --------- | ------------------------------------------------ |
-| `"ui/1"` | `message` | `id`: string; `data`: JSON value.                |
-| `"ui/1"` | `reply`   | `id`: string; `ok`: `true`; `value`: JSON value. |
-| `"ui/1"` | `reply`   | `id`: string; `ok`: `false`; `error`: string.    |
+| `piDent` | `type`    | Other fields                                                                                                                                    |
+| -------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"ui/1"` | `message` | `id`: string; `data`: JSON value.                                                                                                               |
+| `"ui/1"` | `reply`   | `id`: string; `ok`: `true`; `value`: JSON value; `mcpFailure` when the run raised one.                                                          |
+| `"ui/1"` | `reply`   | `id`: string; `ok`: `false`; `error`: string; `code` and `server` when the settling failure carries them; `mcpFailure` when the run raised one. |
 
 - Records MUST NOT be coalesced or dropped. Every `message` of a plugin UI call MUST be emitted
   before its `reply`, and a `message` MUST NOT be emitted after its `reply`.
 - `data` in a `message` and `value` in a `reply` MUST NOT exceed the payload cap ([the `dent.ui` binding](#dent-ui)).
+- A failed `reply` MUST carry the own properties `code` and `server` of the value its failure
+  names — the thrown value, or the first value on that value's `cause` chain that carries a `code`
+  — either field dropped when that value does not carry it. The chain is walked at most 8 links
+  and stops at a value it has already seen. Only `code` and `server` are contract, and they are
+  the MCP failure fields of [tool functions](#tool-functions).
+- A `reply` of either kind MUST carry `mcpFailure`, an object `{ code, server }` holding the last
+  MCP failure ([tool functions](#tool-functions)) a tool call of the run raised, whether the script
+  caught it or not, and MUST omit the field when no tool call of the run raised one.
 - Exactly one `reply` MUST be emitted for each `run` command with a non-empty string `id`:
 
 | Outcome                                                               | Reply                                                                                               |
@@ -236,7 +270,7 @@ one host `setWidget("pi-dent-ui", [line])` call, where `line` is the JSON text o
 | Returns `undefined`, or ends by `process.exit(0)` / `process.exit()`. | `ok: true`, `value: null`.                                                                          |
 | Returns a non-JSON value.                                             | `ok: false`, `error` the message of [the `dent.ui` binding](#dent-ui) for `<label>` `Return value`. |
 | Returns a JSON value with size over the payload cap.                  | `ok: false`, `error` stating the return value exceeds the cap.                                      |
-| Throws, is cancelled/killed, exits non-zero, or fails to start.       | `ok: false`, `error` naming the cause.                                                              |
+| Throws, is cancelled/killed, exits non-zero, or fails to start.       | `ok: false`, `error` naming the cause, carrying `code` and `server` when the cause does.            |
 
 - A failed `setWidget` call reports no failure (per `specs/AGENTS.md`).
 
@@ -284,8 +318,9 @@ plugin catalog through four synchronous `pi.events` channels:
 ## 8. Specification gaps {#gaps}
 
 - Exact wording of `reply` `error` strings is not specified beyond naming the cause, the
-  non-JSON message of [the `dent.ui` binding](#dent-ui), and the fixed texts of
-  [plugin admission](#plugin-admission).
+  non-JSON message of [the `dent.ui` binding](#dent-ui), the fixed texts of
+  [plugin admission](#plugin-admission), and the message prefixes of
+  [tool functions](#tool-functions).
 - Proxied tools do not declare or validate `outputSchema` / `structured` content because the host's
   `getAllTools()` metadata does not expose `outputSchema`.
 - Rate limiting of UI messages is not specified.
