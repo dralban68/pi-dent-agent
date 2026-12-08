@@ -45,8 +45,8 @@ The `modelGuidance` root key loads and merges per the
 - Two `models` keys that are equal after trimming name the same model: a key of a higher-priority
   layer MUST load before a key of a lower-priority layer (`project`, then `global`, then `bundled`
   per [config-file.md, layers](config-file.md#layers)), and within one layer the first in the
-  object's key order MUST load; each other key MUST produce one diagnostic and be skipped
-  ([config-file.md, attribution](config-file.md#attribution)).
+  object's key order MUST load; each other key MUST produce one diagnostic naming the skipped key's layer file
+  ([config-file.md, attribution](config-file.md#attribution)) and be skipped.
 - Regular expressions are ECMAScript regular expressions ([ECMA-262]) compiled with the `u` flag
   and no other flag, and are unanchored: a value matches when the expression matches any
   substring.
