@@ -32,7 +32,7 @@ is empty or has only white space.
 
 The host validates the call's arguments against the schema of [parameter schema](#parameter-schema) before the tool runs,
 and rejects a call whose arguments do not satisfy it. That rejection is a schema rejection
-([task.md, task kinds](task.md#task-kinds)): it registers no task row, and no output file is created.
+([task.md, task kinds](task.md#task-kinds)).
 
 The tool's own checks run after the host's, and the first of them precedes the row. After blank
 values are treated as absent ([parameter schema](#parameter-schema)), the call MUST have exactly one source, inline `code`,
@@ -244,10 +244,9 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   `returnValueRender` are present exactly when `exitReason` is `ok`. The run starts when the
   worker is created and ends at settlement; `durationMs` is the whole milliseconds between them,
   rounded down, and `0` when no run started.
-- A JSON-compatible value (also called a JSON value in sibling specs) is `null`, a boolean, a
-  finite number, a string, a dense array (no missing elements / holes) whose elements are
-  JSON-compatible, or a plain object (prototype `Object.prototype` or `null`) whose own enumerable
-  values are JSON-compatible, with no cycles.
+- A JSON-compatible value is `null`, a boolean, a finite number, a string, a dense array (no
+  missing elements / holes) whose elements are JSON-compatible, or a plain object (prototype
+  `Object.prototype` or `null`) whose own enumerable values are JSON-compatible, with no cycles.
 - A JSON-compatible return value round-trips as `details.returnValue`, a non-cloneable marker
   string ([module contract](#module-contract)) included; any other return value, `undefined` included, uses
   `{ type: "non-json-return-value", representation: string }` there, `representation` being
@@ -297,7 +296,6 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   whichever occurs first, then send `SIGKILL` to the remaining tree. After `SIGKILL`, it MUST
   drain again with the same check interval until a check finds no direct children or 100 ms
   have elapsed since `SIGKILL`, whichever occurs first, then terminate the worker.
-  This sequence applies including on Windows, retaining exit and reaping ownership.
   That holds for every `exitReason` a settlement carries, `ok` and `exit-called` included. A child
   that has already exited is part of the tree: its process group, which can still hold processes,
   MUST be terminated too. A process group with no members when its leader exits is no longer part
@@ -334,8 +332,7 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   background call MUST ignore the tool-call signal, before and after the call has returned: a
   background call never aborts, and a tool-call signal already aborted MUST NOT prevent the run.
 - A foreground call's timeout deadline counts from the run's start and is the timeout of
-  [parameter schema](#parameter-schema), using that section's default when `timeout` is omitted. A background call has a
-  deadline only when `timeout` is present.
+  [parameter schema](#parameter-schema), using that section's default when `timeout` is omitted.
 - `background: true` returns immediately (`isError` unset) with the text
   `Script started in background (taskId <taskId>).\nTool calls, if the script makes any: <toolLogPath>`
   and `details` `{ taskId, outputPath, background: true, exitReason: "running", stdout: "",
@@ -588,8 +585,10 @@ type-check a script against them, and a script that misuses a tool function fail
 
 ### 8.4 Tool log {#tool-log}
 
-The tool log of a run is a session file that records the run's source and every nested call,
-so that `Search` reads it like the session file of an `Agent` dispatch.
+The tool log of a run is a file in the session file format
+([session-transcript.md, reading a session file](session-transcript.md#reading)) that records the run's
+source and every nested call, so that `Search` reads it like the session file of an `Agent`
+dispatch.
 
 - Its path, `<toolLogPath>`, is `<dir>/script-<safeTaskId>.jsonl`, `<dir>` and `<safeTaskId>`
   being those of the output file ([timeout and delivery](#timeout-delivery)). It lies in the agent directory of the invoking
@@ -683,9 +682,9 @@ Keep `Bash` for running existing programs (builds, tests, git, CLIs); run JavaSc
   ([module contract](#module-contract)); only the `(<file>:<line>:<column>)` form is specified.
 - The grace periods of [timeout and delivery](#timeout-delivery) use host timers; delays in servicing those timers, and in
   starting worker termination after draining, have no specified upper bound.
-- Windows: the termination of a script's spawned process tree ([timeout and delivery](#timeout-delivery)) is unverified, the
-  claim "including on Windows" included; `SIGTERM` and `SIGKILL` have no Windows form, so
-  whether the tree is terminated, and within the bounds stated there, is unspecified.
+- Windows: the termination of a script's spawned process tree ([timeout and delivery](#timeout-delivery)) is unverified;
+  `SIGTERM` and `SIGKILL` have no Windows form, so whether the tree is terminated, and within the
+  bounds stated there, is unspecified.
 - Whether a child of the tree is reaped ([timeout and delivery](#timeout-delivery)) when the script blocks its thread in a system
   call that the worker's termination cannot interrupt — a read from a pipe with no writer, say — is
   unspecified.

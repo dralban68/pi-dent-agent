@@ -90,6 +90,10 @@ that is not an array yields no element item.
   a string `text` gives that `text`, an object element with `type` `image` gives
   `[image <mimeType>]` when its `mimeType` is a string and `[image]` otherwise, and any other
   element gives nothing and is left out of the join; otherwise the empty string.
+- The text-element text of a value is: the value itself when it is a string; when it is an array,
+  the `text` of each object element with `type` `text` and a string `text`, those texts joined by
+  one line feed, every other element left out of the join; otherwise the empty string. It is the
+  content text without the image placeholders.
 - The argument text of a value is, when the value is an object that is not an array, one block
   per key, in the order `Object.keys` gives for the value `JSON.parse` returns, blocks joined by one line feed, a block being
   `<key>: <value>` where `<value>` is the value verbatim when it is a string and its
@@ -131,10 +135,11 @@ removes none.
 
 ## 4. Session tree {#session-tree}
 
-The session tree of a session is that session and, recursively, every session whose session file
-lies in the agent directory of a session of the tree.
+The session tree of a session is that session and, recursively, every session file and tool log
+([script-tool.md, tool log](script-tool.md#tool-log)) that lies in the agent directory of a member of the
+tree.
 
-- The children of a session are the files directly in its agent directory
+- The children of a session are the session files and tool logs directly in its agent directory
   ([agent-tool.md, child session](agent-tool.md#child-session)) that are regular files, not symbolic links, named
   `<stem>.jsonl` where `<stem>` is non-empty, consists only of safe-name characters
   ([agent-tool.md, child session](agent-tool.md#child-session)), and is not `self`, and that are readable as a

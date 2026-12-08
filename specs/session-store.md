@@ -40,7 +40,7 @@ hidden record ([membership and lifecycle](#membership-lifecycle)):
 | `session_id`        | text, primary key | The session ID.                                                                                                                                                                                                                                                                    |
 | `cwd`               | text              | The session's working directory as an absolute path.                                                                                                                                                                                                                               |
 | `repo_root`         | text, nullable    | The repository root of `cwd` ([fleet-tool.md, action `list`](fleet-tool.md#list)), else null.                                                                                                                                                                                      |
-| `state`             | text              | `idle` while the session is idle (below), else `running`.                                                                                                                                                                                                                          |
+| `state`             | text              | `idle` while the session is idle (below), else `running`, except a child session record and a hidden record, whose `state` is always `running` ([membership and lifecycle](#membership-lifecycle)).                                                                                |
 | `updated_at`        | integer           | Time of the last write, milliseconds since the Unix epoch.                                                                                                                                                                                                                         |
 | `turns_json`        | text              | JSON array of the latest 5 turn records, oldest first (below).                                                                                                                                                                                                                     |
 | `owner_pid`         | integer           | Process ID of the boot window's process.                                                                                                                                                                                                                                           |
@@ -59,10 +59,8 @@ A turn record is `{ "command": string, "goal": string, "files": string[], "start
 | `startedAt` | The time the turn started, milliseconds since the Unix epoch.                                                                                                                                                                                                  |
 | `files`     | The paths changed by the turn's successful tool calls, in order, without duplicates: the `path` (else `file_path`) input of `edit` and `write`, and the `path` and `moveTo` of each `details.files` entry of `apply_patch` (tool names compared in lowercase). |
 
-The text of a message is its `message.content` when that is a string; when it is an array, the
-`text` of each element with `type` `text` and a string `text`, those texts joined by one line
-feed, an element without such a text contributing nothing; otherwise the empty string. This is
-text elements only, not the content text of [session-transcript.md, transcript items](session-transcript.md#transcript-items).
+The text of a message is the text-element text of its `message.content`
+([session-transcript.md, transcript items](session-transcript.md#transcript-items)).
 
 A session is idle while the host reports it idle: no agent run and no compaction in progress.
 `state` is `running` also from the delivery of a `followUp` message of kind `send` ([delivery](#delivery))
@@ -106,7 +104,7 @@ dispatch).
 ## 4. Membership and lifecycle {#membership-lifecycle}
 
 A main session registers when it starts in a boot window; a child session registers no record
-of its own: the boot window that runs its dispatch writes its child session record ([membership and lifecycle](#membership-lifecycle)),
+of its own: the boot window that runs its dispatch writes its child session record (below),
 and a hidden record when it has a waited query and no child session record. A record whose `owner_boot` is set, is not
 that boot window's, and whose owner process is not gone refuses the registration: the record is
 left unchanged, no message is delivered to the session by this boot window, and the extension
@@ -193,12 +191,11 @@ owner process is gone, with the boot locks (below) checked after that session st
   reason, a reload included, because the dispatch ends with the window. Recovery attempts continue
   the same child session and keep the record. The record gives the child session an address
   ([delivery](#delivery)) and its session is a target ([fleet-tool.md, parameter schema](fleet-tool.md#parameter-schema)); it is not a
-  fleet session, and its listing follows [fleet-tool.md, action `list`](fleet-tool.md#list). Its `state`
-  stays `running` for the life of the record.
+  fleet session, and its listing follows [fleet-tool.md, action `list`](fleet-tool.md#list).
 - A hidden record is a record whose `hidden` is `1`. It gives a child session that has no child
   session record an address for the reply of a waited query ([fleet-tool.md, waited query](fleet-tool.md#waited-query)) and nothing else: its session is not in the fleet, MUST NOT be listed or resolved
-  as a target. Its `state` is `running` and its owner columns name the boot window that wrote it,
-  which MUST delete it when the session's last waited query ends. The rules above for a gone owner
+  as a target. Its owner columns name the boot window that wrote it, which MUST delete it when the
+  session's last waited query ends. The rules above for a gone owner
   process and for deleting a record apply to it unchanged. Retention sweep rules, including
   treatment of a null `agents_dir`, are owned by [agent-tool.md, retention sweep](agent-tool.md#retention-sweep).
 - When a boot window opens the store, message rows created more than 7 days earlier are deleted.

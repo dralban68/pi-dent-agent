@@ -31,9 +31,12 @@ When any condition fails, the extension MUST NOT change the active tools.
 ## 2. Specification gaps {#gaps}
 
 - A tool selection made only on the command line (`--tools`, `--exclude-tools`, `--no-tools`)
-  is invisible to the extension, so pi-dent cannot honor it here and still adds `codemode`
-  when the settings leave it to the default. A user who selects tools on the command line and
-  wants `codemode` off sets `defaultTools` or `codemode.mode`.
+  is invisible to the extension, so pi-dent cannot honor it here when the settings leave
+  `codemode` to the default. Whether the host registers a `codemode` that such a selection leaves
+  out is the host's, as it is for every extension tool ([bash-tool.md, suppression of the built-in tool](bash-tool.md#builtin-suppression));
+  when it registers none, the first condition of [default activation](#default-activation) fails
+  and no name is added. A user who selects tools on the command line and wants `codemode` off
+  sets `defaultTools` or `codemode.mode`.
 - Which settings files the host merges into what `getSettings()` returns — in particular
   whether it applies a project settings file whatever its project trust — is the host's
   decision, outside this specification; pi-dent applies whatever comes back.

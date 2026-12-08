@@ -140,16 +140,19 @@ tool error is that of [task.md, host terms](task.md#host-terms). `file_id` in `e
 In the rules below, white space is that of [session-transcript.md, transcript items](session-transcript.md#transcript-items), and a session entry counts whatever its `id`, also when that is not usable or repeats
 an earlier one.
 
+A `files` row is **up to date** with its file when its `path` is the file's path with symbolic
+links resolved, its `consumed` equals the file's size, and its `mtime` equals the file's
+modification time; in [catch-up](#catch-up) those are `<size>` and `<mtime>`, read once.
+
 - The session name of the consumed bytes is taken from their last session entry with `type`
   `session_info`: its `name` with white space trimmed from both ends, when `name` is a string
   and the result is not empty. There is none when that entry's `name` is absent, not a string,
   or only white space, or when no such entry exists.
-- The text parts of a session entry with `type` `message` and `message.role` `user` are
-  `message.content` when it is a string, else the string `text` of each object element of the
-  array `message.content` whose `type` is `text`, in order; every other element is left out.
-  Its user line is the first line, the text parts joined by one line feed and split at each line
-  feed, that has a character other than white space, with white space trimmed from both ends and
-  then cut to its first 80 Unicode code points. An entry with no such line has no user line.
+- The user line of a session entry with `type` `message` and `message.role` `user` is the first
+  line, of the text-element text of its `message.content`
+  ([session-transcript.md, transcript items](session-transcript.md#transcript-items)) split at each line feed,
+  that has a character other than white space, with white space trimmed from both ends and then
+  cut to its first 80 Unicode code points. An entry with no such line has no user line.
 - The first user line of the consumed bytes is the user line of their first session entry with
   `type` `message`, `message.role` `user`, and a user line; there is none when no entry has one.
   A later entry never replaces it.
@@ -172,8 +175,7 @@ any other step:
 
 1. With no `files` row for the file's `path`: insert one whose consumed bytes are the session
    header's line, and continue at step 4.
-2. With a row whose `consumed` equals `<size>` and whose `mtime` equals `<mtime>`: change
-   nothing; the catch-up is complete.
+2. With a row up to date with the file: change nothing; the catch-up is complete.
 3. With a row whose `consumed` is greater than `<size>`, or whose `tail_hash` is not the digest
    of the file's bytes from `tail_offset` up to `consumed`: reset the file — delete the row and
    every row of its `file_id` — and continue as with no row.
@@ -189,8 +191,8 @@ any other step:
   that line alone is longer; a catch-up with more to consume uses further transactions.
 - A catch-up is complete when a transaction of it leaves no line feed between `consumed` and
   `<size>`. A catch-up that stops earlier — by a deadline, an abort, a failed write, or the end
-  of the process — leaves its committed transactions in place, and a later catch-up continues
-  from them.
+  of the boot window — leaves its committed transactions in place, and a later catch-up
+  continues from them.
 - An `entries` row is stale when the line read back by its `offset` and `bytes` cannot be read
   or is not a JSON object whose `id` equals the row's `entry_id`. An `items` row is stale when
   its `entries` row is, and when the line read back, though it is that entry, does not yield a
@@ -234,18 +236,23 @@ Several processes, and several sessions of one process, read and write the index
 
 ## 5. Failures {#failures}
 
-| Condition                                                                                                                                                                                         | Outcome                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The file is absent                                                                                                                                                                                | It is created ([location and format](#location)); every session file then awaits its first catch-up.                                                                                                                                                                     |
-| SQLite reports that the file is not a database or is malformed, at opening or in any statement                                                                                                    | The process MUST delete the file and its `-wal` and `-shm` companions and open the index anew, once per tool call; a second such report in the call makes the index unusable, with the reason `index file is corrupt: <message>`, `<message>` being the error's message. |
-| `user_version` is neither `0` with no table nor `3`                                                                                                                                               | The index is unusable, with the reason `unsupported index version <user_version>`; the file MUST NOT be changed.                                                                                                                                                         |
-| The file cannot be opened or created                                                                                                                                                              | The index is unusable, with the reason the error's message.                                                                                                                                                                                                              |
-| The index path and local session store path name the same file ([location and format](#location)): when both exist, they have the same device and inode; otherwise their resolved paths are equal | The index is unusable, with the reason `the index file is the session store file`; the file MUST NOT be opened.                                                                                                                                                          |
-| A catch-up or reset transaction cannot begin within the busy timeout                                                                                                                              | It is attempted again ([concurrent access](#concurrent-access)).                                                                                                                                                                                                         |
-| A write transaction fails otherwise (a full disk, a read-only file)                                                                                                                               | A failed write, with the reason the error's message: the transaction is rolled back and that catch-up stops, not complete; reading the index continues.                                                                                                                  |
-| Any other SQLite error, at opening, in creating the schema, or in a read, a busy error on a read included                                                                                         | The index is unusable, with the reason the error's message.                                                                                                                                                                                                              |
+An **index user** opens the index for itself and closes it when it ends. There are three: a call
+of a `Search` tool action, with the background continuation of a catch-up that call started
+([search-tool.md, coverage](search-tool.md#coverage)); a session titles read ([session titles](#session-titles));
+and the index prune ([index prune](#index-prune)).
 
-An unusable index is unusable for the tool call that found it so and is opened anew by the next.
+| Condition                                                                                                                                                                                         | Outcome                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The file is absent                                                                                                                                                                                | It is created ([location and format](#location)); every session file then awaits its first catch-up.                                                                                                                                                                                                                                                |
+| SQLite reports that the file is not a database or is malformed, at opening or in any statement                                                                                                    | The process MUST delete the file and its `-wal` and `-shm` companions and open the index anew, once per index user; a second such report in the same index user makes the index unusable, with the reason `index file is corrupt: <message>`, `<message>` being the error's message. The index prune deletes no file ([index prune](#index-prune)). |
+| `user_version` is neither `0` with no table nor `3`                                                                                                                                               | The index is unusable, with the reason `unsupported index version <user_version>`; the file MUST NOT be changed.                                                                                                                                                                                                                                    |
+| The file cannot be opened or created                                                                                                                                                              | The index is unusable, with the reason the error's message.                                                                                                                                                                                                                                                                                         |
+| The index path and local session store path name the same file ([location and format](#location)): when both exist, they have the same device and inode; otherwise their resolved paths are equal | The index is unusable, with the reason `the index file is the session store file`; the file MUST NOT be opened.                                                                                                                                                                                                                                     |
+| A catch-up or reset transaction cannot begin within the busy timeout                                                                                                                              | It is attempted again ([concurrent access](#concurrent-access)).                                                                                                                                                                                                                                                                                    |
+| A write transaction fails otherwise (a full disk, a read-only file)                                                                                                                               | A failed write, with the reason the error's message: the transaction is rolled back and that catch-up stops, not complete; reading the index continues.                                                                                                                                                                                             |
+| Any other SQLite error, at opening, in creating the schema, or in a read, a busy error on a read included                                                                                         | The index is unusable, with the reason the error's message.                                                                                                                                                                                                                                                                                         |
+
+An unusable index is unusable for the index user that found it so and is opened anew by the next.
 No failure of the index is a tool error by itself: what a call returns without a complete
 catch-up is owned by [search-tool.md, coverage](search-tool.md#coverage).
 
@@ -282,12 +289,13 @@ titles(paths: readonly string[]): ReadOutcome<Map<string, SessionTitle>>;
   has no row, has no key in the map; that is not a failure.
 - Every other path is a key of the map exactly as given, once however often it is given, in the
   order of its first occurrence. Its value holds the row's `session_name` as `sessionName` and
-  its `first_user_message` as `firstUserMessage`. `complete` is `true` when the row's `consumed`
-  equals the file's current size and its `mtime` the file's current modification time, read as
-  in [catch-up](#catch-up), and `false` otherwise, a file whose size cannot be read included.
-- The read MUST take every row from one read transaction, MUST NOT catch up or otherwise
-  change the index, and MUST look rows up through the `path` index, so that its cost grows with
-  the number of paths given, not with the number of rows.
+  its `first_user_message` as `firstUserMessage`. `complete` is `true` when the row is up to date
+  with the file ([catch-up](#catch-up)), and `false` otherwise, a file whose size or modification
+  time cannot be read included.
+- The read MUST take every row from one read transaction, MUST NOT catch up and MUST change no
+  row of the index, MUST look rows up through the `path` index, so that its cost grows with the
+  number of paths given, not with the number of rows, and, as one index user
+  ([failures](#failures)), deletes and reopens a file SQLite reports as corrupt.
 - A failure of the index is returned as `{ ok: false, reason }`, `reason` being the reason of
   [failures](#failures), and is not thrown.
 

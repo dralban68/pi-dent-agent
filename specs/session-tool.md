@@ -42,8 +42,9 @@ gathering other report data. A call MUST NOT change session state; its report qu
 | `ledger`        | string                 | `"ok"`; `"unavailable"` while the task ledger is unusable ([task-ledger.md, failures](task-ledger.md#failures)); `"busy"` when the read was abandoned at the read deadline ([task-ledger.md, concurrent access](task-ledger.md#concurrent-access)); `"missing"` when the ledger holds no row for the session (below).                                                                                                                        |
 | `usage`         | object \| `null`       | `{ own, tasks: { count, usage }, total }` (below) when `ledger` is `"ok"`; else `null`.                                                                                                                                                                                                                                                                                                                                                      |
 
-The text content MUST render the same data, one `<field>: <value>` line per scalar field, in
-the order of the table above (`sessionFile: (none)` and `model: (none)` for `null`), then a
+The text content MUST render the same data, one `<field>: <value>` line for each of `sessionId`,
+`sessionKind`, `userInput`, `sessionFile`, `cwd`, `model`, and `ledger`, in that order
+(`sessionFile: (none)` and `model: (none)` for `null`), then a
 `models:` line followed by one model per line, then a `modelClasses:` line followed by one
 `<class> → <model>` line per class in ascending ASCII order of class name, then, when the model
 catalog of the configured models ([model-guidance.md, model catalog](model-guidance.md#model-catalog)) is
