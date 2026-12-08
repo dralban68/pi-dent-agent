@@ -94,10 +94,10 @@ test("a child host with no live child session fails the send, leaving the rows u
   assert.equal(second.consumed, false);
 });
 
-test("a child registry reports its refused notification through the dispatching session's warning channel", () => {
-  // specs/task-registry.md#cohorts: a child session's registry names the failure to the
-  // dispatching session's warning channel, once per cohort for a completion notification, and
-  // its rows stay unconsumed.
+test("a registry reports its refused notification once per cohort through the sink it is given", () => {
+  // specs/task-registry.md#cohorts: the registry names the failure to the sink of its session, once
+  // per cohort for a completion notification and once for the interrupted one, and the rows it
+  // lists stay unconsumed. Which sink a child's registry gets is the engine's (lib/engine.ts).
   const warned: string[] = [];
   const registry = new TaskRegistry(
     () => hostFromSessionBox({}),
