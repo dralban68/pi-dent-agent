@@ -168,7 +168,7 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
     carrying `code: "mcp-registration-timeout"` and, when the status read named the owning server, that
     `server`.
 - A registered proxied MCP call ([tool proxy](#tool-proxy)) whose nested result is `isError`, or
-  whose proxy registration wait rejects, MUST read its owning server's status once through the
+  whose proxy registration wait rejects (unless the call was cancelled), MUST read its owning server's status once through the
   proxy session's built-in MCP, with no reconnect, the read taking at most 1000 ms; a longer read
   counts as unreadable. The owner follows [tool proxy](#tool-proxy). When that status reports
   `needs sign-in`, or `failed: …`, the call MUST reject as a `ToolError` with the own properties
