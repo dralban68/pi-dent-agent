@@ -133,16 +133,16 @@ test("no guided model in the inventory: the message carries rules only, with no 
 
 // ------------------------------------------------------------ deferred billing injection
 
-function billingView(): BillingView {
+function billingViewOf(input: number, output: number): BillingView {
   const read = readReply(
-    reply({ anthropic: entry({ models: { "claude-3-5-haiku": billingModel(5, 25) } }) }),
+    reply({ anthropic: entry({ models: { "claude-3-5-haiku": billingModel(input, output) } }) }),
     ["anthropic"],
   );
   assert.ok(read, "the fixture reply is valid");
   return { zone: "UTC", entries: read.entries };
 }
 
-const billing = billingView();
+const billing = billingViewOf(5, 25);
 const billingText = childGuidance(guidance, available, billing);
 const billingContent = guidanceContent(guidance, available, model, billing);
 const message = (content: string) => [
@@ -150,6 +150,9 @@ const message = (content: string) => [
 ];
 const rulesMessage = message("verify fast model output");
 const billingMessage = message(billingText);
+
+/** The guidance billing text of other billing data, its figures the only difference. */
+const laterBillingText = childGuidance(guidance, available, billingViewOf(9, 40));
 
 const staleText =
   "Model billing:\n- anthropic/claude-3-5-haiku: [$9/$9; unknown]\n\nChoose by stated use first";
@@ -203,14 +206,52 @@ test("the rules and the billing text as two messages are not injected again", ()
   );
   assert.equal(
     guidanceToInject(guidance, available, model, rulesMessage, billing),
-    billingContent,
-    "the billing text is missing from the branch",
+    billingText,
+    "the rules are on the branch: only the billing text goes out",
   );
 });
 
-test("the rules count only as the guidance message just before the latest", () => {
-  // specs/model-guidance.md#guidance-message: the skip compares the deferred billing text with the
-  // message just before it, which carries the rules either alone or after a blank line.
+test("a later billing text goes out alone while the rules stay in effect", () => {
+  // specs/model-guidance.md#guidance-message: a billing text carries no rules, so the rules in
+  // effect survive it and only the billing text the latest message lacks is injected.
+  assert.notEqual(laterBillingText, billingText);
+  assert.equal(
+    guidanceToInject(
+      guidance,
+      available,
+      model,
+      [...rulesMessage, ...message(laterBillingText)],
+      billing,
+    ),
+    billingText,
+  );
+  assert.equal(
+    guidanceToInject(
+      guidance,
+      available,
+      model,
+      [...rulesMessage, ...message(laterBillingText), ...billingMessage],
+      billing,
+    ),
+    undefined,
+    "the rules survive every billing text the branch holds",
+  );
+  assert.equal(
+    guidanceToInject(
+      guidance,
+      available,
+      model,
+      [...rulesMessage, ...message(laterBillingText), ...message("another rule")],
+      billing,
+    ),
+    billingContent,
+    "another rule ends the rules in effect",
+  );
+});
+
+test("the rules count from the newest message that carries them, past the billing texts", () => {
+  // specs/model-guidance.md#guidance-message: the skip reads the newest text that is not the
+  // billing note alone, which carries the rules either on their own or after a blank line.
   assert.equal(
     guidanceToInject(guidance, available, model, [...rulesMessage, ...billingMessage], billing),
     undefined,

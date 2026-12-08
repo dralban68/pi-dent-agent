@@ -140,12 +140,12 @@ sections, joined by a blank line, each present only when non-empty:
 Items 1 and 2, joined by a blank line, are the guidance billing text of the content; item 3 is its
 rules.
 
-The content — or, for a deferred `session_start` injection, the guidance billing text — and the
-skip check below are computed when the injection is made: at the event, after the cached-query wait
-where [billing.md, cached query](billing.md#cached-query) requires one, or, for that deferred
-injection, when the poll outcome it waits for is known. When it is
-non-empty, the extension MUST inject it into the main session with `customType`
-`"pi-dent-model-guidance"` and `display: true`, and only on these events:
+The text an injection carries follows from the rules below and is computed when the injection is
+made: at the event, after the cached-query wait where
+[billing.md, cached query](billing.md#cached-query) requires one, or, for a deferred injection,
+when the poll outcome it waits for is known. When that text is non-empty, the extension MUST inject
+it into the main session with `customType` `"pi-dent-model-guidance"` and `display: true`, and
+only on these events:
 
 - `session_start`, for every reason: the extension MUST inject the message during the handler,
   through the host `sendMessage` API with no turn started, from held billing as it stands before
@@ -167,12 +167,21 @@ An injection MUST be skipped when the latest `pi-dent-model-guidance` message af
 latest compaction entry on the session's current branch — or on the whole branch when it has no
 compaction entry — has text equal to the content.
 
-Because the deferred `session_start` injection carries the guidance billing text on its own, two
-injections MUST also be skipped: an injection whose content is the guidance billing text, when the
-latest message's text begins with it; and an injection of content with guidance billing text and
-rules, when the latest message's text is that guidance billing text and the text of the guidance
-message just before it is those rules — equal to them, or ending with a blank line followed by
-them. No earlier `pi-dent-model-guidance` message is compared otherwise.
+Because the deferred `session_start` injection carries the guidance billing text on its own, what
+the branch already carries also decides the injection:
+
+- An injection whose content is the guidance billing text MUST be skipped when the latest message's
+  text begins with it.
+- An injection of content with guidance billing text and rules MUST carry the guidance billing text
+  alone when the content's rules are in effect and the latest message's text does not begin with
+  that billing text; when it does, the injection MUST be skipped.
+
+The rules of a content are in effect when the newest message that carries rules carries them:
+reading those messages from the latest backwards, a text that ends with the billing note
+([billing.md, billing note](billing.md#billing-note)) of the computed guidance billing text carries
+no rules and is passed over, and the first other text decides — it carries the rules when it is
+equal to them or ends with a blank line followed by them. No earlier `pi-dent-model-guidance`
+message is compared otherwise.
 
 The extension MUST register a host message renderer for `"pi-dent-model-guidance"`. Collapsed, it
 renders one line: `[pi-dent-model-guidance]` in the theme colour `customMessageLabel`, bold, then
@@ -181,11 +190,9 @@ description `to expand`, and `)` in `muted`, where `<n>` is the number of `"\n"`
 of the message text. Expanded, it renders nothing of its own, so the host renders the message as
 it renders a custom message without a renderer.
 
-> Note (non-normative): a change of billing data alone never injects, so apart from a
-> `session_start`'s deferred injection — which adds the billing lines the rules went out without —
-> the message changes at most once per event above; comparing with the latest message only
-> re-injects content that returns to an earlier state, such as the rules after a model change
-> from A to B and back.
+> Note (non-normative): a change of billing data alone never injects, so an injection carries the
+> rules, the billing text, or both; walking back past the billing texts is what lets a later event
+> send only what changed, such as a second poll's numbers as the billing text alone.
 
 ## 6. Model catalog {#model-catalog}
 
