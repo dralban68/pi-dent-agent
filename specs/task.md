@@ -184,6 +184,10 @@ breaks and tabs removed:
 | `output`     | string[] | The `Output` section's lines of a `script` or `bash` row, at most the latest 500; empty for an `agent` row.                                                                                                                                                                                                                                                                                                   |
 | `events`     | object[] | For an `agent` row, its session events ([task-browser.md, session events](task-browser.md#session-events)), at most the latest 200, each `{ time, kind, summary, content, error }`: `time` is the session entry's timestamp as read; `content` is its expanded content, the first 200 unwrapped lines with no omission marker; `error` `true` for a `toolResult` with `isError` `true`; empty for other rows. |
 
+`error`, `task`, `command`, `output`, and the `events` fields carry the text as the row or the
+session file holds it, with ANSI escape sequences and control characters other than line breaks
+and tabs removed and no agent-directory substitution.
+
 - The feed MUST be set when the task is watched, on a registry change that changes its text, and,
   for a running `agent` row, after each read of the session file, which follows the reading rule
   of [task-browser.md, session events](task-browser.md#session-events); it MUST NOT be set again with an unchanged text.

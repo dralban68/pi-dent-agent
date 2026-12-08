@@ -537,9 +537,10 @@ The child MUST run in-process on the pi SDK:
   `Script`, or `Bash` tool; the `Agent` tool's `renderCall` text; a display label shown by the
   task tree widget or the task browser ([task-registry.md, task row](task-registry.md#task-row)); a
   path, an `Error` line, a `Task` line, a `Command` line, or a `Code` line shown by the task
-  browser; every value of the task feed ([task.md, task feed](task.md#task-feed)) and of the task
-  detail feed ([task.md, task detail feed](task.md#task-detail-feed)); and the call and result
-  sections of a `Bash` or `Script` tool card. Text delivered to a model MUST carry the path itself.
+  browser; the `label` of the task feed ([task.md, task feed](task.md#task-feed)) and the `label` and
+  `fields` values of the task detail feed ([task.md, task detail feed](task.md#task-detail-feed));
+  and the call and result sections of a `Bash` or `Script` tool card. Text delivered to a model
+  MUST carry the path itself.
 - Liveness deadlines come from the `agentLiveness` configuration
   (`{ idleTimeoutMs?, absoluteTimeoutMs? }`, integers from 0 to 2147483647 inclusive) and the
   environment overrides `PI_DENT_AGENT_IDLE_TIMEOUT_MS` and `PI_DENT_AGENT_ABSOLUTE_TIMEOUT_MS`. Per
