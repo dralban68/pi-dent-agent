@@ -799,7 +799,7 @@ export default function (pi: ExtensionAPI) {
         runQuery: (query) =>
           currentHost
             ? engine.runIsolatedQuery(currentHost, query, ledgerScope)
-            : Promise.resolve({ text: "no live host session for the query", isError: true }),
+            : Promise.resolve({ text: "no invoking session for the query", isError: true }),
       },
       ctx.isIdle() ? "idle" : "running",
     );
