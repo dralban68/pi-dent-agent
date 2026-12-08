@@ -1,4 +1,5 @@
 import { Value } from "typebox/value";
+import type { McpFailure } from "./plugin-ui/mcp-failure.ts";
 import type { CallableTool } from "./script-tool-types.ts";
 
 /**
@@ -36,6 +37,8 @@ export interface ToolCallFailure {
 export interface NestedCallOutcome {
   result: { content: readonly unknown[]; details?: unknown; structuredContent?: unknown };
   isError: boolean;
+  /** The MCP failure of a plugin UI call's proxied tool, carried onto its rejection (specs/plugin-ui.md#tool-functions). */
+  mcpFailure?: McpFailure;
 }
 
 export type ExecuteTool = (
@@ -95,9 +98,19 @@ export async function callBoundTool(
   const content = outcome.result.content.map(contentPart);
   const text = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
   if (outcome.isError) {
+    const failure = outcome.mcpFailure;
     return {
       ok: false,
-      error: { name: "ToolError", message: text === "" ? `tool ${tool.name} failed` : text },
+      error: {
+        name: "ToolError",
+        message: text === "" ? `tool ${tool.name} failed` : text,
+        ...(failure === undefined
+          ? {}
+          : {
+              code: failure.code,
+              ...(failure.server === undefined ? {} : { server: failure.server }),
+            }),
+      },
     };
   }
   const structured = outcome.result.structuredContent;

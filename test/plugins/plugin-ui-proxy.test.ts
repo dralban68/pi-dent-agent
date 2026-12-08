@@ -902,7 +902,7 @@ for (const ending of ["timeout", "cancel"] as const) {
       assert.deepEqual(reply.value, {
         name: "ToolError",
         message:
-          'MCP tool "mcp__slow__ping" was not registered in the host session within 12000 ms; /mcp shows whether its server is still connecting or needs sign-in.',
+          'MCP tool "mcp__slow__ping" was not registered in the host session within 12000 ms.',
       });
     }
     t.mock.timers.tick(12_000);

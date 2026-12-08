@@ -13,6 +13,8 @@ interface Attempt {
 }
 
 const STATUS_POLL_MS = 200;
+/** The longest a registered MCP call's status read may take (specs/plugin-ui.md#tool-functions). */
+const STATUS_READ_MS = 1_000;
 
 /** Whether a label's `mcp__<label>__` prefix leaves a tool name it alone explains. */
 function namesTool(label: string, name: string): boolean {
@@ -98,6 +100,10 @@ export class ProxyMcpRegistration {
     };
     await waitForMcpTool(name, "proxy", find, signal, deadline, {
       failureDetails: () => (attempt ? attempt.failure : this.probeFailure),
+      probe: () => {
+        const server = owningServer(this.servers, name, owner);
+        return server === undefined ? {} : { server: server.label };
+      },
     });
   }
 
@@ -128,30 +134,65 @@ export class ProxyMcpRegistration {
         return { server };
       }
       if (attempt.done !== true) return { server };
-      rejection = this.statusRejection(tool, current, attempt);
+      rejection = this.statusRejection(
+        tool,
+        current,
+        "is not registered in the host session",
+        attempt,
+      );
       return { server, rejection };
     };
   }
 
-  /** The rejection a host wait settles with, its message free of the server's own output. */
+  /**
+   * The rejection of a tool whose owning server needs sign-in or has failed, its message free of the
+   * server's own output; `outcome` completes `tool "<name>" `.
+   */
   private statusRejection(
     tool: string,
     server: ServerStatus,
-    attempt: Attempt,
+    outcome: string,
+    attempt?: Attempt,
   ): NonNullable<McpStatusProbe["rejection"]> {
     if (server.description === "needs sign-in") {
       return {
         code: "mcp-needs-sign-in",
         server: server.label,
-        message: `MCP server "${server.label}" needs sign-in; tool "${tool}" is not registered in the host session.`,
+        message: `MCP server "${server.label}" needs sign-in; tool "${tool}" ${outcome}.`,
       };
     }
-    const reason = attempt.failure ?? reconnectFailure(server.description ?? "");
+    const reason = attempt?.failure ?? reconnectFailure(server.description ?? "");
     return {
       code: "mcp-server-failed",
       server: server.label,
-      message: `MCP server "${server.label}" failed: ${reason}; tool "${tool}" is not registered in the host session.`,
+      message: `MCP server "${server.label}" failed: ${reason}; tool "${tool}" ${outcome}.`,
     };
+  }
+
+  /**
+   * The rejection of a registered proxied MCP call whose owning server needs sign-in or has failed
+   * (specs/plugin-ui.md#tool-functions). One status read, bounded by STATUS_READ_MS, and no
+   * reconnect; `undefined` when the read is late or unreadable, or names no such server.
+   */
+  async failureOf(
+    tool: string,
+    owner: string | null | undefined,
+  ): Promise<NonNullable<McpStatusProbe["rejection"]> | undefined> {
+    const command = this.command;
+    if (!command || owner === null) return undefined;
+    const read = this.readStatus(command).then(
+      () => true,
+      () => false,
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const bound = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), STATUS_READ_MS);
+    });
+    const readable = await Promise.race([read, bound]).finally(() => clearTimeout(timer));
+    if (!readable) return undefined;
+    const server = owningServer(this.servers, tool, owner);
+    if (server === undefined || !needsReconnect(server)) return undefined;
+    return this.statusRejection(tool, server, "failed");
   }
 
   private refreshStatus(): void {
