@@ -33,7 +33,7 @@ export {
 
 export const SPILL_THRESHOLD = 8000;
 
-/** Every issued taskId; adopted rows keep theirs, so uniqueness spans the task tree (specs/task-registry.md#task-row). */
+/** Every issued taskId; adopted rows keep theirs, so uniqueness is process-wide (specs/task-registry.md#task-row). */
 const issuedTaskIds = new Set<string>();
 
 export const PROGRESS_CAP = 1000;

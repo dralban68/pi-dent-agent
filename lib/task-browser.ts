@@ -19,6 +19,7 @@ import {
 } from "./task-widget.ts";
 import { formatUsage } from "./usage.ts";
 import { errorMessage, shortenSessionDir } from "./util.ts";
+import { parseDateTime } from "./schedule-time.ts";
 
 /**
  * Task browser per specs/task-browser.md: the list page of the whole task
@@ -110,8 +111,6 @@ export interface SessionEvent {
   isError: boolean;
 }
 
-const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -191,7 +190,9 @@ function entryEvents(line: string, entryIndex: number): SessionEvent[] {
   const type = parsed.type;
   const time = parsed.timestamp;
   if (typeof type !== "string" || type === "session") return [];
-  if (typeof time !== "string" || !ISO_TIMESTAMP.test(time)) return [];
+  // A `timestamp` that is not a date-time yields no session event (specs/task-browser.md#session-events,
+  // specs/schedule-tool.md#time-values).
+  if (typeof time !== "string" || parseDateTime(time) === undefined) return [];
   const key = `${entryIndex}:0`;
   if (type !== "message") {
     return [{ key, time, kind: type, summary: "", content: json(parsed, 2), isError: false }];

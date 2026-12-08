@@ -110,6 +110,11 @@ test("a session without a user interface returns the no-UI result and shows noth
     hasUI: false,
   };
   const result = await askUserRuntime().execute(invocation);
+  assert.equal(
+    textOf(result),
+    "AskUserQuestion is unavailable: this session has no user interface. Ask in your reply instead.",
+    "the text of specs/ask-user-question-tool.md#other-results",
+  );
   assert.equal(textOf(result), ASK_USER_NO_UI_TEXT);
   assert.equal(result.isError, true);
   assert.equal(result.terminate, undefined);
