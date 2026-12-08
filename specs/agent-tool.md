@@ -358,8 +358,8 @@ call  >  agent model (static only)  >  persisted (resume source)  >  dispatching
 - Compaction: the child's compaction settings are the dispatching session's, each field absent
   from them taking its value from the defaults
   `{ enabled: true, reserveTokens: 16384, keepRecentTokens: 20000 }`. A settings file that
-  cannot be read contributes nothing to them, and the dispatching session's UI MUST show one
-  warning naming each such file.
+  cannot be read contributes nothing to them, and its failure is reported as
+  [bash-tool.md, execution model](bash-tool.md#execution-model) states.
 - Session policy: `persistent` (fresh session) unless the call gives `resume`, which reopens and
   continues the source session file. The child's working directory is the `cwd` parameter
   ([parameter schema](#parameter-schema) default included); a `resume` call that gives `cwd` continues the session in that
@@ -478,9 +478,8 @@ The child MUST run in-process on the pi SDK:
   and `-` replaced by `_`; `<safeAgent>` is the safe name of the agent identity, and `<taskId>`
   is the task row's task ID.
 - The dispatching boot window MUST register the child session of a dispatch in the local session
-  store as its child session record ([session-store.md, membership and lifecycle](session-store.md#membership-lifecycle)), once the
-  child session exists and before its first prompt; that section owns the record, its `agents_dir`
-  and its lifecycle. A `Fleet` query child ([fleet-tool.md, action `query`](fleet-tool.md#query)) registers
+  store as its child session record ([session-store.md, membership and lifecycle](session-store.md#membership-lifecycle)); that section owns the record, its
+  `agents_dir` and its lifecycle. A `Fleet` query child ([fleet-tool.md, action `query`](fleet-tool.md#query)) registers
   none. The endpoint that delivers into the child's conversation is held for the record's life
   ([fleet-tool.md, delivery modes](fleet-tool.md#delivery-modes) and [fleet-tool.md, action `query`](fleet-tool.md#query)). The child stays a child session: it is a
   target only for the session that dispatched it ([fleet-tool.md, parameter schema](fleet-tool.md#parameter-schema)), and

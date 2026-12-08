@@ -215,8 +215,8 @@ project. It stays valid for that session while the session file keeps its name a
 ## 6. Transcript order {#transcript-order}
 
 Transcript order is the total order of a set of items, each with a session key relative to one
-session, by ascending `time` ([transcript items](#transcript-items)); among equal times by ascending session key, compared
-by UTF-16 code units; among equal keys of different sessions by ascending session file path with
+session, by ascending `time` ([transcript items](#transcript-items)); among equal times by session key in
+lexicographic order; among equal keys of different sessions by ascending session file path with
 symbolic links resolved, compared the same way; within one session by ascending line number; within one entry by ascending part, compared as numbers, the
 part `error` last. File order is the order of one session's items by line number, then part the
 same way.

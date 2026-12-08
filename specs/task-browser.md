@@ -238,7 +238,9 @@ failure is reported for any of them. Each remaining entry yields:
 - A `text` or `thinking` block whose `text` or `thinking` is empty or only whitespace yields no
   session event; the block index of the other blocks is unchanged.
 - The text of a message is its `content` when a string, else its `text` blocks joined by line
-  breaks, every other block contributing the line `[<block type>]`.
+  breaks, every other block contributing the line `[<block type>]`. Unlike the content text
+  ([session-transcript.md, transcript items](session-transcript.md#transcript-items)), which gives an image its
+  placeholder and leaves every other element out, it keeps every block in place.
 - A collapsed session event is one line: `<mark> <time> <kind> · <summary>`, `<time>` the
   entry's `time` ([session-transcript.md, transcript items](session-transcript.md#transcript-items)) in the `<time>`
   format of [common rendering](#common-rendering), ` · <summary>` omitted when `<summary>` is empty;

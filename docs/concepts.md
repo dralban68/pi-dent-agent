@@ -65,7 +65,8 @@ model string ─┬─ concrete selector ─────────────
   model catalog (the `Agent` tool description and `Session`), the billing lines of the guidance
   message (main session), and the child guidance (child session).
 - A model entry is one value of the `models` record of model guidance; a guided model is a model
-  entry whose key names a model of the list.
+  entry whose key names a model of the list and, when the key carries a thinking level, a model
+  that supports that level.
 - Session rules are the guidance rules whose `match` matches the session's model; they go into the
   guidance message (main session) or the child's system prompt (child session).
 
@@ -100,7 +101,8 @@ dispatch (one `Agent` call of the dispatching session, itself a main session or 
   files. Only the retention sweep removes one, whole, and never one that a live
   session's record in the local session store protects.
 
-- The session files reachable this way form the session tree. A session file's entries yield
+- The session files reachable this way, and the tool logs beside them, form the session tree
+  ([session-transcript.md, session tree](../specs/session-transcript.md#session-tree)). A session file's entries yield
   transcript items, each with an item address; the entries the session last continued are its
   current lineage. The other session files in a main session's sessions directory are its project
   members, each the root of a session tree of its own.
