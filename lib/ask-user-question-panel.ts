@@ -41,7 +41,6 @@ export interface AskQuestion {
 export interface AskAnswer {
   /** Indexes into the question's `options`, in option order. */
   chosen: number[];
-  /** The free-text answer, or `null` when absent. */
   text: string | null;
 }
 
@@ -78,7 +77,6 @@ export function isAnswered(question: AskQuestion, answer: AskAnswer): boolean {
   return question.multiSelect ? answer.chosen.length > 0 : answer.chosen.length === 1;
 }
 
-/** The labels of the chosen options, in option order. */
 export function chosenLabels(question: AskQuestion, answer: AskAnswer): string[] {
   const labels: string[] = [];
   for (const index of answer.chosen.toSorted((left, right) => left - right)) {
@@ -112,7 +110,6 @@ export function normalizeFreeText(text: string): string | null {
   return normalized === "" ? null : normalized;
 }
 
-/** The first line of a text, without truncation. */
 export function firstLineOf(text: string): string {
   const end = text.indexOf("\n");
   return end < 0 ? text : text.slice(0, end);

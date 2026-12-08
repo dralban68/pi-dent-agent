@@ -160,7 +160,6 @@ export function asUiCallableTool<TParams extends TSchema, TDetails = unknown>(
   };
 }
 
-/** Build an `ExtensionToolContext` from a command/session `ExtensionContext`. */
 export function makeUiToolContext(ctx: ExtensionContext): ExtensionToolContext {
   return {
     ui: ctx.ui,

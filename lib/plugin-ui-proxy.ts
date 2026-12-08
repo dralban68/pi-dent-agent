@@ -172,7 +172,6 @@ export class PluginUiToolProxy {
     this.options = options;
   }
 
-  /** Whether the proxy session has been instantiated. */
   isStarted(): boolean {
     return this.session !== undefined;
   }

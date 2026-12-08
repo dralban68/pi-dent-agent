@@ -13,12 +13,9 @@ import { recordFileName, scanRecords } from "./task-record.ts";
  */
 
 /**
- * Scan `agentsDir` with `scanRecords`, map each record to an `AgentTaskRow`
- * (background true), pass them to `registry.rebuild(rows)`, and return the
- * number of rows inserted (0 when `scanRecords` returns `[]`, without calling
- * `rebuild`). A record whose taskId is already a row of the registry is skipped
- * by `rebuild` and not counted. With `ledger`, each inserted row is linked to the ledger row
- * specs/task-ledger.md#rebuild finds, which an `interrupted` row makes `interrupted`.
+ * A record whose taskId is already a row of the registry is skipped by `rebuild` and not counted.
+ * With `ledger`, each inserted row is linked to the ledger row specs/task-ledger.md#rebuild finds,
+ * which an `interrupted` row makes `interrupted`.
  */
 export function rebuildInterruptedTasks(
   registry: TaskRegistry,

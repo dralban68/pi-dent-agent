@@ -1694,7 +1694,6 @@ export class DispatchEngine {
     this.fleet = fleet;
   }
 
-  /** The session's current task registry. */
   get registry(): TaskRegistry {
     return this.current;
   }
@@ -1716,7 +1715,6 @@ export class DispatchEngine {
     this.current = this.newRegistry();
   }
 
-  /** Cancel all owned tasks and any in-flight Fleet query child sessions. */
   cancelAll(): void {
     this.registry.cancelAll();
     for (const qEngine of this.queryEngines) {
@@ -1757,7 +1755,7 @@ export class DispatchEngine {
         liveCatalog: this.liveCatalog,
         // A query counts in the main session's tally, like the dispatch it is (specs/agent-tool.md#usage).
         usageTally: this.usageTally,
-        // Its row is the target session's, under its ledger session ID (task-ledger.md 2.2).
+        // Its row is the target session's, under its ledger session ID (specs/task-ledger.md#ledger-row).
         ledger,
       },
     );
@@ -1792,7 +1790,7 @@ export class DispatchEngine {
     }
   }
 
-  /** One Agent invocation: validation, plan freeze, registration, delivery. */
+  /** One Agent invocation. */
   async dispatch(call: DispatchCall): Promise<ToolResult> {
     const { host } = call;
     // Reassignable so a `resume` task ID can be replaced by its session path (specs/agent-tool.md#resume).
@@ -2353,11 +2351,7 @@ export class DispatchEngine {
     );
   }
 
-  /**
-   * Run one dispatch to settlement: child session creation, the attempt loop
-   * with bounded caller-owned recovery, liveness deadlines, cooperative
-   * cancellation, result formatting, and the result spill.
-   */
+  /** One dispatch, from child session creation to settlement. */
   private async runDispatch(
     registry: TaskRegistry,
     registryRow: AgentTaskRow,
@@ -2819,7 +2813,7 @@ export class DispatchEngine {
           }),
         }),
         // A child session binds `Markdown` when the tool cap includes it
-        // (specs/agent-tool.md#tools, pi-dent-markdown specs/markdown-tool.md Section 1).
+        // (specs/agent-tool.md#tools, pi-dent-markdown markdown-tool.md#registration).
         makeMarkdownTool(markdownRuntime()),
       ];
       if (this.fleet)
@@ -3559,7 +3553,6 @@ export class DispatchEngine {
     );
   }
 
-  /** Format the settled result and settle the row. */
   private settleAndFormat(
     registry: TaskRegistry,
     row: AgentTaskRow,

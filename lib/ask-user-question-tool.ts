@@ -382,7 +382,6 @@ export type AskRunMode = ExtensionContext["mode"];
 /** The slice of the host UI surface the tool drives. */
 export type AskUi = Pick<ExtensionUIContext, "custom" | "select" | "input" | "editor">;
 
-/** One call of the tool. */
 export interface AskInvocation {
   sessionId: string;
   /** The tool call ID the host passes to the tool's execution (specs/ask-user-question-tool.md#form-request). */
@@ -421,7 +420,6 @@ interface AskSession {
 }
 
 export interface AskUserRuntime {
-  /** One `AskUserQuestion` call. */
   execute(invocation: AskInvocation): Promise<AskToolResult>;
   /** `session_shutdown`: every open call of the session ends with the shutdown result (specs/ask-user-question-tool.md#no-answers). */
   sessionShutdown(sessionId: string): void;

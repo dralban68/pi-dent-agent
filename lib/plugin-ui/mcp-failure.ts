@@ -21,7 +21,6 @@ export interface McpToolError extends Error {
 
 /** What one probe of a host wait's owning server reports (specs/plugin-ui.md#tool-functions). */
 export interface McpStatusProbe {
-  /** The server label the status read named, when it names one. */
   server?: string;
   /** The rejection, once the server still needs sign-in or has failed. */
   rejection?: { code: McpFailureCode; server: string; message: string };

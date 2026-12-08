@@ -107,7 +107,6 @@ export interface ScheduleWindow {
   setStatus(text: string | undefined): void;
   /** Shows a notification to the user (specs/schedule-tool.md#insertion and specs/schedule-tool.md#schedule-status-line), through the host `notify` API. */
   notify?(text: string): void;
-  /** Whether the session has an interactive terminal UI. */
   interactive: boolean;
   /** Whether an agent run is in progress (specs/schedule-tool.md#firing). */
   isRunning(): boolean;
@@ -138,7 +137,6 @@ export interface ScheduleClock {
   after(ms: number, tick: () => void): () => void;
 }
 
-/** The schedules of one session. */
 export interface ScheduleSession {
   schedules: Schedule[];
   /** The creation order of its next schedule (specs/schedule-tool.md#schedule). */

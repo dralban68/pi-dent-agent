@@ -228,7 +228,6 @@ export function deriveSessionEvents(text: string): SessionEvent[] {
   return events;
 }
 
-/** The outcome of one `SessionEventReader.next` read. */
 export interface SessionStep {
   /** The events read so far no longer hold: the file shrank, or it cannot be read. */
   restarted: boolean;

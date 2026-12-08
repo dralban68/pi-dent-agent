@@ -196,7 +196,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** The `<taskId>` stem of a `<taskId>.task.json` file name. */
 function stemOf(path: string): string {
   const base = path.split(/[\\/]/).pop() ?? "";
   return base.replace(/\.task\.json$/, "");

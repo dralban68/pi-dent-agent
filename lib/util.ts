@@ -6,7 +6,6 @@ export function shortUuid(): string {
   return randomUUID().replace(/-/g, "").slice(0, 8);
 }
 
-/** Replace characters that are unsafe in a file name with `_`. */
 export function safeName(name: string): string {
   return name.replace(/[^A-Za-z0-9._-]/g, "_");
 }
@@ -111,7 +110,6 @@ export function parseJsonc(text: string): unknown {
   return JSON.parse(stripTrailingCommas(stripComments(text)));
 }
 
-/** First line of a text, truncated to at most `max` characters. */
 export function firstLine(text: string, max = 120): string {
   const line = text.split("\n", 1)[0] ?? "";
   return line.length > max ? line.slice(0, max) : line;
