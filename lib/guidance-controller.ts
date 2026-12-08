@@ -138,8 +138,11 @@ export class GuidanceController {
     // injection synchronously, and that injection computes with this context.
     const deferred = this.deferred;
     if (deferred) deferred.ctx = ctx;
-    billing?.startPoll();
+    // The message goes out before the poll starts: from held billing as it stands
+    // before the poll answers, and ahead of a deferred injection the poll would
+    // release at once (specs/model-guidance.md#guidance-message).
     this.injectNow(ctx);
+    billing?.startPoll();
     if (!billing || !billing.pendingPoll() || this.deferred) return;
     const registration = { ctx };
     this.deferred = registration;

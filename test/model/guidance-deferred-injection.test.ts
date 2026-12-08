@@ -53,13 +53,17 @@ const guidance: ModelGuidance = guidanceOf(
     "anthropic/opus": { when: "hard problems" },
     "google/flash": { when: "quick edits" },
   },
-  [{ match: "^anthropic/", rule: "think twice" }],
+  [
+    { match: "^anthropic/", rule: "think twice" },
+    { match: "^google/", rule: "ask first" },
+  ],
 );
 const inventory = [
   { provider: "anthropic", id: "opus" },
   { provider: "google", id: "flash" },
 ];
 const opus = { provider: "anthropic", id: "opus" };
+const flash = { provider: "google", id: "flash" };
 
 const PLAIN = "think twice";
 
@@ -87,8 +91,8 @@ function setup() {
       });
     },
   });
-  const ctx = (): GuidanceContext => ({
-    model: opus,
+  const ctx = (sessionModel = opus): GuidanceContext => ({
+    model: sessionModel,
     sessionManager: { getBranch: () => branch },
     modelRegistry: { getAvailable: () => inventory },
   });
@@ -145,4 +149,74 @@ test("the deferred injection carries the billing text, and a later model_select 
   assert.doesNotMatch(at(s.sent, 1), /think twice/u, "the billing text alone");
   await s.ctl.modelSelect(s.ctx(), opus);
   assert.equal(s.sent.length, 2, "the rules and the billing text are both on the branch");
+});
+
+test("a model change back to the first model injects after the deferred billing text", async () => {
+  // specs/model-guidance.md#guidance-message: the skip compares the rules with the guidance message
+  // just before the billing text, so the first model's rules come back although they went out
+  // before the other model's.
+  const s = setup();
+  s.purse.answer = () => reply({}, { status: "not-ready" });
+  s.ctl.sessionStart(s.ctx());
+  await tick();
+  assert.deepEqual(s.sent, [PLAIN], "the first model's rules");
+  // The poll is still not ready when the model changes to the other one.
+  await s.ctl.modelSelect(s.ctx(flash), flash);
+  assert.deepEqual(s.sent.slice(1), ["ask first"], "the other model's rules");
+  // The poll answers: the deferred injection carries the billing text alone.
+  s.purse.answer = s.billingReply;
+  s.bus.notify(["anthropic"]);
+  await tick();
+  assert.equal(s.sent.length, 3, JSON.stringify(s.sent));
+  assert.match(at(s.sent, 2), /^Model billing:/u);
+  // Back to the first model: its rules are not those the billing text went out after.
+  await s.ctl.modelSelect(s.ctx(), opus);
+  assert.equal(s.sent.length, 4, JSON.stringify(s.sent));
+  assert.match(at(s.sent, 3), /\n\nthink twice$/u, "the billing text and the rules");
+});
+
+test("a compaction during the wait leaves the deferred billing text to inject", async () => {
+  // specs/model-guidance.md#guidance-message: the skip reads the branch after its latest compaction.
+  const s = setup();
+  s.purse.answer = () => reply({}, { status: "not-ready" });
+  s.ctl.sessionStart(s.ctx());
+  await tick();
+  assert.deepEqual(s.sent, [PLAIN]);
+  s.branch.push({ type: "compaction" });
+  s.purse.answer = s.billingReply;
+  s.bus.notify(["anthropic"]);
+  await tick();
+  assert.equal(s.sent.length, 2, JSON.stringify(s.sent));
+  assert.match(at(s.sent, 1), /^Model billing:/u);
+});
+
+test("a session_start whose poll ends at once adds no second copy of the billing text", async () => {
+  // specs/model-guidance.md#guidance-message: the message goes out from held billing as it stands
+  // before the poll, so a deferred injection a poll releases inside the handler finds it already on
+  // the branch.
+  const s = setup();
+  s.purse.answer = () => reply({}, { status: "not-ready" });
+  s.ctl.sessionStart(s.ctx());
+  await tick();
+  // The poll answers: the deferred injection carries the billing text.
+  s.purse.answer = s.billingReply;
+  s.bus.notify(["anthropic"]);
+  await tick();
+  assert.equal(s.sent.length, 2, JSON.stringify(s.sent));
+  // A session_start whose poll is still not ready registers a deferred injection of its own.
+  s.purse.answer = () => reply({}, { status: "not-ready" });
+  s.ctl.sessionStart(s.ctx());
+  await tick();
+  assert.equal(s.sent.length, 2, "the branch already carries the rules and the billing text");
+  // The service goes away: the poll ends without an answer and releases the deferred injection
+  // while the handler still runs.
+  s.purse.bus.listeners.delete("purse:query:v1");
+  s.ctl.sessionStart(s.ctx());
+  await tick();
+  assert.equal(s.sent.length, 2, JSON.stringify(s.sent));
+  assert.equal(
+    s.sent.filter((text) => text.startsWith("Model billing:")).length,
+    1,
+    "one copy of the billing text",
+  );
 });
