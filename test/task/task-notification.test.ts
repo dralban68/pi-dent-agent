@@ -93,3 +93,43 @@ test("a child host with no live child session fails the send, leaving the rows u
   assert.equal(row.consumed, false);
   assert.equal(second.consumed, false);
 });
+
+test("a child registry reports its refused notification through the dispatching session's warning channel", () => {
+  // specs/task-registry.md#cohorts: a child session's registry names the failure to the
+  // dispatching session's warning channel, once per cohort for a completion notification, and
+  // its rows stay unconsumed.
+  const warned: string[] = [];
+  const registry = new TaskRegistry(
+    () => hostFromSessionBox({}),
+    undefined,
+    (message) => warned.push(message),
+  );
+  const row = registry.register({ kind: "script", cohort: "c", label: "spin", background: true });
+  registry.settle(row, { status: "completed", result: "ok" });
+  assert.deepEqual(warned, [
+    "task notification was not delivered: no live child session for the completion notification",
+  ]);
+  assert.equal(row.consumed, false, "the refused notification consumes nothing");
+
+  // The cohort is reported once, and an interrupted notification is its own report.
+  const again = registry.register({
+    kind: "script",
+    cohort: "c",
+    label: "spin again",
+    background: true,
+  });
+  registry.settle(again, { status: "completed", result: "ok" });
+  assert.equal(warned.length, 1, JSON.stringify(warned));
+  const stuck = new AgentTaskRow({
+    taskId: "aaaa0003",
+    cohort: "d",
+    label: "stuck",
+    background: true,
+    startedAt: 1_000,
+  });
+  stuck.status = "interrupted";
+  stuck.settledAt = 6_000;
+  registry.rebuild([stuck]);
+  assert.equal(warned.length, 2, JSON.stringify(warned));
+  assert.equal(stuck.consumed, false);
+});

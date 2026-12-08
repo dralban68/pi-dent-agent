@@ -1606,10 +1606,10 @@ export interface EngineDeps {
   bashSettings: (cwd: string) => BashSettings;
   /**
    * Reports a task notification the host did not deliver (specs/task-registry.md#cohorts) through the
-   * boot window's UI. A child session's registry gets none and reports nothing.
+   * boot window's UI. A child session's registry reports through `reportWarning` instead.
    */
   reportNotification?: ((message: string) => void) | undefined;
-  /** Boot-window warnings, shared with child engines without enabling registry reports. */
+  /** Boot-window warnings, shared with child engines; a child engine's registry reports its notification failures through it (specs/task-registry.md#cohorts). */
   reportWarning?: ((message: string) => void) | undefined;
   /**
    * The main session's usage tally (specs/agent-tool.md#usage), shared with every child and
@@ -3375,11 +3375,13 @@ export class DispatchEngine {
           this.fleet,
           this.billing,
           this.responseBus,
-          // A child's registry has no boot-window UI, so it reports no notification failure
-          // (specs/task-registry.md#cohorts); its Bash calls the boot window's settings reader.
+          // A child's registry reports a notification it could not deliver through the dispatching
+          // session's warning channel (specs/task-registry.md#cohorts); its Bash calls the boot
+          // window's settings reader.
           {
             bashSettings: this.bashSettings,
             reportWarning: this.deps.reportWarning,
+            reportNotification: this.deps.reportWarning,
             builtinExtensions: this.deps.builtinExtensions,
             liveCatalog: this.liveCatalog,
             // The child's messages count in the main session's tally (specs/agent-tool.md#usage).
