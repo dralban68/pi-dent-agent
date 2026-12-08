@@ -137,9 +137,13 @@ sections, joined by a blank line, each present only when non-empty:
    ([billing.md, billing note](billing.md#billing-note));
 3. the main session's rules, each verbatim, joined by a blank line.
 
-The content, and the skip check below, are computed when the injection is made: at the event,
-after the cached-query wait where [billing.md, cached query](billing.md#cached-query) requires one, or, for a
-deferred `session_start` injection, when the poll outcome it waits for is known. When it is
+Items 1 and 2, joined by a blank line, are the guidance billing text of the content; item 3 is its
+rules.
+
+The content — or, for a deferred `session_start` injection, the guidance billing text — and the
+skip check below are computed when the injection is made: at the event, after the cached-query wait
+where [billing.md, cached query](billing.md#cached-query) requires one, or, for that deferred
+injection, when the poll outcome it waits for is known. When it is
 non-empty, the extension MUST inject it into the main session with `customType`
 `"pi-dent-model-guidance"` and `display: true`, and only on these events:
 
@@ -148,10 +152,12 @@ non-empty, the extension MUST inject it into the main session with `customType`
   the poll it starts ([billing.md, billing poll](billing.md#billing-poll)) answers — on a fresh
   extension instance, without billing lines. When a billing poll pending after that handler has
   an outcome other than `not-ready` — that poll, or a later one
-  [billing.md, billing poll](billing.md#billing-poll) starts — the message is injected the same
-  way a second time, as a deferred `session_start` injection; a `session_shutdown` of the
-  extension instance before that outcome cancels the deferred injection, and a `session_start`
-  received while a deferred injection is pending makes no deferred injection of its own;
+  [billing.md, billing poll](billing.md#billing-poll) starts — the extension MUST inject the
+  guidance billing text then, as a deferred `session_start` injection: a message of that
+  `customType` whose content is the guidance billing text, sent the same way; a
+  `session_shutdown` of the extension instance before that outcome cancels the deferred injection,
+  and a `session_start` received while a deferred injection is pending makes no deferred injection
+  of its own;
 - `session_compact` and `model_select`, through `sendMessage` with no turn started.
 
 A failure of that deferred `session_start` injection is reported per
@@ -159,8 +165,13 @@ A failure of that deferred `session_start` injection is reported per
 
 An injection MUST be skipped when the latest `pi-dent-model-guidance` message after the session's
 latest compaction entry on the session's current branch — or on the whole branch when it has no
-compaction entry — has text equal to the content. Earlier `pi-dent-model-guidance` messages are
-not compared.
+compaction entry — has text equal to the content.
+
+Because the deferred `session_start` injection carries the guidance billing text on its own, two
+injections MUST also be skipped: an injection whose content is the guidance billing text, when the
+latest message's text begins with it; and an injection of content with guidance billing text and
+rules, when the latest message is that guidance billing text and the guidance messages before it
+include those rules. Earlier `pi-dent-model-guidance` messages are not compared otherwise.
 
 The extension MUST register a host message renderer for `"pi-dent-model-guidance"`. Collapsed, it
 renders one line: `[pi-dent-model-guidance]` in the theme colour `customMessageLabel`, bold, then
@@ -170,10 +181,10 @@ of the message text. Expanded, it renders nothing of its own, so the host render
 it renders a custom message without a renderer.
 
 > Note (non-normative): a change of billing data alone never injects, so apart from a
-> `session_start`'s deferred injection — which repeats the rules and adds the billing lines the
-> first lacked — the message changes at most once per event above; comparing with the latest
-> message only re-injects content that returns to an earlier state, such as the rules after a
-> model change from A to B and back.
+> `session_start`'s deferred injection — which adds the billing lines the rules went out without —
+> the message changes at most once per event above; comparing with the latest message only
+> re-injects content that returns to an earlier state, such as the rules after a model change
+> from A to B and back.
 
 ## 6. Model catalog {#model-catalog}
 

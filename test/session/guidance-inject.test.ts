@@ -3,10 +3,14 @@ import { test } from "node:test";
 import {
   GUIDANCE_CUSTOM_TYPE,
   type ModelGuidance,
+  childGuidance,
   guidanceContent,
 } from "../../lib/model-guidance.ts";
 import type { InventoryModel } from "../../lib/model-string.ts";
-import { guidanceToInject } from "../../lib/guidance-inject.ts";
+import { billingTextToInject, guidanceToInject } from "../../lib/guidance-inject.ts";
+import { readReply } from "../../lib/billing-entry.ts";
+import type { BillingView } from "../../lib/billing-text.ts";
+import { entry, model as billingModel, reply } from "../billing/fakes.ts";
 
 const guidance: ModelGuidance = {
   entries: [
@@ -125,4 +129,81 @@ test("array content form compares by joined text", () => {
 test("no guided model in the inventory: the message carries rules only, with no Model guidance section", () => {
   assert.equal(guidanceToInject(guidance, [], model, []), "verify fast model output");
   assert.equal(guidanceToInject(guidance, [], "google/gemini-flash", []), undefined);
+});
+
+// ------------------------------------------------------------ deferred billing injection
+
+function billingView(): BillingView {
+  const read = readReply(
+    reply({ anthropic: entry({ models: { "claude-3-5-haiku": billingModel(5, 25) } }) }),
+    ["anthropic"],
+  );
+  assert.ok(read, "the fixture reply is valid");
+  return { zone: "UTC", entries: read.entries };
+}
+
+const billing = billingView();
+const billingText = childGuidance(guidance, available, billing);
+const billingContent = guidanceContent(guidance, available, model, billing);
+const message = (content: string) => [
+  { type: "custom_message", customType: GUIDANCE_CUSTOM_TYPE, content },
+];
+const rulesMessage = message("verify fast model output");
+const billingMessage = message(billingText);
+
+const staleText =
+  "Model billing:\n- anthropic/claude-3-5-haiku: [$9/$9; unknown]\n\nChoose by stated use first";
+
+test("the deferred injection carries the guidance billing text alone", () => {
+  assert.match(
+    billingText,
+    /^Model billing:\n- anthropic\/claude-3-5-haiku: \[\$5\/\$25; unknown\]/u,
+  );
+  assert.match(billingText, /unknown or untracked\.$/u);
+  assert.equal(billingContent, `${billingText}\n\nverify fast model output`);
+  assert.match(guidanceContent(guidance, available, model, billing), /verify fast model output$/u);
+});
+
+test("the billing text is not injected while the branch already carries it", () => {
+  assert.equal(billingTextToInject(guidance, available, [], billing), billingText);
+  assert.equal(billingTextToInject(guidance, available, rulesMessage, billing), billingText);
+  assert.equal(billingTextToInject(guidance, available, billingMessage, billing), undefined);
+  assert.equal(
+    billingTextToInject(guidance, available, message(billingContent), billing),
+    undefined,
+    "a whole message beginning with the billing text",
+  );
+  assert.equal(
+    billingTextToInject(guidance, available, message(staleText), billing),
+    billingText,
+    "other billing data is news",
+  );
+  assert.equal(billingTextToInject(guidance, available, rulesMessage, undefined), undefined);
+});
+
+test("the rules and the billing text as two messages are not injected again", () => {
+  assert.equal(
+    guidanceToInject(guidance, available, model, [...rulesMessage, ...billingMessage], billing),
+    undefined,
+  );
+  assert.equal(
+    guidanceToInject(guidance, available, model, message(billingContent), billing),
+    undefined,
+    "one message with the whole content",
+  );
+  assert.equal(
+    guidanceToInject(guidance, available, model, [...rulesMessage, ...message(staleText)], billing),
+    billingContent,
+    "other billing data is news",
+  );
+  assert.equal(
+    guidanceToInject(guidance, available, model, billingMessage, billing),
+    billingContent,
+    "the rules are missing from the branch",
+  );
+  assert.equal(
+    guidanceToInject(guidance, available, model, rulesMessage, billing),
+    billingContent,
+    "the billing text is missing from the branch",
+  );
 });

@@ -148,7 +148,8 @@ test("session_start: the rules at once, then the poll's answer adds the billing 
     at(s.sent, 1),
     /^Model billing:\n- anthropic\/opus: \[\$5\/\$25; unknown\]\n- google\/flash: \[\$0\.5\/\$3; unknown\]\n\nChoose by stated use first/u,
   );
-  assert.match(at(s.sent, 1), /unknown or untracked\.\n\nthink twice$/u);
+  assert.match(at(s.sent, 1), /unknown or untracked\.$/u, "the billing text alone");
+  assert.doesNotMatch(at(s.sent, 1), /think twice/u, "the rules are not repeated");
 });
 
 test("a duplicate session_start injects once, and starts no second poll while one is pending", async () => {
@@ -175,6 +176,20 @@ test("a duplicate session_start without purse injects once through the skip rule
   s.ctl.sessionStart(s.ctx());
   s.ctl.sessionStart(s.ctx());
   assert.equal(s.sent.length, 1);
+});
+
+test("a later session_start whose poll brings the billing text the branch has injects nothing", async () => {
+  const s = setup();
+  s.purse.answer = s.billingReply;
+  s.ctl.sessionStart(s.ctx());
+  await tick();
+  assert.equal(s.sent.length, 2, "the rules, then the billing text");
+  // Held billing is there now: this injection computes the whole message, which the branch holds
+  // as the rules and the billing text, and the poll's answer adds the same text again.
+  s.ctl.sessionStart(s.ctx());
+  await tick();
+  await tick();
+  assert.equal(s.sent.length, 2, "nothing to add");
 });
 
 test("shutdown cancels the deferred injection and later settlements inject nothing", async () => {
@@ -207,6 +222,7 @@ test("billing data arriving never injects by itself; change notifications only u
   await tick();
   assert.equal(must(s.purse.seen.at(-1)).mode, "cached");
   assert.equal(s.sent.length, 2, "no message from a change");
+  assert.doesNotMatch(at(s.sent, 1), /think twice/u, "the billing text alone");
   assert.equal(must(s.ctl.billing).view().entries.get("anthropic")?.models.get("opus")?.input, 1);
 });
 
@@ -338,6 +354,7 @@ test("a not-ready poll answer adds no billing lines; a later answer under the ch
     /- anthropic\/opus: \[\$5\/\$25; unknown\]/u,
     "content computed when the answer arrives",
   );
+  assert.doesNotMatch(at(s.sent, 1), /think twice/u, "the billing text alone");
 });
 
 test("a session_start during the wait injects the same rules once, and the billing lines still arrive once", async () => {
@@ -355,6 +372,7 @@ test("a session_start during the wait injects the same rules once, and the billi
   await tick();
   assert.equal(s.sent.length, 2, "one injection once a poll is answered");
   assert.match(at(s.sent, 1), /^Model billing:/u);
+  assert.doesNotMatch(at(s.sent, 1), /think twice/u, "the billing text alone");
 });
 
 test("shutdown cancels the deferred injection that is waiting on not-ready", async () => {
