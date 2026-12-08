@@ -34,9 +34,9 @@ MUST be non-empty.
 - An `agents/` directory that cannot be read MUST produce one diagnostic naming the directory.
 - A frontmatter that is not a mapping follows the mapping rule of [skill.md, skill files](skill.md#skill-files).
 - Unknown frontmatter keys follow the unknown-key rule ([config-file.md, format](config-file.md#format)).
-- Within one scope, a later file declaring a duplicate `name` MUST produce one diagnostic and be
+- Within one layer, a later file declaring a duplicate `name` MUST produce one diagnostic and be
   skipped.
-- Layer definitions — those discovered in the layer directories — are referenced by bare `name`; across scopes, a `project` definition
+- Layer definitions — those discovered in the layer directories — are referenced by bare `name`; across layers, a `project` definition
   shadows a `global` definition of the same `name`. The name `dynamic` is reserved for dynamic
   dispatches ([agent-tool.md](agent-tool.md)); a discovered definition with that name MUST produce
   one diagnostic and be skipped.
