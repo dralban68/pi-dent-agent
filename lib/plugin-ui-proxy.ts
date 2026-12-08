@@ -289,8 +289,10 @@ export class PluginUiToolProxy {
   private async shutdownSession(session: AgentSession, extensionsBound: boolean): Promise<void> {
     try {
       await session.abort();
-    } catch {
-      // Best effort.
+    } catch (error) {
+      process.stderr.write(
+        `pi-dent: Plugin UI proxy failed to abort the proxy session: ${errorMessage(error)}\n`,
+      );
     }
     if (extensionsBound) {
       await extensionShutdown(
@@ -300,8 +302,10 @@ export class PluginUiToolProxy {
     }
     try {
       session.dispose();
-    } catch {
-      // Best effort.
+    } catch (error) {
+      process.stderr.write(
+        `pi-dent: Plugin UI proxy failed to dispose the proxy session: ${errorMessage(error)}\n`,
+      );
     }
   }
 
