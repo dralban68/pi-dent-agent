@@ -52,34 +52,43 @@ function guidanceTexts(branch: Branch): string[] {
 }
 
 /**
- * Whether a content's rules are on the branch (specs/model-guidance.md#guidance-message): the
- * newest message that is not the billing text alone carries them, either on their own or after the
- * billing text they were appended to.
+ * The text whose rules are in effect (specs/model-guidance.md#guidance-message): the newest guidance
+ * message that is not the billing text alone, or undefined when the branch carries none. A text
+ * that ends with the billing note carries no rules and supersedes none.
  */
-/**
- * Whether a content's rules are on the branch (specs/model-guidance.md#guidance-message): the
- * newest message that is not the billing text alone carries them, either on their own or after the
- * billing text they were appended to.
- */
-function rulesInEffect(texts: readonly string[], rules: string, note: string): boolean {
+function rulesCarrier(texts: readonly string[], note: string | undefined): string | undefined {
   for (const text of texts) {
-    if (text === rules || text.endsWith(`\n\n${rules}`)) {
-      return true;
-    }
-    // A text that ends with the billing note carries no rules and supersedes none.
-    if (!text.endsWith(note)) {
-      return false;
+    if (note === undefined || !text.endsWith(note)) {
+      return text;
     }
   }
-  return false;
+  return undefined;
+}
+
+/**
+ * Whether a content's rules are those in effect (specs/model-guidance.md#guidance-message): the
+ * newest message that is not the billing text alone carries them, either on their own or after the
+ * billing text they were appended to.
+ */
+function rulesInEffect(carrier: string | undefined, rules: string): boolean {
+  return carrier !== undefined && (carrier === rules || carrier.endsWith(`\n\n${rules}`));
+}
+
+/**
+ * The text that tells a model with no rules of its own that those in effect do not apply
+ * (specs/model-guidance.md#guidance-message).
+ */
+function noRulesText(model: string): string {
+  return `No guidance rules apply to ${model}.`;
 }
 
 /**
  * Determine the guidance message content to inject into the main session, or
  * undefined if no content is produced (guidanceContent is empty) or the branch
  * already holds it: as its latest guidance message, as the guidance billing text
- * the latest message begins with, or as the billing text the rules in effect
- * leave to send (specs/model-guidance.md#guidance-message).
+ * the latest message begins with, as the billing text the rules in effect leave
+ * to send, or as the text telling a model with no rules of its own that those in
+ * effect do not apply (specs/model-guidance.md#guidance-message).
  */
 export function guidanceToInject(
   guidance: ModelGuidance,
@@ -89,13 +98,27 @@ export function guidanceToInject(
   billing?: BillingView,
 ): string | undefined {
   const content = guidanceContent(guidance, available, model, billing);
-  if (content === "") {
-    return undefined;
-  }
-
   const texts = guidanceTexts(branch);
   const [latest] = texts;
+  const rules = sessionRules(guidance, model).join("\n\n");
+  const note = billing ? billingNote(billing) : undefined;
+  const carrier = rulesCarrier(texts, note);
+
+  // A model with no rules of its own is told that another model's rules, the ones in effect, no
+  // longer apply, even when the latest message is the content itself; without it the last rules it
+  // saw would keep applying to it.
+  if (rules === "" && carrier !== undefined && model !== undefined && guidance.rules.length > 0) {
+    const text = noRulesText(model);
+    if (latest !== undefined && latest.endsWith(text)) {
+      return undefined;
+    }
+    return content === "" ? text : `${content}\n\n${text}`;
+  }
+
   if (latest === content) {
+    return undefined;
+  }
+  if (content === "") {
     return undefined;
   }
   if (latest === undefined || !billing) {
@@ -107,12 +130,11 @@ export function guidanceToInject(
     return content;
   }
   const billingOnBranch = latest.startsWith(billingText);
-  const rules = sessionRules(guidance, model).join("\n\n");
   // Without rules the content is the guidance billing text alone.
   if (rules === "") {
     return billingOnBranch ? undefined : content;
   }
-  if (!rulesInEffect(texts, rules, billingNote(billing))) {
+  if (!rulesInEffect(carrier, rules)) {
     return content;
   }
   // The rules are on the branch already: the billing text it lacks goes out on its own.

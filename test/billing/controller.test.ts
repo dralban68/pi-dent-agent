@@ -128,8 +128,28 @@ test("billing disabled: no emit, no subscription, no held billing", async () => 
   s.ctl.shutdown();
   assert.equal(s.bus.requests().length, 0);
   assert.equal(s.bus.emitted.length, 0);
-  // The flash model has no rule and, without billing text, no content: nothing more is sent.
-  assert.deepEqual(s.sent, [PLAIN]);
+  // The flash model has no rule of its own: it is told the rules in effect, the opus model's, no
+  // longer apply (specs/model-guidance.md#guidance-message).
+  assert.deepEqual(s.sent, [PLAIN, "No guidance rules apply to google/flash."]);
+});
+
+test("model_select: a model whose rules are none is told once, then nothing follows", async () => {
+  // specs/model-guidance.md#guidance-message: the notice is the latest message, so the same model
+  // injects nothing more, and the rules of the other model come back when it returns.
+  const s = setup({ service: false });
+  s.ctl.sessionStart(s.ctx(opus));
+  await s.ctl.modelSelect(s.ctx(flash), flash);
+  assert.equal(
+    at(s.sent, 1),
+    "No guidance rules apply to google/flash.",
+    "no billing text to lead it",
+  );
+  await s.ctl.modelSelect(s.ctx(flash), flash);
+  await s.ctl.sessionCompact(s.ctx(flash));
+  assert.equal(s.sent.length, 2, JSON.stringify(s.sent));
+  await s.ctl.modelSelect(s.ctx(opus), opus);
+  assert.equal(s.sent.length, 3, JSON.stringify(s.sent));
+  assert.equal(at(s.sent, 2), PLAIN, "the first model's rules are not those in effect");
 });
 
 // ------------------------------------------------------------ session_start
