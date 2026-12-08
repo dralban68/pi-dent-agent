@@ -1605,19 +1605,14 @@ export interface EngineDeps {
    */
   bashSettings: (cwd: string) => BashSettings;
   /**
-   * Reports a task notification the host did not deliver (specs/task-registry.md#cohorts) through the
-   * boot window's UI. A child engine is given the dispatching session's warning channel instead,
+   * Reports a task notification the host did not deliver (specs/task-registry.md#cohorts) and the
+   * results a registry end leaves untaken (specs/task-registry.md#registry-end) through the boot
+   * window's UI. A child engine is given the dispatching session's warning channel instead,
    * prefixed `pi-dent: `, as its own `reportNotification`.
    */
   reportNotification?: ((message: string) => void) | undefined;
   /** Boot-window warnings, shared with child engines, whose Fleet warnings report through it (specs/agent-tool.md#tools). */
   reportWarning?: ((message: string) => void) | undefined;
-  /**
-   * A test receives the dependencies each child engine is constructed with, to check the channel a
-   * child's registry reports a refused notification through (specs/task-registry.md#cohorts): no
-   * dispatch can refuse one, because a child registry and its session end together.
-   */
-  captureChildDeps?: ((deps: EngineDeps) => void) | undefined;
   /**
    * The main session's usage tally (specs/agent-tool.md#usage), shared with every child and
    * query engine so each assistant message is counted once. A new tally when absent.
@@ -3381,8 +3376,9 @@ export class DispatchEngine {
         // End the previous attempt's registry, then give this attempt its own child
         // engine and attach its registry; recovery attempts replace it (specs/agent-tool.md#background-contract).
         endAttemptRegistry();
-        // A child's registry reports a notification it could not deliver, with the text
-        // specs/task-registry.md#cohorts gives, through the dispatching session's warning channel
+        // A child's registry reports a notification it could not deliver, and the results its end
+        // leaves untaken, through the dispatching session's warning channel with the texts
+        // specs/task-registry.md#cohorts and specs/task-registry.md#registry-end give
         // (specs/agent-tool.md#tools); its Bash calls the boot window's settings reader.
         const childDeps: EngineDeps = {
           bashSettings: this.bashSettings,
@@ -3394,7 +3390,6 @@ export class DispatchEngine {
           usageTally: this.usageTally,
           ledger: childLedger,
         };
-        this.deps.captureChildDeps?.(childDeps);
         childEngine = new DispatchEngine(
           this.boot,
           () => (sessionBox.current ? childHost : undefined),

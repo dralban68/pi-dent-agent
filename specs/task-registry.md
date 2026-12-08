@@ -81,7 +81,7 @@ exists; `end` moves running and unconsumed rows out by adoption ([registry end a
 | `cancelAll` | Invokes `cancel` on every running row, not as a browser kill.                                                                                                                                                                                                                                                    |
 | `attach`    | Sets or replaces `children` of a running `agent` row ([nesting](#nesting)); the row's task registry becomes the attaching task registry of the attached one.                                                                                                                                                     |
 | `amend`     | Replaces `label` and kind-specific fields other than `children` of a running row; a no-op on a settled row.                                                                                                                                                                                                      |
-| `end`       | Stops the task registry from being live; adopts every running and every unconsumed row into the nearest live attaching task registry ([registry end and adoption](#registry-end)); `cancelAll` when none exists.                                                                                                 |
+| `end`       | Stops the task registry from being live; adopts every running and every unconsumed row into the nearest live attaching task registry ([registry end and adoption](#registry-end)); `cancelAll`, reporting the results no one takes over, when none exists.                                                       |
 | `get`       | Returns the row with a given `taskId`, or none.                                                                                                                                                                                                                                                                  |
 | `list`      | Returns every row in registration order.                                                                                                                                                                                                                                                                         |
 | `subscribe` | Registers a listener for registry changes ([registry changes](#registry-changes)); returns an unsubscribe handle.                                                                                                                                                                                                |
@@ -91,12 +91,19 @@ first committed outcome is preserved.
 
 ## 4. Registry end and adoption {#registry-end}
 
-- `end` stops the task registry from being live. Every running row and every unconsumed row is
-  adopted: it moves, in registration order, into the nearest live task registry among its own attaching task registry,
+- `end` stops the task registry from being live; on a task registry that is not live it is a
+  no-op. Every running row and every unconsumed row is adopted: it moves, in registration order,
+  into the nearest live task registry among its own attaching task registry,
   that registry's attaching task registry, and so on, keeping `taskId`, `cohort`, and
   `consumed`, marked `orphan`, appended after the adopting registry's existing rows. An adopted row
   counts as registered at adoption. With no live task registry among them, `end` MUST `cancelAll`
-  instead. Consumed settled rows stay in the ended task registry.
+  instead, and the results of the rows running or settled and unconsumed at that moment are
+  delivered to no one: when at least one such row exists, `end` MUST report one `warning` through
+  the reporter [cohorts and completion notification](#cohorts) gives the task registry, with the
+  text `pi-dent: task results were not delivered: no live session to take over ` followed by
+  those rows' task IDs in registration order, separated by `, `. A task registry with no reporter
+  reports nothing, a `Fleet` query dispatch's included. Consumed settled rows stay in the ended
+  task registry.
 - An adopted `agent` row keeps its `children`; the adopting registry becomes their attaching
   task registry.
 - When the owning session ends — replacement, close, or host shutdown — or on reload, its task

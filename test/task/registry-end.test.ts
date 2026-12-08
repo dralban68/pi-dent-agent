@@ -10,7 +10,8 @@ import { livePluginCatalog } from "../support/plugin-catalog.ts";
 /**
  * Registry end and adoption conformance per specs/task-registry.md#registry-end:
  * running and unconsumed rows adopt into the nearest live registry of the attach chain,
- * else are cancelled; adopted rows keep identity and stay in the task tree.
+ * else are cancelled and their untaken results are reported; adopted rows keep identity and stay
+ * in the task tree.
  */
 
 function fixture(): { root: TaskRegistry; notify: string[] } {
@@ -50,6 +51,40 @@ test("end without a live attacher cancels every running row", () => {
 
   assert.equal(root.live, false);
   assert.deepEqual(cancelled, [row.taskId]);
+});
+
+test("end reports the results no live registry takes over", () => {
+  const reported: string[] = [];
+  const root = new TaskRegistry(
+    () => undefined,
+    undefined,
+    (message) => reported.push(message),
+  );
+  const done = root.register({ kind: "script", cohort: "c1", label: "done", background: true });
+  const spin = root.register({ kind: "script", cohort: "c1", label: "spin", background: true });
+  root.settle(done, { status: "completed", result: "ok" });
+  assert.deepEqual(reported, [], "the cohort still has a running row, so nothing is sent yet");
+
+  root.end();
+
+  assert.deepEqual(reported, [
+    `task results were not delivered: no live session to take over ${done.taskId}, ${spin.taskId}`,
+  ]);
+});
+
+test("end reports nothing when every result was delivered", () => {
+  const reported: string[] = [];
+  const root = new TaskRegistry(
+    () => undefined,
+    undefined,
+    (message) => reported.push(message),
+  );
+  const fg = root.register({ kind: "script", cohort: "c", label: "fg", background: false });
+  root.settle(fg, { status: "completed", result: "ok" });
+
+  root.end();
+
+  assert.deepEqual(reported, []);
 });
 
 test("end adopts through a dead intermediate registry", () => {

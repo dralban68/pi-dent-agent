@@ -5,17 +5,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { getApiProvider, registerFauxProvider } from "@earendil-works/pi-ai/compat";
-import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { DispatchEngine, type BootSnapshot, type EngineDeps } from "../../lib/engine.ts";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { DispatchEngine, type BootSnapshot } from "../../lib/engine.ts";
 import type { HostSession } from "../../lib/host.ts";
-import { at, must } from "../support/must.ts";
+import { AgentTaskRow } from "../../lib/task-row.ts";
+import { must } from "../support/must.ts";
 
 /**
- * specs/task-registry.md#cohorts: a child session's task registry reports a notification it could
- * not deliver through the warning channel of the dispatching session, prefixed `pi-dent: `, not
- * through the boot window's reporter. The test reads the dependencies the engine hands its child
- * engine: a child registry and its child session end together, so no dispatch can make one refuse
- * a send.
+ * specs/task-registry.md#registry-end: a child session's task registry that ends with no live
+ * registry to adopt its rows reports the results no one takes over, through the warning channel of
+ * the dispatching session, prefixed `pi-dent: `, not through the boot window's reporter
+ * (specs/agent-tool.md#tools). Driven through a real dispatch: the session's registry is replaced
+ * while the attempt still runs, so the attempt's registry has no live adopter when it ends.
  */
 
 const root = mkdtempSync(join(tmpdir(), "pi-dent-child-registry-warning-"));
@@ -84,7 +85,7 @@ function makeHost(notices: string[]): HostSession {
     sessionDir: () => root,
     model: () => ({ provider: model.provider, id: model.id }),
     thinking: () => undefined,
-    activeTools: () => ["Agent"],
+    activeTools: () => ["Agent", "Bash"],
     inventory: () => [model as never],
     configuredModels: () => [model as never],
     contextWindow: () => 100000,
@@ -95,28 +96,60 @@ function makeHost(notices: string[]): HostSession {
   };
 }
 
-test("a child registry's refused notification reaches the dispatching session's warning channel", async () => {
+/** Poll `probe` every few milliseconds until it returns a value. */
+async function waitFor<T>(probe: () => T | undefined, what: string, timeoutMs = 5000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = probe();
+    if (value !== undefined) return value;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((done) => setTimeout(done, 5));
+  }
+}
+
+test("a child registry's untaken results reach the dispatching session's warning channel", async () => {
   const notices: string[] = [];
   const reported: string[] = [];
-  const childDeps: EngineDeps[] = [];
   const host = makeHost(notices);
   const engine = new DispatchEngine(boot(), () => host, undefined, undefined, undefined, {
     bashSettings: () => ({}),
     reportWarning: (message: string) => reported.push(message),
-    captureChildDeps: (deps) => childDeps.push(deps),
   });
-  faux.setResponses([() => fauxAssistantMessage("done")]);
+  // The child keeps a background row of its own open, so its registry holds a result when it ends.
+  faux.setResponses([
+    () =>
+      fauxAssistantMessage([fauxToolCall("Bash", { command: "sleep 3", background: true })], {
+        stopReason: "toolUse",
+      }),
+    () => fauxAssistantMessage("done"),
+  ]);
 
-  const result = await engine.dispatch({
+  const started = await engine.dispatch({
     toolCallId: "call-registry",
-    params: { prompt: "P", task: "go", background: false },
+    params: { prompt: "P", task: "go", background: true },
     host,
     cohortId: "cohort-registry",
   });
-  assert.equal(result.isError, undefined, JSON.stringify(result.content));
+  assert.equal(started.isError, undefined, JSON.stringify(started.content));
 
-  const text = "task notification was not delivered: no live session for the notification";
-  at(childDeps, 0).reportNotification?.(text);
-  assert.deepEqual(notices, [`pi-dent: ${text}`], "the dispatching session's warning channel");
+  const row = must(engine.registry.list().find((found) => found.kind === "agent")) as AgentTaskRow;
+  const children = await waitFor(() => row.children, "the attempt's task registry");
+  const bash = await waitFor(
+    () => children.list().find((found) => found.status === "running"),
+    "the child's running Bash row",
+  );
+
+  // The session restarts: the attempt's registry can no longer be adopted anywhere.
+  engine.resetRegistry();
+  await waitFor(
+    () => (row.status === "running" ? undefined : row.status),
+    "the cancelled dispatch",
+  );
+
+  assert.deepEqual(
+    notices,
+    [`pi-dent: task results were not delivered: no live session to take over ${bash.taskId}`],
+    "the dispatching session's warning channel",
+  );
   assert.deepEqual(reported, [], "not the boot window's reporter");
 });

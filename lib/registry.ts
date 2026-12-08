@@ -95,16 +95,21 @@ export class TaskRegistry {
 
   private readonly hostProvider: () => HostSession | null | undefined;
   private readonly nextTaskId: () => string;
-  /** Reports a notification the host did not deliver through the sink the engine gave this registry (specs/task-registry.md#cohorts). */
+  /**
+   * Reports a notification the host did not deliver (specs/task-registry.md#cohorts) and the
+   * results an `end` leaves untaken (specs/task-registry.md#registry-end), through the sink the
+   * engine gave this registry.
+   */
   private readonly report?: ((message: string) => void) | undefined;
   private readonly observer?: TaskObserver | undefined;
 
   /**
    * `nextTaskId` supplies the candidates a new row's `taskId` is drawn from: `shortUuid` by
    * default, a fake in a test that needs a collision (specs/task-registry.md#task-row). `report`
-   * is the sink a notification failure reaches: the boot window's UI for a main session's
-   * registry, the dispatching session's warning channel for a child's; a registry without one
-   * reports nothing. `observer` writes the task ledger.
+   * is the sink a notification failure and an undelivered result reach (specs/task-registry.md#cohorts,
+   * specs/task-registry.md#registry-end): the boot window's UI for a main session's registry, the
+   * dispatching session's warning channel for a child's; a registry without one reports nothing.
+   * `observer` writes the task ledger.
    */
   constructor(
     hostProvider: () => HostSession | null | undefined,
@@ -256,6 +261,17 @@ export class TaskRegistry {
     this.report?.(`task notification was not delivered: ${errorMessage(error)}`);
   }
 
+  /**
+   * specs/task-registry.md#registry-end: the rows no live task registry takes over lose their
+   * result, so `end` names them once, through the same sink as a refused notification.
+   */
+  private reportUndeliveredResults(): void {
+    const dropped = this.owned.filter((row) => row.status === "running" || !row.consumed);
+    if (dropped.length === 0) return;
+    const taskIds = dropped.map((row) => row.taskId).join(", ");
+    this.report?.(`task results were not delivered: no live session to take over ${taskIds}`);
+  }
+
   /** Replace `label` and kind-specific fields of a running row; a no-op on a settled row (specs/task-registry.md#operations). */
   amend<R extends TaskRow>(row: R, fields: TaskAmendment<R>): void {
     const owner = this.holder(row);
@@ -342,12 +358,15 @@ export class TaskRegistry {
 
   /**
    * Stop being live; adopt every running and every unconsumed row into the nearest live
-   * registry in the attach chain, else `cancelAll` (specs/task-registry.md#registry-end).
+   * registry in the attach chain, else report the results no one takes over and `cancelAll`
+   * (specs/task-registry.md#registry-end). A registry that is not live is left alone.
    */
   end(): void {
+    if (!this.isLive) return;
     this.isLive = false;
     const target = this.liveAdopter();
     if (!target) {
+      this.reportUndeliveredResults();
       this.cancelAll();
       return;
     }
