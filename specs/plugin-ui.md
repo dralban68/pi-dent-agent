@@ -219,8 +219,9 @@ is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,14
   source that reports no server name, and a tool of any other source, has no owner — and, for a
   tool whose source the host does not report, the one enabled server whose name,
   with every character other than a letter, a digit or `_` replaced by `_`, makes
-  `mcp__<server>__` a prefix of the tool name; it MUST NOT attempt a reconnect when that names no
-  server or several, and MUST NOT take an owner from a shortened name. The host shortens a
+  `mcp__<server>__` a prefix of the tool name and leaves a remainder holding no `__`, that
+  replaced name not ending in `_`; it MUST NOT attempt a reconnect when that names no server or
+  several, and MUST NOT take an owner from a shortened name. The host shortens a
   `mcp__<server>__<tool>` name, with those replacements, that is longer than 64 characters or
   already taken, to its first 55 characters followed by `_` and 8 lowercase hexadecimal digits, so a
   name of exactly 64 characters so ending can have lost the end of its server segment; the proxy
@@ -255,13 +256,14 @@ one host `setWidget("pi-dent-ui", [line])` call, where `line` is the JSON text o
   before its `reply`, and a `message` MUST NOT be emitted after its `reply`.
 - `data` in a `message` and `value` in a `reply` MUST NOT exceed the payload cap ([the `dent.ui` binding](#dent-ui)).
 - A failed `reply` MUST carry the own properties `code` and `server` of the value its failure
-  names — the thrown value, or the first value on that value's `cause` chain that carries a `code`
-  — either field dropped when that value does not carry it. The chain is walked at most 8 links
-  and stops at a value it has already seen. Only `code` and `server` are contract, and they are
-  the MCP failure fields of [tool functions](#tool-functions).
+  names — the thrown value, or the first value on that value's `cause` chain whose own `code` is
+  an MCP failure `code` ([tool functions](#tool-functions)) — either field dropped when that value
+  does not carry it, and a field whose getter throws counting as not carried. The chain is walked
+  at most 8 links and stops at a value it has already seen. Only `code` and `server` are contract.
 - A `reply` of either kind MUST carry `mcpFailure`, an object `{ code, server }` holding the last
-  MCP failure ([tool functions](#tool-functions)) a tool call of the run raised, whether the script
-  caught it or not, and MUST omit the field when no tool call of the run raised one.
+  MCP failure ([tool functions](#tool-functions)) that names a server and that a tool call of the
+  run raised, whether the script caught it or not, and MUST omit the field when no tool call of
+  the run raised one.
 - Exactly one `reply` MUST be emitted for each `run` command with a non-empty string `id`:
 
 | Outcome                                                               | Reply                                                                                               |

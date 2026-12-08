@@ -46,14 +46,16 @@ export async function waitForMcpTool<T>(
     const onAbort = (): void => settle(() => reject(signal.reason));
     const check = (expired: boolean): void => {
       try {
-        const rejection = options.probe?.().rejection;
-        if (rejection !== undefined) {
-          settle(() => reject(mcpToolError(rejection.message, rejection)));
-          return;
-        }
+        // A tool that registers between two polls beats a stale status
+        // (specs/plugin-ui.md#tool-functions).
         const tool = find(expired);
         if (tool !== undefined) {
           settle(() => resolve(tool));
+          return;
+        }
+        const rejection = options.probe?.().rejection;
+        if (rejection !== undefined) {
+          settle(() => reject(mcpToolError(rejection.message, rejection)));
         } else if (expired) {
           settle(() => reject(timedOut()));
         }

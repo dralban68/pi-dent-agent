@@ -14,6 +14,16 @@ interface Attempt {
 
 const STATUS_POLL_MS = 200;
 
+/** Whether a label's `mcp__<label>__` prefix leaves a tool name it alone explains. */
+function namesTool(label: string, name: string): boolean {
+  const normalised = label.replace(/[^A-Za-z0-9_]/g, "_");
+  // A replaced name ending in `_` hides where the label's own tail stops and a tool name begins.
+  if (normalised.endsWith("_")) return false;
+  const prefix = `mcp__${normalised}__`;
+  // `__` in the remainder means a longer server name continues past this label.
+  return name.startsWith(prefix) && !name.slice(prefix.length).includes("__");
+}
+
 function owningServer(
   servers: readonly ServerStatus[],
   name: string,
@@ -27,7 +37,12 @@ function owningServer(
       ? name.startsWith(`mcp__${label.replace(/[^A-Za-z0-9_]/g, "_")}__`)
       : label === owner,
   );
-  return matches.length === 1 ? matches[0] : undefined;
+  const match = matches.length === 1 ? matches[0] : undefined;
+  // A single prefix match still names no server when a longer name could explain the tool
+  // (specs/plugin-ui.md#tool-proxy).
+  return match === undefined || (owner === undefined && !namesTool(match.label, name))
+    ? undefined
+    : match;
 }
 
 function needsReconnect(server: ServerStatus): boolean {
