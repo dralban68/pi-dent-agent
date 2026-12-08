@@ -27,6 +27,7 @@ import {
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import type { PluginUiToolProxy } from "./plugin-ui-proxy.ts";
 import { isMcpServerToolName } from "./mcp/names.ts";
+import { mcpFailureFields, type McpFailure, type McpStatusProbe } from "./plugin-ui/mcp-failure.ts";
 import { mcpRegistrationDeadline, waitForMcpTool } from "./plugin-ui/registration.ts";
 
 /**
@@ -382,11 +383,17 @@ export class PluginUiController {
     const unavailableNames = [...unavailableSet].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
     let callSeq = 0;
+    /** The last MCP failure a tool call of this run raised (specs/plugin-ui.md#ui-feed). */
+    let mcpFailure: McpFailure | undefined;
     return {
       names: boundNames,
       unavailableNames,
       lateMcpTools,
       declarations: toolDeclarations({ bound: combined, unbound: [] }),
+      mcpFailure: () =>
+        mcpFailure?.server === undefined
+          ? undefined
+          : { code: mcpFailure.code, server: mcpFailure.server },
       call: async (name, args, callSignal) => {
         const directTool = directMap.get(name);
         if (directTool !== undefined) {
@@ -426,22 +433,36 @@ export class PluginUiController {
           !unavailableSet.has(name) &&
           allowMatches(allow, name)
         ) {
-          try {
-            void this.getOrCreateProxy()
-              ?.warm()
-              .catch((error: unknown) => {
+          let probe: (() => McpStatusProbe) | undefined;
+          const proxy = this.getOrCreateProxy();
+          if (proxy !== undefined) {
+            // The proxy starts for this read too, and the wait keeps running until the probe
+            // answers (specs/plugin-ui.md#tool-functions).
+            void proxy.mcpStatus().then(
+              (status) => {
+                probe = status.probeOwner(
+                  name,
+                  undefined,
+                  () => !callSignal.aborted && performance.now() < deadline,
+                );
+              },
+              (error: unknown) => {
                 if (!callSignal.aborted) {
                   process.stderr.write(
                     `pi-dent: Plugin UI proxy failed to start: ${errorMessage(error)}\n`,
                   );
                 }
-              });
+              },
+            );
+          }
+          try {
             const registered = await waitForMcpTool(
               name,
               "host",
               () => this.toolDeps?.allTools?.().find((tool) => tool.name === name),
               callSignal,
               deadline,
+              { probe: () => probe?.() ?? {} },
             );
             const active = this.toolDeps?.activeToolNames?.();
             if (
@@ -450,7 +471,23 @@ export class PluginUiController {
               proxiedTool = selectTools([registered], allow).bound[0];
             }
           } catch (error) {
-            return { ok: false, error: { name: "ToolError", message: errorMessage(error) } };
+            const failure = mcpFailureFields(error);
+            if (failure?.server !== undefined) {
+              mcpFailure = { code: failure.code, server: failure.server };
+            }
+            return {
+              ok: false,
+              error: {
+                name: "ToolError",
+                message: errorMessage(error),
+                ...(failure === undefined
+                  ? {}
+                  : {
+                      code: failure.code,
+                      ...(failure.server === undefined ? {} : { server: failure.server }),
+                    }),
+              },
+            };
           }
         }
         if (proxiedTool !== undefined) {
@@ -553,12 +590,17 @@ export class PluginUiController {
         `{"piDent":${JSON.stringify(PLUGIN_UI_PROTOCOL)},"type":"message","id":${JSON.stringify(id)},"data":${dataJson}}`,
       );
     };
+    // The run's tool functions carry the MCP failure its tool calls raised (specs/plugin-ui.md#ui-feed).
+    let tools: ScriptRunTools | undefined;
+    const runMcpFailure = (): { code: string; server: string } | undefined => tools?.mcpFailure?.();
     const emitReplyOkJson = (valueJson: string): void => {
+      const mcp = runMcpFailure();
       emitLine(
-        `{"piDent":${JSON.stringify(PLUGIN_UI_PROTOCOL)},"type":"reply","id":${JSON.stringify(id)},"ok":true,"value":${valueJson}}`,
+        `{"piDent":${JSON.stringify(PLUGIN_UI_PROTOCOL)},"type":"reply","id":${JSON.stringify(id)},"ok":true,"value":${valueJson}${mcp === undefined ? "" : `,"mcpFailure":${JSON.stringify(mcp)}`}}`,
       );
     };
-    const emitReplyError = (error: string): void => {
+    const emitReplyError = (error: string, failure?: { code?: string; server?: string }): void => {
+      const mcp = runMcpFailure();
       emitLine(
         JSON.stringify({
           piDent: PLUGIN_UI_PROTOCOL,
@@ -566,6 +608,9 @@ export class PluginUiController {
           id,
           ok: false,
           error,
+          ...(failure?.code === undefined ? {} : { code: failure.code }),
+          ...(failure?.server === undefined ? {} : { server: failure.server }),
+          ...(mcp === undefined ? {} : { mcpFailure: mcp }),
         }),
       );
     };
@@ -650,7 +695,7 @@ export class PluginUiController {
     }
 
     const data = parsed.data === undefined ? null : parsed.data;
-    const tools = overrideTools ?? this.buildRunTools(id, ctx);
+    tools = overrideTools ?? this.buildRunTools(id, ctx);
     const stateWorkspaceRoot =
       overrideStateDir === undefined ? ctx.cwd : join(overrideStateDir, "workspace");
     const stateUserRoot =
@@ -700,7 +745,7 @@ export class PluginUiController {
       })
       .catch((error: unknown) => {
         this.active.delete(id);
-        emitReplyError(errorMessage(error));
+        emitReplyError(errorMessage(error), mcpFailureFields(error));
       });
   }
 
@@ -708,7 +753,7 @@ export class PluginUiController {
     result: ScriptRunResult,
     entry: ActiveUiCall,
     emitOkJson: (valueJson: string) => void,
-    emitError: (error: string) => void,
+    emitError: (error: string, failure?: { code?: string; server?: string }) => void,
   ): void {
     switch (result.exitReason) {
       case "ok":
@@ -728,7 +773,7 @@ export class PluginUiController {
         }
         return;
       case "threw":
-        emitError(formatThrownError(result.error));
+        emitError(formatThrownError(result.error), result.error);
         return;
       case "killed":
       case "aborted":

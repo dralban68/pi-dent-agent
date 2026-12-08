@@ -1,5 +1,6 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { errorMessage } from "../util.ts";
+import type { McpStatusProbe } from "./mcp-failure.ts";
 import { waitForMcpTool } from "./registration.ts";
 
 type Runner = AgentSession["extensionRunner"];
@@ -7,6 +8,8 @@ type McpCommand = NonNullable<ReturnType<Runner["getCommand"]>>;
 type ServerStatus = { label: string; description?: string | undefined };
 interface Attempt {
   failure?: string;
+  /** Set once the attempt ended, so a later waiter may decide on its outcome. */
+  done?: boolean;
 }
 
 const STATUS_POLL_MS = 200;
@@ -70,21 +73,70 @@ export class ProxyMcpRegistration {
   ): Promise<void> {
     let attempt: Attempt | undefined;
     const waiting = () => !signal.aborted && performance.now() < deadline;
-    await waitForMcpTool(
-      name,
-      "proxy",
-      (expired) => {
-        const tool = session.getToolDefinition(name);
-        if (!tool && !attempt && !expired && owner !== null && waiting()) {
-          this.refreshStatus();
-          attempt = this.reconnect(name, owner, waiting);
-        }
-        return tool;
-      },
-      signal,
-      deadline,
-      () => (attempt ? attempt.failure : this.probeFailure),
-    );
+    const find = (expired: boolean) => {
+      const tool = session.getToolDefinition(name);
+      if (!tool && !attempt && !expired && owner !== null && waiting()) {
+        this.refreshStatus();
+        attempt = this.reconnect(name, owner, waiting);
+      }
+      return tool;
+    };
+    await waitForMcpTool(name, "proxy", find, signal, deadline, {
+      failureDetails: () => (attempt ? attempt.failure : this.probeFailure),
+    });
+  }
+
+  /**
+   * The owning server's status during a host registration wait: one shared reconnect attempt, then
+   * a rejection while the server still needs sign-in or has failed (specs/plugin-ui.md#tool-functions).
+   */
+  probeOwner(
+    tool: string,
+    owner: string | undefined,
+    waiting: () => boolean,
+  ): () => McpStatusProbe {
+    let attempt: Attempt | undefined;
+    let server: string | undefined;
+    let rejection: McpStatusProbe["rejection"];
+    return () => {
+      const known = server === undefined ? {} : { server };
+      if (rejection !== undefined) return { ...known, rejection };
+      if (!waiting()) return known;
+      this.refreshStatus();
+      // A reconnect clears the cached status of its server until the read that follows lands.
+      const current = owningServer(this.servers, tool, owner);
+      if (current === undefined) return known;
+      server = current.label;
+      if (!needsReconnect(current)) return { server };
+      if (attempt === undefined) {
+        attempt = this.reconnect(tool, owner, waiting);
+        return { server };
+      }
+      if (attempt.done !== true) return { server };
+      rejection = this.statusRejection(tool, current, attempt);
+      return { server, rejection };
+    };
+  }
+
+  /** The rejection a host wait settles with, its message free of the server's own output. */
+  private statusRejection(
+    tool: string,
+    server: ServerStatus,
+    attempt: Attempt,
+  ): NonNullable<McpStatusProbe["rejection"]> {
+    if (server.description === "needs sign-in") {
+      return {
+        code: "mcp-needs-sign-in",
+        server: server.label,
+        message: `MCP server "${server.label}" needs sign-in; tool "${tool}" is not registered in the host session.`,
+      };
+    }
+    const reason = attempt.failure ?? reconnectFailure(server.description ?? "");
+    return {
+      code: "mcp-server-failed",
+      server: server.label,
+      message: `MCP server "${server.label}" failed: ${reason}; tool "${tool}" is not registered in the host session.`,
+    };
   }
 
   private refreshStatus(): void {
@@ -166,6 +218,7 @@ export class ProxyMcpRegistration {
       this.servers = this.servers.filter(({ label }) => label !== server);
       this.probeAfter = 0;
       this.inFlight.delete(server);
+      attempt.done = true;
     }
   }
 }
