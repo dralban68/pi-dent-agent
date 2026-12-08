@@ -910,6 +910,7 @@ test("binds pi-dent-agent tools, validates args, declares only bound tools, and 
 
     const fakeToolCtx = {} as ExtensionToolContext;
     const ctrl = new PluginUiController(fx.pluginIndex, {
+      reportWarning: () => {},
       ownedTools: () => [asUiCallableTool(agentTool), asUiCallableTool(echoTool)],
       allToolNames: () => ["Agent", "Echo", "Script", "AskUserQuestion", "read", "mcp"],
     });
@@ -1062,6 +1063,7 @@ test("cancel aborts an in-flight foreground tools.Agent call while background di
     });
 
     const ctrl = new PluginUiController(fx.pluginIndex, {
+      reportWarning: () => {},
       ownedTools: () => [asUiCallableTool(agentTool)],
       allToolNames: () => ["Agent"],
     });
@@ -1120,6 +1122,7 @@ test("deactivated direct tools are filtered out by activeToolNames and bound as 
     });
 
     const ctrl = new PluginUiController(fx.pluginIndex, {
+      reportWarning: () => {},
       ownedTools: () => [asUiCallableTool(activeTool), asUiCallableTool(inactiveTool)],
       activeToolNames: () => ["ActiveTool"],
     });
@@ -1208,7 +1211,7 @@ test("specs/plugin-ui.md#extension-event-seam: run override event supports custo
 
     const ctrl = new PluginUiController(
       fx.pluginIndex,
-      { ownedTools: () => [], allToolNames: () => ["mcp", "Bash"] },
+      { reportWarning: () => {}, ownedTools: () => [], allToolNames: () => ["mcp", "Bash"] },
       events,
     );
     const feed = makeFeedCollector();

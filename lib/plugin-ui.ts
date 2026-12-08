@@ -216,9 +216,9 @@ export interface PluginUiToolDeps {
   toolsAllow?: () => readonly string[];
   /**
    * Report a plugin-UI warning of this session (specs/plugin-ui.md#tool-proxy), such as a proxy that
-   * fails to start; without one the message goes to stderr.
+   * fails to start.
    */
-  reportWarning?: ((message: string) => void) | undefined;
+  reportWarning: (message: string) => void;
   /** Lazily creates the parent session's long-lived tool proxy on the first proxied call. */
   createProxy?: () => PluginUiToolProxy | undefined;
 }
@@ -345,12 +345,9 @@ export class PluginUiController {
 
   /** A proxy failure this session's user can act on (specs/plugin-ui.md#tool-proxy). */
   private reportWarning(message: string): void {
-    const report = this.toolDeps?.reportWarning;
-    if (report !== undefined) {
-      report(message);
-      return;
-    }
-    process.stderr.write(`pi-dent: ${message}\n`);
+    // A controller with no session deps creates no proxy, so no proxy failure reaches here
+    // (specs/plugin-ui.md#tool-proxy).
+    this.toolDeps?.reportWarning(message);
   }
 
   private sessionToolNames(): string[] {

@@ -54,10 +54,9 @@ export interface PluginUiToolProxyOptions {
   /**
    * Report a failed abort or dispose of the proxy session, or a failed restore or message clear
    * after a proxied call (specs/plugin-ui.md#tool-proxy), as a warning of the parent session;
-   * writing it to stderr would corrupt an interactive terminal UI. Without one the message goes to
-   * stderr.
+   * writing it to stderr would corrupt an interactive terminal UI.
    */
-  reportWarning?: ((message: string) => void) | undefined;
+  reportWarning: (message: string) => void;
 }
 
 interface PendingProxyCall {
@@ -316,14 +315,17 @@ export class PluginUiToolProxy {
     }
   }
 
-  /** A failure this proxy reports as a warning of the parent session (specs/plugin-ui.md#tool-proxy). */
+  /**
+   * A failure this proxy reports as a warning of the parent session (specs/plugin-ui.md#tool-proxy).
+   * A reporter that throws reports nowhere and is not written to stderr either, and it cannot stop
+   * the step that reports (a failed host notify call is not reported, specs/AGENTS.md).
+   */
   private reportWarning(message: string): void {
-    const report = this.options.reportWarning;
-    if (report !== undefined) {
-      report(message);
-      return;
+    try {
+      this.options.reportWarning(message);
+    } catch {
+      // The reporter itself failed: reported nowhere, and no stderr line corrupts the terminal UI.
     }
-    process.stderr.write(`pi-dent: ${message}\n`);
   }
 
   private async ensureStarted(): Promise<AgentSession> {
