@@ -32,10 +32,10 @@ or `user`.
 ## 2. File format and atomicity {#file-format}
 
 - `state.json` is plain UTF-8 JSON (not intended for secrets) with the shape:
-  `{"version":1,"entries":{"<key>":<JSON value>}}`.
+  `{"version":1,"entries":{"<key>":<JSON-compatible value>}}`.
 - A missing `state.json` (`ENOENT`) counts as empty (`entries: {}`).
 - A `state.json` that cannot be read, fails to parse as JSON, is not a plain object with
-  `version === 1` and plain-object `entries`, or contains a non-JSON value MUST NOT be silently
+  `version === 1` and plain-object `entries`, or contains a non-JSON-compatible value MUST NOT be silently
   reset or overwritten; every read, list, write, or delete MUST reject with a `PluginStateError`
   identifying the store by `<scope>/<namespace>` and cause ([module API (`lib/plugin-state.ts`) and error texts](#module-api)), never an absolute path.
 - Per-key writes (`set` and `delete`) MUST serialize across processes using an exclusive lockfile
@@ -49,9 +49,9 @@ or `user`.
 ## 3. Limits and validation {#limits}
 
 - **Key**: a non-empty string of 1 to 256 UTF-16 code units containing no U+0000 (`\0`).
-- **Value**: a JSON value ([script-tool.md, result contract](script-tool.md#result-contract)) whose
-  `JSON.stringify` text is at most 262,144 bytes in UTF-8. `undefined` is not a JSON value and MUST
-  be rejected on `set`.
+- **Value**: a JSON-compatible value ([script-tool.md, result contract](script-tool.md#result-contract)) whose
+  `JSON.stringify` text is at most 262,144 bytes in UTF-8. `undefined` is not a JSON-compatible
+  value and MUST be rejected on `set`.
 - **Scope total**: the serialized `state.json` text MUST be at most 5,242,880 bytes (5 MiB) in
   UTF-8.
 
@@ -75,7 +75,7 @@ or `user`.
   from another module instance, thread, or process always reach every watcher. Writing a value
   whose JSON text equals the stored value MUST NOT emit a change.
 - Each change invokes `listener(key, value)`, where `value` is `undefined` for a deletion and the
-  stored JSON value for an addition or update.
+  stored JSON-compatible value for an addition or update.
 - Changes observed in one diff MUST be delivered in lexicographic order of `key`.
   An exception thrown by a listener MUST NOT stop later listeners or crash the watcher.
 - When `state.json` is corrupt or unreadable during a watch read, the watcher MUST invoke
@@ -101,20 +101,20 @@ or `user`.
 Validation, cap, store, and lock errors MUST throw or reject with `PluginStateError` carrying
 these exact `code` and `message` values (`<store>` is `<scope>/<namespace>`):
 
-| Condition                    | `code`                   | Error message                                           |
-| ---------------------------- | ------------------------ | ------------------------------------------------------- |
-| Invalid namespace            | `INVALID_NAMESPACE`      | `Invalid plugin namespace: <JSON.stringify(namespace)>` |
-| Invalid scope                | `INVALID_SCOPE`          | `Invalid plugin state scope: <JSON.stringify(scope)>`   |
-| Missing/relative workspace   | `INVALID_WORKSPACE_ROOT` | `Workspace root must be an absolute path`               |
-| Key not a non-empty string   | `INVALID_KEY`            | `State key must be a non-empty string`                  |
-| Key length > 256             | `INVALID_KEY`            | `State key exceeds 256 characters`                      |
-| Key contains `\0`            | `INVALID_KEY`            | `State key must not contain null characters`            |
-| Value not a JSON value       | `INVALID_VALUE`          | `State value must be a JSON value`                      |
-| Value size > 262,144 bytes   | `VALUE_TOO_LARGE`        | `State value exceeds 262144 bytes`                      |
-| Store size > 5,242,880 bytes | `STORE_TOO_LARGE`        | `State store exceeds 5242880 bytes`                     |
-| Unreadable store file        | `STORE_UNREADABLE`       | `Plugin state store unreadable (<store>): <cause>`      |
-| Corrupt store file           | `STORE_CORRUPT`          | `Plugin state store is corrupt (<store>): <reason>`     |
-| Lock timeout                 | `LOCK_TIMEOUT`           | `Timed out waiting for plugin state lock (<store>)`     |
+| Condition                         | `code`                   | Error message                                           |
+| --------------------------------- | ------------------------ | ------------------------------------------------------- |
+| Invalid namespace                 | `INVALID_NAMESPACE`      | `Invalid plugin namespace: <JSON.stringify(namespace)>` |
+| Invalid scope                     | `INVALID_SCOPE`          | `Invalid plugin state scope: <JSON.stringify(scope)>`   |
+| Missing/relative workspace        | `INVALID_WORKSPACE_ROOT` | `Workspace root must be an absolute path`               |
+| Key not a non-empty string        | `INVALID_KEY`            | `State key must be a non-empty string`                  |
+| Key length > 256                  | `INVALID_KEY`            | `State key exceeds 256 characters`                      |
+| Key contains `\0`                 | `INVALID_KEY`            | `State key must not contain null characters`            |
+| Value not a JSON-compatible value | `INVALID_VALUE`          | `State value must be a JSON value`                      |
+| Value size > 262,144 bytes        | `VALUE_TOO_LARGE`        | `State value exceeds 262144 bytes`                      |
+| Store size > 5,242,880 bytes      | `STORE_TOO_LARGE`        | `State store exceeds 5242880 bytes`                     |
+| Unreadable store file             | `STORE_UNREADABLE`       | `Plugin state store unreadable (<store>): <cause>`      |
+| Corrupt store file                | `STORE_CORRUPT`          | `Plugin state store is corrupt (<store>): <reason>`     |
+| Lock timeout                      | `LOCK_TIMEOUT`           | `Timed out waiting for plugin state lock (<store>)`     |
 
 Operating system failures during write or directory creation (such as `EACCES` or `EROFS`) reject
 or throw the host operating system `Error` with its native `code` rather than `PluginStateError`.

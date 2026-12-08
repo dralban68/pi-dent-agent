@@ -9,8 +9,8 @@ by [agent-tool.md](agent-tool.md).
 An agent definition is a top-level `*.md` Markdown file discovered in `agents/` inside each
 layer directory ([config-file.md, layers](config-file.md#layers)); it serves static dispatches.
 Discovery is flat (subdirectories are not traversed) and reads files in lexicographic filename
-order. The agent catalog lists layer definitions in ascending order of `name` by UTF-16 code
-unit, whatever their scope; plugin definitions follow per [plugin.md, catalog composition](plugin.md#catalog-composition).
+order. The agent catalog lists layer definitions in lexicographic order of `name`, whatever their
+layer; plugin definitions follow per [plugin.md, catalog composition](plugin.md#catalog-composition).
 Each entry is shown as `<key> — <description>`, `<key>` being the agent catalog key, with each
 run of `\r\n`, `\r`, or `\n` in `description` replaced by one space, or as `<key>` when its
 description is absent or empty; entries are joined by `"\n"`. A symlink to a regular file
@@ -18,7 +18,7 @@ counts as a file; a dangling symlink is ignored silently. The frontmatter config
 dispatch; the Markdown body after the frontmatter is the agent's system prompt (`prompt`) and
 MUST be non-empty.
 
-| Scope     | Path                                     |
+| Layer     | Path                                     |
 | --------- | ---------------------------------------- |
 | `global`  | `agents/` in the global layer directory  |
 | `project` | `agents/` in the project layer directory |

@@ -91,21 +91,21 @@ request checks and the texts it replies with.
 
 ### 4.1 The `dent.ui` binding {#dent-ui}
 
-A JSON value is per [script-tool.md, result contract](script-tool.md#result-contract), which owns the
-contract; a value's size is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is
-262,144 bytes.
+A JSON-compatible value is per [script-tool.md, result contract](script-tool.md#result-contract),
+which owns the contract; a value's size is the UTF-8 byte length of its `JSON.stringify` text. The
+payload cap is 262,144 bytes.
 
 - In a plugin UI call, and in no other script execution, `dent.ui` MUST be a frozen object with one
   method `send(data)`. Outside a plugin UI call `dent.ui` MUST be `undefined`.
 - `dent.state` and `dent.state.user` are bound for the plugin per
   [plugin-state.md, the `dent.state` binding](plugin-state.md#dent-state).
-- `dent.ui.send(data)` MUST throw an `Error`, sending nothing, when `data` is not a JSON value or
-  when its size exceeds the payload cap.
+- `dent.ui.send(data)` MUST throw an `Error`, sending nothing, when `data` is not a
+  JSON-compatible value or when its size exceeds the payload cap.
 - Otherwise, unless the call has already settled (including after `process.exit`), it MUST emit
   one `message` record on the UI feed ([UI feed](#ui-feed)), in the order `send` was called, before the
   call's `reply`.
-- The `Error` of a value that cannot be serialized to a JSON value MUST have one of these
-  messages, `<label>` being `UI message data` for `dent.ui.send` and `Return value` for a run's
+- The `Error` of a value that cannot be serialized to a JSON-compatible value MUST have one of
+  these messages, `<label>` being `UI message data` for `dent.ui.send` and `Return value` for a run's
   return value ([UI feed](#ui-feed)):
   - when the value is a function,
     `<label> must be a JSON value — it was a function; export the value itself (call the function top-level and export default its result)`;
@@ -260,8 +260,8 @@ one host `setWidget("pi-dent-ui", [line])` call, where `line` is the JSON text o
 
 | `piDent` | `type`    | Other fields                                                                                                                                    |
 | -------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `"ui/1"` | `message` | `id`: string; `data`: JSON value.                                                                                                               |
-| `"ui/1"` | `reply`   | `id`: string; `ok`: `true`; `value`: JSON value; `mcpFailure` when the run raised one.                                                          |
+| `"ui/1"` | `message` | `id`: string; `data`: JSON-compatible value.                                                                                                    |
+| `"ui/1"` | `reply`   | `id`: string; `ok`: `true`; `value`: JSON-compatible value; `mcpFailure` when the run raised one.                                               |
 | `"ui/1"` | `reply`   | `id`: string; `ok`: `false`; `error`: string; `code` and `server` when the settling failure carries them; `mcpFailure` when the run raised one. |
 
 - Records MUST NOT be coalesced or dropped. Every `message` of a plugin UI call MUST be emitted
@@ -280,10 +280,10 @@ one host `setWidget("pi-dent-ui", [line])` call, where `line` is the JSON text o
 
 | Outcome                                                               | Reply                                                                                               |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Returns a JSON value with size at most the payload cap.               | `ok: true`, `value` the return value.                                                               |
+| Returns a JSON-compatible value with size at most the payload cap.    | `ok: true`, `value` the return value.                                                               |
 | Returns `undefined`, or ends by `process.exit(0)` / `process.exit()`. | `ok: true`, `value: null`.                                                                          |
-| Returns a non-JSON value.                                             | `ok: false`, `error` the message of [the `dent.ui` binding](#dent-ui) for `<label>` `Return value`. |
-| Returns a JSON value with size over the payload cap.                  | `ok: false`, `error` stating the return value exceeds the cap.                                      |
+| Returns a non-JSON-compatible value.                                  | `ok: false`, `error` the message of [the `dent.ui` binding](#dent-ui) for `<label>` `Return value`. |
+| Returns a JSON-compatible value with size over the payload cap.       | `ok: false`, `error` stating the return value exceeds the cap.                                      |
 | Throws, is cancelled/killed, exits non-zero, or fails to start.       | `ok: false`, `error` naming the cause, carrying `code` and `server` when the cause does.            |
 
 - A failed `setWidget` call reports no failure (per `specs/AGENTS.md`).

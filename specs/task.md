@@ -15,7 +15,7 @@ permanent history of tasks is the task ledger ([task-ledger.md](task-ledger.md))
 Every `Agent`, `Script`, and `Bash` invocation, foreground or background, including a pre-start
 rejection, MUST register exactly one task row before execution begins, except three cases: a
 schema rejection, which registers none; a `Script` call whose arguments carry no source shape,
-which is checked before the row and fails without one ([script-tool.md, validation](script-tool.md#validation)); and an invocation whose task registry is not live, which fails without a row
+which registers none either ([script-tool.md, validation](script-tool.md#validation)); and an invocation whose task registry is not live, which fails without a row
 ([task-registry.md, ownership](task-registry.md#ownership)). The row's kind is:
 
 | Task kind | Started by                        | Owning contract                                                                             |

@@ -228,7 +228,7 @@ A `session` value resolves, after trimming, by the first rule that applies:
 A value that resolves to no session MUST be rejected as a tool error with the text
 `unknown session "<value>"`; a value that rule 2 or rule 5 matches to more than one session, with
 `ambiguous session "<value>" matches <paths>`, `<paths>` being the matching sessions' session
-file paths in ascending order by UTF-16 code units, joined by `, `. `<value>` is the trimmed
+file paths in lexicographic order, joined by `, `. `<value>` is the trimmed
 value. The session key of an `address` or an `after` resolves by rules 1 to 3, with the same two
 errors.
 
