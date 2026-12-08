@@ -94,9 +94,14 @@ function fakeMcp(options: {
   statusUnreadable?: boolean;
   /** A tool the proxy registers, whose every call fails with `failure`. */
   tool?: { name: string; failure: string };
+  /** The description every server reports once a reconnect ran. */
+  afterReconnect?: string;
+  /** Status reads that never settle, so a read slower than any bound. */
+  statusStalls?: boolean;
 }) {
   const reconnects: string[] = [];
   let reads = 0;
+  let servers = options.servers ?? [];
   const extension: InlineExtension = {
     name: "mcp",
     builtin: true,
@@ -121,15 +126,23 @@ function fakeMcp(options: {
             throw new Error("the status of the proxy's MCP servers is unavailable");
           }
           if (!prefix.startsWith("reconnect ")) return null;
-          return (options.servers ?? []).map((server) => ({
+          return servers.map((server) => ({
             value: `reconnect ${server.label}`,
             label: server.label,
             description: server.description,
           }));
         },
         handler: async (args, ctx) => {
-          if (args === "") return;
+          if (args === "") {
+            reads += 1;
+            if (options.statusStalls === true) await new Promise(() => {});
+            return;
+          }
           reconnects.push(args);
+          if (options.afterReconnect !== undefined) {
+            const description = options.afterReconnect;
+            servers = servers.map((server) => ({ ...server, description }));
+          }
           ctx.ui.notify(options.reconnectMessage ?? "reconnected", "error");
         },
       });
@@ -258,6 +271,7 @@ async function tickUntilStatusRead(
 async function untilStatusRead(fake: { reads: () => number }): Promise<void> {
   const limit = Date.now() + 10_000;
   while (fake.reads() === 0 && Date.now() < limit) await flush();
+  assert.ok(fake.reads() > 0, "the wait's status read started");
 }
 
 function cancelRun(run: RunHandle): Promise<ParsedUiRecord> {
@@ -794,4 +808,187 @@ test("a proxy registration timeout keeps its code and server through the reply",
   assert.deepEqual(reply.mcpFailure, { code: "mcp-registration-timeout", server: "odoo" });
   assert.doesNotMatch(reply.error ?? "", /\/mcp/);
   assert.ok(used !== undefined, "the proxy wait timed out within its deadline");
+});
+
+/** Script text that reports a call's rejection as JSON (`undefined` fields are not JSON). */
+const CAUGHT_JSON = `
+    let caught;
+    try { ${CALL} }
+    catch (err) { caught = { name: err.name, code: err.code ?? null, server: err.server ?? null, message: err.message }; }
+    export default caught;
+  `;
+
+type Caught = { name: string; code: string | null; server: string | null; message: string };
+
+// specs/plugin-ui.md#tool-functions
+test("a proxy wait that ends with its owner needing sign-in rejects with that failure", async (t) => {
+  const fx = makeFixture();
+  const fake = fakeMcp({
+    servers: [{ label: "odoo", description: "needs sign-in" }],
+    reconnectMessage: "MCP server requires sign-in: https://private.example/mcp",
+  });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
+  fx.writeScript("wait-sign-in.ts", CAUGHT_JSON);
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/wait-sign-in.ts",
+    id: "wait-sign-in",
+    tools: [ODOO_TOOL],
+  });
+  await untilStatusRead(fake);
+
+  const used = await tickUntilReply(t, run, 12_500);
+  const reply = await run.feed.waitForReply("wait-sign-in");
+
+  assert.equal(reply.ok, true, JSON.stringify(reply.error));
+  const caught = reply.value as Caught;
+  assert.equal(caught.code, "mcp-needs-sign-in");
+  assert.equal(caught.server, "odoo");
+  assert.equal(caught.message, `MCP server "odoo" needs sign-in; tool "${WHOAMI}" failed.`);
+  assert.doesNotMatch(caught.message, /\/mcp|\/login|private\.example/);
+  assert.deepEqual(reply.mcpFailure, { code: "mcp-needs-sign-in", server: "odoo" });
+  assert.deepEqual(fake.reconnects, ["reconnect odoo"], "the wait's one reconnect ran");
+  assert.ok(used !== undefined, "the wait ended at its deadline");
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a proxy timeout after its reconnect keeps the owning server", async (t) => {
+  const fx = makeFixture();
+  // The reconnect ends, the server reports connecting, and the proxy never registers the tool.
+  const fake = fakeMcp({
+    servers: [{ label: "odoo", description: "failed: unreachable" }],
+    afterReconnect: "connecting",
+  });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
+  fx.writeScript("reconnected-timeout.ts", CAUGHT_JSON);
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/reconnected-timeout.ts",
+    id: "reconnected-timeout",
+    tools: [ODOO_TOOL],
+  });
+  await untilStatusRead(fake);
+
+  const used = await tickUntilReply(t, run, 12_500);
+  const reply = await run.feed.waitForReply("reconnected-timeout");
+
+  assert.equal(reply.ok, true, JSON.stringify(reply.error));
+  const caught = reply.value as Caught;
+  assert.equal(caught.code, "mcp-registration-timeout");
+  assert.equal(caught.server, "odoo", "the server the status read named survives the reconnect");
+  assert.match(caught.message, /was not registered in the plugin UI proxy session/);
+  assert.doesNotMatch(caught.message, /\/mcp/);
+  assert.deepEqual(fake.reconnects, ["reconnect odoo"]);
+  assert.deepEqual(reply.mcpFailure, { code: "mcp-registration-timeout", server: "odoo" });
+  assert.ok(used !== undefined, "the wait ended at its deadline");
+});
+
+// specs/plugin-ui.md#tool-functions
+test("a registered MCP call whose status read is slower than 1 s keeps its own error", async (t) => {
+  const fx = makeFixture();
+  const fake = fakeMcp({
+    servers: [{ label: "odoo", description: "needs sign-in" }],
+    tool: { name: WHOAMI, failure: "whoami failed on purpose" },
+    statusStalls: true,
+  });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
+  fx.writeScript("slow-read.ts", CAUGHT_JSON);
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/slow-read.ts",
+    id: "slow-read",
+    tools: [ODOO_TOOL],
+  });
+  await untilStatusRead(fake);
+
+  const used = await tickUntilReply(t, run, 3_000);
+  const reply = await run.feed.waitForReply("slow-read");
+
+  assert.equal(reply.ok, true, JSON.stringify(reply.error));
+  const caught = reply.value as Caught;
+  assert.equal(caught.code, null);
+  assert.equal(caught.server, null);
+  assert.match(caught.message, /whoami failed on purpose/);
+  assert.equal(reply.mcpFailure, undefined);
+  assert.deepEqual(fake.reconnects, [], "a registered call's error triggers no reconnect");
+  assert.ok(used !== undefined && used >= 1_000, `the reply waited for the read bound: ${used}`);
+});
+
+// specs/plugin-ui.md#tool-functions
+test("a registered MCP call whose status is unreadable keeps its own error", async (t) => {
+  const fx = makeFixture();
+  const fake = fakeMcp({
+    servers: [{ label: "odoo", description: "needs sign-in" }],
+    tool: { name: WHOAMI, failure: "whoami failed on purpose" },
+    statusUnreadable: true,
+  });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  fx.writeScript("unreadable-status.ts", CAUGHT_JSON);
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/unreadable-status.ts",
+    id: "unreadable-status",
+    tools: [ODOO_TOOL],
+  });
+
+  const reply = await run.feed.waitForReply("unreadable-status");
+
+  assert.equal(reply.ok, true, JSON.stringify(reply.error));
+  const caught = reply.value as Caught;
+  assert.equal(caught.code, null);
+  assert.equal(caught.server, null);
+  assert.match(caught.message, /whoami failed on purpose/);
+  assert.equal(reply.mcpFailure, undefined);
+});
+
+// specs/plugin-ui.md#tool-functions
+test("a registered MCP call whose owner names no server keeps its own error unread", async (t) => {
+  const owners: { id: string; tool: SessionToolInfo }[] = [
+    {
+      id: "other-source",
+      tool: { ...ODOO_TOOL, sourceInfo: { path: "/ext/other.ts" } },
+    },
+    {
+      id: "no-alias",
+      tool: { ...ODOO_TOOL, namespace: {} },
+    },
+  ];
+  for (const { id, tool } of owners) {
+    const fx = makeFixture();
+    const fake = fakeMcp({
+      servers: [{ label: "odoo", description: "needs sign-in" }],
+      tool: { name: WHOAMI, failure: "whoami failed on purpose" },
+    });
+    const { proxy } = makeProxy(t, fake.extension);
+    await proxy.warm();
+    fx.writeScript(`${id}.ts`, CAUGHT_JSON);
+    const run = startRun(t, {
+      fx,
+      createProxy: () => proxy,
+      path: `scripts/${id}.ts`,
+      id,
+      tools: [tool],
+    });
+
+    const reply = await run.feed.waitForReply(id);
+
+    assert.equal(reply.ok, true, `${id}: ${JSON.stringify(reply.error)}`);
+    const caught = reply.value as Caught;
+    assert.equal(caught.code, null, id);
+    assert.equal(caught.server, null, id);
+    assert.match(caught.message, /whoami failed on purpose/, id);
+    assert.equal(reply.mcpFailure, undefined, id);
+    assert.equal(fake.reads(), 0, `${id}: no status read for an owner that names no server`);
+  }
 });
