@@ -6,7 +6,7 @@ import {
   type ModelGuidance,
 } from "./model-guidance.ts";
 import type { InventoryModel } from "./model-string.ts";
-import type { BillingView } from "./billing-text.ts";
+import { billingNote, type BillingView } from "./billing-text.ts";
 
 type Branch = readonly { type: string; customType?: string; content?: unknown }[];
 
@@ -52,11 +52,34 @@ function guidanceTexts(branch: Branch): string[] {
 }
 
 /**
+ * Whether a content's rules are on the branch (specs/model-guidance.md#guidance-message): the
+ * newest message that is not the billing text alone carries them, either on their own or after the
+ * billing text they were appended to.
+ */
+/**
+ * Whether a content's rules are on the branch (specs/model-guidance.md#guidance-message): the
+ * newest message that is not the billing text alone carries them, either on their own or after the
+ * billing text they were appended to.
+ */
+function rulesInEffect(texts: readonly string[], rules: string, note: string): boolean {
+  for (const text of texts) {
+    if (text === rules || text.endsWith(`\n\n${rules}`)) {
+      return true;
+    }
+    // A text that ends with the billing note carries no rules and supersedes none.
+    if (!text.endsWith(note)) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
  * Determine the guidance message content to inject into the main session, or
  * undefined if no content is produced (guidanceContent is empty) or the branch
- * already holds it: as its latest guidance message, or as the guidance billing
- * text of the deferred `session_start` injection whose predecessor is the rules
- * (specs/model-guidance.md#guidance-message).
+ * already holds it: as its latest guidance message, as the guidance billing text
+ * the latest message begins with, or as the billing text the rules in effect
+ * leave to send (specs/model-guidance.md#guidance-message).
  */
 export function guidanceToInject(
   guidance: ModelGuidance,
@@ -70,23 +93,30 @@ export function guidanceToInject(
     return undefined;
   }
 
-  const [latest, ...earlier] = guidanceTexts(branch);
+  const texts = guidanceTexts(branch);
+  const [latest] = texts;
   if (latest === content) {
     return undefined;
   }
-  const billingText = childGuidance(guidance, available, billing);
-  const rules = sessionRules(guidance, model).join("\n\n");
-  // The rules count as in effect only from the guidance message just before the latest one
-  // (specs/model-guidance.md#guidance-message).
-  const previous = earlier[0];
-  const rulesBefore =
-    previous !== undefined && (previous === rules || previous.endsWith(`\n\n${rules}`));
-
-  if (billingText !== "" && rules !== "" && latest === billingText && rulesBefore) {
-    return undefined;
+  if (latest === undefined || !billing) {
+    return content;
   }
 
-  return content;
+  const billingText = childGuidance(guidance, available, billing);
+  if (billingText === "") {
+    return content;
+  }
+  const billingOnBranch = latest.startsWith(billingText);
+  const rules = sessionRules(guidance, model).join("\n\n");
+  // Without rules the content is the guidance billing text alone.
+  if (rules === "") {
+    return billingOnBranch ? undefined : content;
+  }
+  if (!rulesInEffect(texts, rules, billingNote(billing))) {
+    return content;
+  }
+  // The rules are on the branch already: the billing text it lacks goes out on its own.
+  return billingOnBranch ? undefined : billingText;
 }
 
 /**

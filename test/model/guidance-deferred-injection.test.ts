@@ -151,10 +151,45 @@ test("the deferred injection carries the billing text, and a later model_select 
   assert.equal(s.sent.length, 2, "the rules and the billing text are both on the branch");
 });
 
+test("a second poll's figures reach the session as the billing text alone", async () => {
+  // specs/model-guidance.md#guidance-message: a billing text carries no rules, so a model_select
+  // after new figures keeps the rules on the branch and sends the billing text alone.
+  const s = setup();
+  s.purse.answer = () => reply({}, { status: "not-ready" });
+  s.ctl.sessionStart(s.ctx());
+  await tick();
+  assert.deepEqual(s.sent, [PLAIN], "the rules at once");
+  // The poll answers with the fixture figures: the deferred injection carries the billing text.
+  s.purse.answer = s.billingReply;
+  s.bus.notify(["anthropic"]);
+  await tick();
+  assert.equal(s.sent.length, 2, JSON.stringify(s.sent));
+  assert.match(at(s.sent, 1), /- anthropic\/opus: \[\$5\/\$25; unknown\]/u);
+  // The next figures arrive on a change notification's cached query, which injects nothing.
+  s.purse.answer = () =>
+    reply({
+      anthropic: entry({ models: { opus: model(9, 40) } }),
+      google: entry({ models: { flash: model(1, 7) } }),
+    });
+  s.bus.notify(["anthropic", "google"]);
+  await tick();
+  await tick();
+  assert.equal(s.sent.length, 2, "billing data changing on its own never injects");
+  await s.ctl.modelSelect(s.ctx(), opus);
+  assert.equal(s.sent.length, 3, JSON.stringify(s.sent));
+  assert.match(
+    at(s.sent, 2),
+    /^Model billing:\n- anthropic\/opus: \[\$9\/\$40; unknown\]\n- google\/flash: \[\$1\/\$7; unknown\]\n\n/u,
+  );
+  assert.doesNotMatch(at(s.sent, 2), /think twice/u, "the rules went out already");
+  // Both are on the branch now: another event of the same model injects nothing.
+  await s.ctl.modelSelect(s.ctx(), opus);
+  assert.equal(s.sent.length, 3, JSON.stringify(s.sent));
+});
+
 test("a model change back to the first model injects after the deferred billing text", async () => {
-  // specs/model-guidance.md#guidance-message: the skip compares the rules with the guidance message
-  // just before the billing text, so the first model's rules come back although they went out
-  // before the other model's.
+  // specs/model-guidance.md#guidance-message: the skip reads the newest text that carries rules, so
+  // the first model's rules come back although they went out before the other model's.
   const s = setup();
   s.purse.answer = () => reply({}, { status: "not-ready" });
   s.ctl.sessionStart(s.ctx());
