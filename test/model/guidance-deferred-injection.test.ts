@@ -121,14 +121,14 @@ test("a poll that ends without an answer adds no billing lines", async () => {
   s.ctl.sessionStart(s.ctx());
   await tick();
   // The service disappears: the next poll, which a change notification starts, ends immediately
-  // without a pending answer, and the deferred injection computes the same plain rules.
+  // without a pending answer, and the deferred injection has no billing text to add.
   s.purse.bus.listeners.delete("purse:query:v1");
   s.bus.notify(["anthropic"]);
   await tick();
   assert.deepEqual(s.sent, [PLAIN], "unchanged content is not injected twice");
 });
 
-test("the deferred injection leaves the full content on the branch, so a later model_select adds nothing", async () => {
+test("the deferred injection carries the billing text, and a later model_select adds nothing", async () => {
   const s = setup();
   s.purse.answer = () => reply({}, { status: "not-ready" });
   s.ctl.sessionStart(s.ctx());
@@ -142,7 +142,7 @@ test("the deferred injection leaves the full content on the branch, so a later m
     at(s.sent, 1),
     /^Model billing:\n- anthropic\/opus: \[\$5\/\$25; unknown\]\n- google\/flash: \[\$0\.5\/\$3; unknown\]\n\n/u,
   );
-  assert.match(at(s.sent, 1), /think twice$/u);
+  assert.doesNotMatch(at(s.sent, 1), /think twice/u, "the billing text alone");
   await s.ctl.modelSelect(s.ctx(), opus);
-  assert.equal(s.sent.length, 2, "the latest message already has that content");
+  assert.equal(s.sent.length, 2, "the rules and the billing text are both on the branch");
 });

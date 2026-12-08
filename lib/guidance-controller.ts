@@ -1,6 +1,6 @@
 import { BillingService, type BillingBus, type Timers } from "./billing.ts";
 import { readLocalZone } from "./billing-text.ts";
-import { guidanceToInject } from "./guidance-inject.ts";
+import { billingTextToInject, guidanceToInject } from "./guidance-inject.ts";
 import {
   GUIDANCE_CUSTOM_TYPE,
   type ModelGuidance,
@@ -13,7 +13,7 @@ import { type Diagnostic, errorMessage } from "./util.ts";
  * The guidance message injection triggers of one extension instance
  * (specs/model-guidance.md#guidance-message, specs/billing.md#queries): when to
  * inject, the cached query before computing, the deferred `session_start`
- * injection, and the instance's billing service.
+ * billing injection, and the instance's billing service.
  */
 
 /** The part of the host extension context the controller reads. */
@@ -112,11 +112,24 @@ export class GuidanceController {
     }
   }
 
+  /** The guidance billing text of the deferred `session_start` injection. */
+  private injectBillingText(ctx: GuidanceContext): void {
+    const content = billingTextToInject(
+      this.guidance,
+      this.available(ctx),
+      ctx.sessionManager.getBranch(),
+      this.billing?.view(),
+    );
+    if (content !== undefined) {
+      this.send({ customType: GUIDANCE_CUSTOM_TYPE, content, display: true });
+    }
+  }
+
   /**
    * `session_start`: inject at once, before the poll it starts has answered, then,
-   * with a poll pending, inject again once a poll has an outcome other than
-   * `not-ready`. A `session_start` during the wait injects at once and makes no
-   * deferred injection of its own.
+   * with a poll pending, inject the guidance billing text once a poll has an
+   * outcome other than `not-ready`. A `session_start` during the wait injects at
+   * once and makes no deferred injection of its own.
    */
   sessionStart(ctx: GuidanceContext): void {
     this.latest = ctx;
@@ -134,7 +147,7 @@ export class GuidanceController {
       if (this.deferred !== registration || billing.closed) return;
       this.deferred = undefined;
       try {
-        this.injectNow(registration.ctx);
+        this.injectBillingText(registration.ctx);
       } catch (error) {
         this.reportFailure(
           `guidance: the deferred session_start injection failed: ${errorMessage(error)}`,
