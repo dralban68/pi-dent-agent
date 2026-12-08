@@ -20,6 +20,7 @@ import {
   type TaskRow,
 } from "./task-row.ts";
 import type { UsageSum } from "./usage.ts";
+import { shortenSessionDir } from "./util.ts";
 
 /**
  * Task detail feed (specs/task.md#task-detail-feed): the details page of the watched task as the
@@ -82,13 +83,19 @@ const fieldsOf = (fields: DetailField[]): Array<{ name: string; value: string }>
     .filter((field) => field.name !== "delivery")
     .map((field) => ({ name: field.name, value: feedText(field.value) }));
 
+/**
+ * Text of the payload's `error`, `task`, `command`, `output` and `events` values: control
+ * characters stripped, the agent directory as `$PI_DENT_SESSION_DIR` (specs/agent-tool.md#child-session).
+ */
+const shownText = (text: string): string => shortenSessionDir(feedText(text));
+
 function eventOf(event: SessionEvent): TaskDetailEvent {
   const content = event.content.split(/\r?\n/).slice(0, MAX_CONTENT_LINES).join("\n");
   return {
     time: event.time,
-    kind: feedText(event.kind),
-    summary: feedText(event.summary),
-    content: feedText(content),
+    kind: shownText(event.kind),
+    summary: shownText(event.summary),
+    content: shownText(content),
     error: event.isError,
   };
 }
@@ -119,9 +126,9 @@ export function taskDetailPayload(source: TaskDetailSource): TaskDetailPayload {
       fields: fieldsOf(agentFields(row, identityTheme, source.zone)),
       // The Error section exists for a failed row with a result (specs/task-browser.md#agent-details).
       ...(row.status === "failed" && row.result !== undefined
-        ? { error: feedText(row.result) }
+        ? { error: shownText(row.result) }
         : {}),
-      ...(row.task === undefined ? {} : { task: feedText(row.task) }),
+      ...(row.task === undefined ? {} : { task: shownText(row.task) }),
       output: [],
       events: source.events.slice(-MAX_EVENTS).map(eventOf),
     };
@@ -129,8 +136,8 @@ export function taskDetailPayload(source: TaskDetailSource): TaskDetailPayload {
   return {
     ...head,
     fields: fieldsOf(scriptFields(row, identityTheme, source.zone)),
-    ...(row instanceof BashTaskRow ? { command: feedText(row.command) } : {}),
-    output: row.progress.slice(-MAX_OUTPUT_LINES).map((entry) => feedText(entry.line)),
+    ...(row instanceof BashTaskRow ? { command: shownText(row.command) } : {}),
+    output: row.progress.slice(-MAX_OUTPUT_LINES).map((entry) => shownText(entry.line)),
     events: [],
   };
 }

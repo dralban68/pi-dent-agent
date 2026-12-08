@@ -525,3 +525,67 @@ test("detail payload carries toolCalls for an agent or script row and none for a
   assert.equal("toolCalls" in lastPayload(rec.calls), false);
   feed.stop();
 });
+
+test("an agent row's label, task, error and events values show the agent directory as $PI_DENT_SESSION_DIR (specs/agent-tool.md#child-session)", () => {
+  const dir = "/tmp/s.agents";
+  const saved = process.env.PI_DENT_SESSION_DIR;
+  process.env.PI_DENT_SESSION_DIR = dir;
+  try {
+    const { root, rec, session, feed } = setup();
+    const a = root.register({
+      kind: "agent",
+      cohort: "c",
+      label: `cat ${dir}/out.md`,
+      background: true,
+      task: `read ${dir}/brief.md`,
+    });
+    root.amend(a, { sessionPath: `${dir}/a.jsonl` });
+    session.files.set(`${dir}/a.jsonl`, `${assistant(1, `wrote ${dir}/r.md`)}`);
+    root.settle(a, { status: "failed", result: `missing\n${dir}/r.md` });
+
+    feed.watch(a.taskId);
+
+    const p = lastPayload(rec.calls);
+    assert.equal(p.label, "cat $PI_DENT_SESSION_DIR/out.md");
+    assert.equal(p.task, "read $PI_DENT_SESSION_DIR/brief.md");
+    assert.equal(p.error, "missing\n$PI_DENT_SESSION_DIR/r.md");
+    assert.deepEqual(
+      p.fields?.filter((field) => field.name === "session").map((field) => field.value),
+      ["$PI_DENT_SESSION_DIR/a.jsonl"],
+    );
+    assert.deepEqual(
+      p.events?.map((event) => event.summary),
+      ["wrote $PI_DENT_SESSION_DIR/r.md"],
+    );
+    assert.equal(p.events?.[0]?.content, "wrote $PI_DENT_SESSION_DIR/r.md");
+  } finally {
+    if (saved === undefined) delete process.env.PI_DENT_SESSION_DIR;
+    else process.env.PI_DENT_SESSION_DIR = saved;
+  }
+});
+
+test("a bash row's command and output show the agent directory as $PI_DENT_SESSION_DIR (specs/agent-tool.md#child-session)", () => {
+  const dir = "/tmp/s.agents";
+  const saved = process.env.PI_DENT_SESSION_DIR;
+  process.env.PI_DENT_SESSION_DIR = dir;
+  try {
+    const { root, rec, feed } = setup();
+    const b = root.register({
+      kind: "bash",
+      cohort: "c",
+      label: "ls",
+      background: true,
+      command: `ls ${dir}`,
+    });
+    root.progress(b, `${dir}/log.txt`);
+
+    feed.watch(b.taskId);
+
+    const p = lastPayload(rec.calls);
+    assert.equal(p.command, "ls $PI_DENT_SESSION_DIR");
+    assert.deepEqual(p.output, ["$PI_DENT_SESSION_DIR/log.txt"]);
+  } finally {
+    if (saved === undefined) delete process.env.PI_DENT_SESSION_DIR;
+    else process.env.PI_DENT_SESSION_DIR = saved;
+  }
+});
