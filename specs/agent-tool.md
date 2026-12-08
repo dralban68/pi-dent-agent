@@ -33,10 +33,9 @@ own model, else the default level for the model, fresh or resumed — and that a
 level writes the suffix. The schema's description of
 `resume` MUST state where the task ID is given, as the base description does.
 
-The agent catalog MUST be baked once from the boot snapshot and stay unchanged for the boot
-window; when non-empty, the agent catalog lists its entries in agent catalog order, each entry
-as stated in [agent.md, definition files](agent.md#definition-files). When the agent catalog is empty, the
-`"Available agents:"` suffix MUST be omitted.
+The agent catalog is the one [agent.md, definition files](agent.md#definition-files) builds from the boot
+snapshot; when non-empty, it lists its entries in agent catalog order, each entry as that section
+states. When the agent catalog is empty, the `"Available agents:"` suffix MUST be omitted.
 
 The model catalog is that of the configured models
 ([model-guidance.md, model catalog](model-guidance.md#model-catalog)); when it is empty, the `"Models:"` suffix
@@ -66,15 +65,15 @@ layout is the renderer's own; only content is normative.
 The parameter schema is a JSON object schema with `type: "object"` and
 `additionalProperties: false`:
 
-| Field        | Type              | Contract                                                                                                                                                                                                                                                                |
-| ------------ | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent`      | string?           | The key of an agent definition in the agent catalog (static dispatch; [agent.md](agent.md)); exclusive with `prompt`.                                                                                                                                                   |
-| `prompt`     | string?           | Inline system prompt defining the agent at call time (dynamic dispatch); exclusive with `agent`. Default: the agent source of [dispatch plan](#dispatch-plan).                                                                                                          |
-| `task`       | string (required) | Task instructions; becomes the child's user message.                                                                                                                                                                                                                    |
-| `model`      | string?           | Model string ([model-string.md](model-string.md)) selecting the child's model and thinking; the call tier of [model and thinking](#model-thinking).                                                                                                                     |
-| `resume`     | string?           | In-place continuation: an absolute path to a retained `Agent` session `.jsonl`, or a task ID or session file stem naming a task of the invoking session's own task registry ([continuation (`resume`)](#resume)).                                                       |
-| `cwd`        | string?           | Child working directory: the `cwd` parameter ([task.md, the `cwd` parameter](task.md#cwd-parameter)). Default: for a `resume` dispatch, the working directory recorded in the source session file ([continuation (`resume`)](#resume)), else the dispatching session's. |
-| `background` | boolean?          | Background dispatch mode (default `false`).                                                                                                                                                                                                                             |
+| Field        | Type              | Contract                                                                                                                                                                                                                                                             |
+| ------------ | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent`      | string?           | The key of an agent definition in the agent catalog (static dispatch; [agent.md](agent.md)); exclusive with `prompt`.                                                                                                                                                |
+| `prompt`     | string?           | Inline system prompt defining the agent at call time (dynamic dispatch); exclusive with `agent`. Default: the agent source of [dispatch plan](#dispatch-plan).                                                                                                       |
+| `task`       | string (required) | Task instructions; becomes the child's user message.                                                                                                                                                                                                                 |
+| `model`      | string?           | Model string ([model-string.md](model-string.md)) selecting the child's model and thinking; the call tier of [model and thinking](#model-thinking).                                                                                                                  |
+| `resume`     | string?           | In-place continuation: an absolute path to a retained `Agent` session `.jsonl`, or a task ID or session file stem naming a task of the invoking session's own task registry ([continuation (`resume`)](#resume)).                                                    |
+| `cwd`        | string?           | Child working directory: the `cwd` parameter ([task.md, the `cwd` parameter](task.md#cwd-parameter)). Default: for a `resume` dispatch, the working directory recorded in the source session file ([continuation (`resume`)](#resume)), else the invoking session's. |
+| `background` | boolean?          | Background dispatch mode (default `false`).                                                                                                                                                                                                                          |
 
 The schema requires `task`, gives it `minLength: 1`, and gives `agent`, `prompt`, `model`, and
 `resume` the `pattern` `\S`: at least one character that is not white space. It constrains the
@@ -390,9 +389,9 @@ path is fixed, with `sessionPath`. The row settles with the `status` of the last
 A parameter validation failure ([parameter schema](#parameter-schema)), a concurrent-`resume` rejection ([continuation (`resume`)](#resume)), a
 dispatch with no live dispatching session, and a plan-resolution failure ([dispatch plan](#dispatch-plan); includes an
 agent-directory creation failure ([child session](#child-session))) detected before delivery are pre-start rejections:
-the row MUST be consumed ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)) and settle `failed`, and
-the tool call MUST return the error result of
-[result contract](#result-contract) in either delivery mode.
+the row settles `failed` and is consumed as
+[task-registry.md, cohorts and completion notification](task-registry.md#cohorts) requires, and the tool call MUST
+return the error result of [result contract](#result-contract) in either delivery mode.
 
 A plan-resolution failure detected during delivery — the dispatch-authority check that runs inside
 every attempt ([tools](#tools)), for example — MUST NOT be a pre-start rejection: the row MUST NOT be
@@ -533,13 +532,14 @@ The child MUST run in-process on the pi SDK:
 
   `<dir>` is the child session's agent directory path.
 
-- A tool result's text shown in the terminal by the `Agent`, `Task`, `Script`, or `Bash` tool, the
-  `Agent` tool's `renderCall` text, a display label shown by the task tree widget or the task
-  browser, and a path, an `Error` line, a `Task` line, or a `Command` line shown by the task
-  browser MUST show each occurrence of the main session's agent directory path as
-  `$PI_DENT_SESSION_DIR`. Text delivered to a model MUST carry the path itself. The call and result
-  sections of a `Bash` or `Script` tool card MUST likewise show each occurrence of the main
-  session's agent directory path as `$PI_DENT_SESSION_DIR`.
+- Each of these MUST show every occurrence of the main session's agent directory path as
+  `$PI_DENT_SESSION_DIR`: a tool result's text shown in the terminal by the `Agent`, `Task`,
+  `Script`, or `Bash` tool; the `Agent` tool's `renderCall` text; a display label shown by the
+  task tree widget or the task browser ([task-registry.md, task row](task-registry.md#task-row)); a
+  path, an `Error` line, a `Task` line, a `Command` line, or a `Code` line shown by the task
+  browser; every value of the task feed ([task.md, task feed](task.md#task-feed)) and of the task
+  detail feed ([task.md, task detail feed](task.md#task-detail-feed)); and the call and result
+  sections of a `Bash` or `Script` tool card. Text delivered to a model MUST carry the path itself.
 - Liveness deadlines come from the `agentLiveness` configuration
   (`{ idleTimeoutMs?, absoluteTimeoutMs? }`, integers from 0 to 2147483647 inclusive) and the
   environment overrides `PI_DENT_AGENT_IDLE_TIMEOUT_MS` and `PI_DENT_AGENT_ABSOLUTE_TIMEOUT_MS`. Per
@@ -643,8 +643,9 @@ one record with no attempt (`status: "failed"`, `stopReason: "error"`, empty usa
   accepted outcome. Each record carries `agent`, `status`
   (`completed|failed|cancelled`), `stopReason` (`stop|error|aborted|timeout`),
   `failureCode`/`failurePhase`, `model`, `modelSource`, `previousModel`, the attempt's `usage`
-  (`input, output, cacheRead, cacheWrite, cost, contextTokens, turns`), `sessionPath`, and a
-  content-free `trace` of tool-call/tool-result identities.
+  ([usage](#usage): a usage sum plus `contextTokens`, the largest `usage.totalTokens` among the
+  attempt's assistant messages, `0` before the first of them), `sessionPath`, and a content-free
+  `trace` of tool-call/tool-result identities.
 
 | `failurePhase`      | `failureCode` values                                                                                                                          |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -667,8 +668,8 @@ Details are immediate-caller-private; ancestors see only the projected content-f
 Per-attempt usage is recorded on the attempt record; the task row's usage and the session-wide
 usage tally are those of [usage](#usage).
 
-The task row's `result` MUST hold the full settled result text of this section at settlement;
-a rebuilt row carries none ([task-record.md, rebuild](task-record.md#rebuild)). A background
+The task row's `result` MUST hold the full settled result text of this section at settlement
+([task-registry.md, task row](task-registry.md#task-row)). A background
 result text longer than 8000 characters is additionally spilled: the tool MUST write the full
 text verbatim, once at settlement, to a result spill file `<safeTaskId>.result.md` (the safe name
 of [child session](#child-session) applied to the task ID) in the dispatching session's agent directory, and record
@@ -714,8 +715,8 @@ and the default applies).
    refused task is not done.
 4. Usage aggregates across one attempt's model turns; superseded terminal candidates MUST be discarded.
 5. Cancellation MUST NOT authorize a recovery attempt. Recovery is caller-owned; there is no
-   supervisor restart, and containment follows the task lifetime rule
-   ([task.md, lifecycle](task.md#lifecycle)).
+   supervisor restart, and containment follows registry end and adoption
+   ([task-registry.md, registry end and adoption](task-registry.md#registry-end)).
 
 ## 9. Continuation (`resume`) {#resume}
 
@@ -893,7 +894,8 @@ The usage of an assistant message is its host `usage`: the token counts `input`,
 `cacheRead`, and `cacheWrite`, and the cost `cost.total` in US dollars. A usage sum has the fields
 `input`, `output`, `cacheRead`, `cacheWrite`, `cost`, and `turns`, all 0 at first; adding an
 assistant message to it adds the message's four token counts and its cost to the fields of the
-same name and 1 to `turns`. An assistant message without a host `usage` adds only the 1.
+same name and 1 to `turns`. An assistant message without a host `usage` adds only the 1. `turns`
+counts model turns ([child session](#child-session)), one per assistant message.
 
 The tool calls of an assistant message are the parts of its host `content` whose `type` is
 `"toolCall"`, whether or not the host ran them; a message whose `content` is not an array has
