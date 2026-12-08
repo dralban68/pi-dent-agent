@@ -128,26 +128,26 @@ Read session transcripts with `Search`, never with shell or file tools.
 
 Each property of the parameter schema carries this `description`:
 
-| Field           | `description`                                                                                                                                                                                                                                                                               |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `action`        | `find: search and return hits with addresses. get: return one item's text by its address. sessions: list sessions.`                                                                                                                                                                         |
-| `query`         | `For find: the text to look for in an item's text, literal unless regex is true: a literal query matches as one phrase, so prefer one distinctive word or value. Omit it to list every item that passes the other filters.`                                                                 |
-| `regex`         | `For find: true makes query an ECMAScript regular expression. Default false.`                                                                                                                                                                                                               |
-| `caseSensitive` | `For find: true matches letter case exactly. Default false.`                                                                                                                                                                                                                                |
-| `kinds`         | `For find: the item kinds to search: user, system, assistant, thinking, tool_call, tool_result, injected, summary, error. Default: all.`                                                                                                                                                    |
-| `tool`          | `For find: a tool name; only that tool's calls and results match.`                                                                                                                                                                                                                          |
-| `isError`       | `For find: true matches only tool results that are errors, false only those that are not.`                                                                                                                                                                                                  |
-| `since`         | `Lower time bound, inclusive: an RFC 3339 date-time with a time-zone offset, or an age such as 90s, 15m, 2h, or 7d. For sessions it bounds when the session was last written.`                                                                                                              |
-| `until`         | `Upper time bound, exclusive: an RFC 3339 date-time with a time-zone offset, or an age such as 90s, 15m, 2h, or 7d. For sessions it bounds when the session was last written.`                                                                                                              |
-| `session`       | `For find and sessions: the session to search or list: self (default), the task ID of an Agent or Script call of this session, a session key as shown before the colon of a hit address or at the start of a sessions line, or a session file path.`                                        |
-| `scope`         | `How far to reach: session (one session; default for find), tree (it and the child sessions beneath it; default for sessions), project (this main session and the other sessions of its project), project-trees (those and all their child sessions). sessions takes tree or project only.` |
-| `branches`      | `For find: true also searches the entries of abandoned branches. Default false.`                                                                                                                                                                                                            |
-| `order`         | `For find: newest (default) or oldest hits first.`                                                                                                                                                                                                                                          |
-| `after`         | `For find: an item address to continue after. Copy it from the "More hits follow" or "Search stopped" line of the previous result.`                                                                                                                                                         |
-| `limit`         | `find: the most hits to return, 1 to 100, default 20. get: the most characters of text, 1 to 50000, default 10000. sessions: the most sessions to list, 1 to 200, default 50.`                                                                                                              |
-| `address`       | `Required for get: the address that starts a hit line, such as self:1a2b3c4d or self:1a2b3c4d.0.`                                                                                                                                                                                           |
-| `offset`        | `For get: the index of the first character to return, counting from 0. Copy it from the "cut: continue with offset" line to read on.`                                                                                                                                                       |
-| `context`       | `For get: how many neighbouring items to list before and after, 0 to 20. Default 0.`                                                                                                                                                                                                        |
+| Field           | `description`                                                                                                                                                                                                                                                                                   |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `action`        | `find: search and return hits with addresses. get: return one item's text by its address. sessions: list sessions.`                                                                                                                                                                             |
+| `query`         | `For find: the text to look for in an item's text, literal unless regex is true: a literal query matches as one phrase, so prefer one distinctive word or value. Omit it to list every item that passes the other filters.`                                                                     |
+| `regex`         | `For find: true makes query an ECMAScript regular expression. Default false.`                                                                                                                                                                                                                   |
+| `caseSensitive` | `For find: true matches letter case exactly. Default false.`                                                                                                                                                                                                                                    |
+| `kinds`         | `For find: the item kinds to search: user, system, assistant, thinking, tool_call, tool_result, injected, summary, error. Default: all.`                                                                                                                                                        |
+| `tool`          | `For find: a tool name; only that tool's calls and results match.`                                                                                                                                                                                                                              |
+| `isError`       | `For find: true matches only tool results that are errors, false only those that are not.`                                                                                                                                                                                                      |
+| `since`         | `Lower time bound, inclusive: an RFC 3339 date-time with a time-zone offset, or an age such as 90s, 15m, 2h, or 7d. For sessions it bounds when the session was last written.`                                                                                                                  |
+| `until`         | `Upper time bound, exclusive: an RFC 3339 date-time with a time-zone offset, or an age such as 90s, 15m, 2h, or 7d. For sessions it bounds when the session was last written.`                                                                                                                  |
+| `session`       | `For find and sessions: the session to search or list: self (default), the task ID of an Agent or Script call of this session, a session key as shown before the colon of a hit address or at the start of a sessions line, or a session file path.`                                            |
+| `scope`         | `How far to reach: session (one session; default for find), tree (it and the agents and scripts beneath it; default for sessions), project (this main session and the other sessions of its project), project-trees (those and all their child sessions). sessions takes tree or project only.` |
+| `branches`      | `For find: true also searches the entries of abandoned branches. Default false.`                                                                                                                                                                                                                |
+| `order`         | `For find: newest (default) or oldest hits first.`                                                                                                                                                                                                                                              |
+| `after`         | `For find: an item address to continue after. Copy it from the "More hits follow" or "Search stopped" line of the previous result.`                                                                                                                                                             |
+| `limit`         | `find: the most hits to return, 1 to 100, default 20. get: the most characters of text, 1 to 50000, default 10000. sessions: the most sessions to list, 1 to 200, default 50.`                                                                                                                  |
+| `address`       | `Required for get: the address that starts a hit line, such as self:1a2b3c4d or self:1a2b3c4d.0.`                                                                                                                                                                                               |
+| `offset`        | `For get: the index of the first character to return, counting from 0. Copy it from the "cut: continue with offset" line to read on.`                                                                                                                                                           |
+| `context`       | `For get: how many neighbouring items to list before and after, 0 to 20. Default 0.`                                                                                                                                                                                                            |
 
 The schema of an element of `kinds`, and of an alternative inside a property, carries no
 `description`. The numbers in the `limit` and `context` descriptions are those of the `limit` and
@@ -181,8 +181,9 @@ variable, or configuration key sets it.
 
 ### 2.1 Reach and session resolution {#reach}
 
-The invoking session of a call made in a child session is that child session; its session file is
-the `sessionFile` of [session-tool.md, result](session-tool.md#result). A call reaches:
+The invoking session ([task.md, the `cwd` parameter](task.md#cwd-parameter)) is the session the call
+runs in; its session file is the `sessionFile` of [session-tool.md, result](session-tool.md#result). A
+call reaches:
 
 - the session tree of the invoking session ([session-transcript.md, session tree](session-transcript.md#session-tree)), always;
 - when the invoking session is a main session with a session file, and only on the call's
@@ -204,7 +205,9 @@ A call that asks for the project — by `scope`, by a `session` value starting w
 or by an `address` or `after` whose session key starts with `~` — MUST be rejected as a tool
 error with the text `project scope is available to a main session only` when the invoking session
 is a child session, and with `this session has no session file and so no project` when it is a
-main session without a session file.
+main session without a session file. A `session` value that starts with `/` is not such a
+request: rule 4 below resolves it as a path, and a value that resolves to no session is
+`unknown session "<value>"`.
 
 A `session` value resolves, after trimming, by the first rule that applies:
 
@@ -243,15 +246,14 @@ The sessions of a call are found in the file system at each call, per
 where each lies in its tree or project, come from the directories and their files, never from the
 session index. A call MAY take a file's session header from the file's `files` row rather than
 from its first line — the row's `session_id` as the header's session ID, its `started` as the
-header's time — and MUST NOT take it from there unless the row's `path` is the file's path with
-symbolic links resolved, the row's `consumed` equals the file's size, and the row's `mtime`
-equals the file's modification time: the three conditions under which a catch-up of that file is
-complete without reading it ([session-index.md, catch-up](session-index.md#catch-up), step 2); otherwise
-the call MUST read the file's first line for the header.
+header's time — and MUST NOT take it from there unless the row is up to date with the file
+([session-index.md, catch-up](session-index.md#catch-up)), that being the condition under which a catch-up
+of the file is complete without reading it; otherwise the call MUST read the file's first line
+for the header.
 
-> Note (non-normative): those conditions are the index's own evidence that the file's bytes are
-> the ones the row describes, so the header they give is the file's. A file rewritten in place
-> with its size and modification time unchanged is the one case they cannot tell.
+> Note (non-normative): that condition is the index's own evidence that the file's bytes are
+> the ones the row describes, so the header it gives is the file's. A file rewritten in place
+> with its size and modification time unchanged is the one case it cannot tell.
 
 A call MAY reuse an earlier call's discovery while no directory that discovery listed has changed
 since, and no file it passed over has become readable as a session file.
@@ -437,7 +439,8 @@ item when `after` is given ([result](#result)).
 - Prefix: a call MUST NOT show a hit while a hit before it in the call's order is not shown. The
   shown hits are therefore always the first hits of the call, whatever stops it.
 - Time budget: a `find` call has a time budget of 5000 ms from its start, covering session
-  discovery, covering ([coverage](#coverage)), and evaluation. A call that has neither shown `limit` hits
+  discovery, covering ([coverage](#coverage)), and evaluation; a `get` call has the same budget for the
+  covering of its one session ([coverage](#coverage)), and none for its answer. A call that has neither shown `limit` hits
   and established whether a further hit exists, nor reached the end of its hits, when the budget
   expires is a stopped call. The expiry bound is 1000 ms, inclusive: a stopped call MUST return
   within the expiry bound after the expiry, including when the evaluation of one regular expression
@@ -610,7 +613,8 @@ The call lists the sessions of [reach and session resolution](#reach) for its `s
 time is at or after the instant of `since` and before the instant of `until`, when those are
 given ([candidates](#candidates)); a session without a session file passes neither bound. `sessions` reads
 session files directly and MUST NOT use or change the session index, the header of [reach and session resolution](#reach)
-being its one exception.
+and a corrupt file's deletion and reopening ([session-index.md, failures](session-index.md#failures)) being its
+exceptions.
 
 - With `scope` `tree`, `<session>` is first, and a session comes before the sessions beneath
   it: each session is followed by its children, most recently modified first — in descending
@@ -650,7 +654,8 @@ absolute path, times in milliseconds since the Unix epoch, and `path`, `startedA
 
 ## 7. Specification gaps {#gaps}
 
-- No time budget bounds `get` or `sessions`; only the abort of [abort and responsiveness](#abort) ends one early. A
+- No time budget bounds `sessions`, or a `get` beyond the covering of its one session
+  ([coverage](#coverage)); only the abort of [abort and responsiveness](#abort) ends either early. A
   `get` answered from the index reads one line; one answered by direct read reads one session
   file.
 - Two project members with the same session key cannot be told apart by it: an `address` or a

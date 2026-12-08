@@ -19,9 +19,11 @@ tool cap names it, and runs the index prune after the retention sweep.
 
 ## A `find` call
 
-1. **Discover** the call's sessions from the file system. The forest is cached per process and
-   reused while no directory it listed has changed; headers come from the index's `files` rows
-   for known files, so only new files are opened.
+1. **Discover** the call's sessions from the file system. The session trees are cached per process
+   and reused while no directory they list has changed and no file they passed over has become
+   readable as a session file ([search-tool.md, reach and session resolution](../specs/search-tool.md#reach)).
+   A header comes from a known file's `files` row when the row is up to date with the file
+   ([session-index.md, catch-up](../specs/session-index.md#catch-up)); every other file is opened.
 2. **Cover** each session within 3000 ms: an incremental catch-up into the index (one stat for an
    unchanged file), or a direct read when the index is unusable or a write failed. Uncovered
    sessions are reported and continue in the background.
@@ -37,11 +39,16 @@ tool cap names it, and runs the index prune after the retention sweep.
      is walked file by file in the call's order.
    - **Direct-read sources** (`SlotListSource`) for sessions covered without the index.
 4. **Filter and match** each candidate with the same code on every path (`filterSlot`), re-read
-   its text from the session file by byte offset, and check the entry ID still matches; a
-   mismatch makes the session uncovered for the rest of the call.
-5. **Stop** at the limit, the 5000 ms budget, or an abort. A stopped call returns a prefix and a
-   stop address; `after` continues from it. Filters applied in SQL count as decided items, so a
-   continuation always makes progress.
+   its text from the session file by byte offset, and check the entry ID still matches. A stale
+   row resets the file's index rows when the `files` row is unchanged since the read
+   ([session-index.md, catch-up](../specs/session-index.md#catch-up)); either way the session loses its
+   cover ([search-tool.md, coverage](../specs/search-tool.md#coverage)): a `find` leaves it uncovered for
+   the rest of the call, its `after` session excepted, and a `get` answers from a direct read.
+5. **Stop** at the limit or the time budget ([search-tool.md, evaluation](../specs/search-tool.md#evaluation)): the
+   call returns a prefix, a stop address, and `after` continues from it. An abort instead ends the
+   call with the tool error `Search aborted`
+   ([search-tool.md, abort and responsiveness](../specs/search-tool.md#abort)). Filters applied in SQL
+   count as decided items, so a continuation always makes progress.
 
 Every loop yields to the event loop at least every 40 ms and checks the budget and abort; none
 depends on the clock advancing to end.
@@ -51,7 +58,8 @@ depends on the clock advancing to end.
 - `test/search-tool/oracle-support.ts` computes expected hits straight from session files by the
   spec's rules, using `session-transcript.ts` but none of the evaluation code. `find` is compared
   with it over 1024 paged runs (`oracle-matrix.test.ts`: scopes × filters × orders × branches ×
-  index usable or not × limits), on a fixture just past the caps of `search-eval.ts` (the scan
+  index usable or not × limits), on a fixture just past the step limits of
+  [search-tool.md, step limits](../specs/search-tool.md#step-limits) (the scan
   path, oversized time groups and sessions: `oracle-big.test.ts`), and on `after` inside a time
   group and stops continued by `after` (`oracle.test.ts`). Narrowing is asserted by counting
   items read back (`onItemRead`).

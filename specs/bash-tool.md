@@ -44,8 +44,8 @@ It MUST end with the sentence
 
 Validation has two stages. The host validates the call's arguments against the schema of
 [parameter schema](#parameter-schema) before the tool runs, and rejects a call whose arguments do not satisfy it. That
-rejection is a schema rejection ([task.md, task kinds](task.md#task-kinds)): it registers no task row, and
-no output file is created. The schema constrains the types of [parameter schema](#parameter-schema)'s table, the presence of
+rejection is a schema rejection ([task.md, task kinds](task.md#task-kinds)).
+The schema constrains the types of [parameter schema](#parameter-schema)'s table, the presence of
 `command` and its pattern, the lower bound of `timeout`, and the set of admitted properties;
 every other
 condition on the arguments is the tool's.
@@ -76,12 +76,14 @@ checked in this order, the first failure reported:
 
 - The shell MUST be invoked with exactly the arguments `-c` and the command text: not a login
   shell, not interactive. The command text is `command`, preceded by the host setting
-  `shellCommandPrefix` and one `\n` when that setting is a non-empty string. Both host settings
-  are read at each call.
-- A settings file that cannot be read or parsed contributes neither setting and MUST be reported
-  as one `warning` naming the file, `pi-dent: <file>: <error>`, through the host `notify` API
-  ([config-file.md, diagnostics](config-file.md#diagnostics)), at most once per boot window per file. The
-  project settings file is read whatever its project trust ([config-file.md, layers](config-file.md#layers)).
+  `shellCommandPrefix` and one `\n` when that setting is a non-empty string.
+- Both settings are read at each call from the host's settings files, as the host's settings
+  manager merges them; which files it merges, and whether it applies the project settings file
+  whatever its project trust, are the host's. A settings file that cannot be read or parsed
+  contributes neither setting and MUST be reported as one `warning` naming the file,
+  `pi-dent: <file>: <error>`, through the host `notify` API
+  ([config-file.md, diagnostics](config-file.md#diagnostics)), at most once per boot window per file; it is
+  the rule for every pi-dent tool that reads a host settings file.
 - The shell's working directory is the resolved `cwd`.
 - The shell's standard input MUST be empty: a read from it returns end of input at once.
 - The shell's environment is the host process environment at call time, changed as follows:
