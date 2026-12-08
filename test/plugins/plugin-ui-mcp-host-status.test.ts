@@ -158,6 +158,7 @@ function makeProxy(t: TestContext, mcp: InlineExtension) {
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = agentDir;
   const proxy = new PluginUiToolProxy({
+    reportWarning: () => {},
     cwd: dir,
     isProjectTrusted: true,
     extensions: { sources: ["builtin:mcp"], tools: [] },
@@ -196,12 +197,15 @@ function startRun(
     id: string;
     /** The host's registered tools (`pi.getAllTools()`). */
     tools?: SessionToolInfo[];
+    /** The session's warning reporter (specs/plugin-ui.md#tool-proxy); warnings of a test that gives none go nowhere. */
+    reportWarning?: (message: string) => void;
   },
 ): RunHandle {
-  const { fx, createProxy, path, id, tools = [] } = options;
+  const { fx, createProxy, path, id, tools = [], reportWarning = () => {} } = options;
   const began = deferred();
   let reads = 0;
   const ctrl = new PluginUiController(fx.pluginIndex, {
+    reportWarning,
     ownedTools: () => [],
     allTools: () => {
       reads += 1;
@@ -494,16 +498,18 @@ test("an unreadable status keeps the call waiting", async (t) => {
   await assertStillWaiting(t, run, fake);
 });
 
-// specs/plugin-ui.md#tool-proxy
+// specs/plugin-ui.md#tool-proxy: a proxy that fails to start for a host status read is one warning
+// of the parent session, with its exact text, and never a stderr write.
 test("a proxy that fails to start keeps the call waiting", async (t) => {
   const fx = makeFixture();
   const fake = fakeMcp({ servers: [{ label: "odoo", description: "failed: unreachable" }] });
   const { proxy } = makeProxy(t, fake.extension);
   await proxy.dispose(); // the proxy can no longer start
   enableFakeClock(t);
-  const reported: string[] = [];
+  const warnings: string[] = [];
+  const stderrWrites: string[] = [];
   t.mock.method(process.stderr, "write", (chunk: unknown) => {
-    reported.push(String(chunk));
+    stderrWrites.push(String(chunk));
     return true;
   });
   fx.writeScript("no-proxy.ts", `export default (await ${LOOKUP}).text;`);
@@ -512,14 +518,19 @@ test("a proxy that fails to start keeps the call waiting", async (t) => {
     createProxy: () => proxy,
     path: "scripts/no-proxy.ts",
     id: "no-proxy",
+    // The boot window's reporter prefixes the text it shows (specs/config-file.md#diagnostics).
+    reportWarning: (message) => warnings.push(`pi-dent: ${message}`),
   });
   await run.waitStarted;
 
-  for (let attempt = 0; attempt < 20 && reported.length === 0; attempt++) {
+  for (let attempt = 0; attempt < 20 && warnings.length === 0; attempt++) {
     t.mock.timers.tick(50);
     await flush();
   }
-  assert.match(reported.join(""), /pi-dent: Plugin UI proxy failed to start: /);
+  assert.deepEqual(warnings, [
+    "pi-dent: Plugin UI proxy failed to start: Plugin UI proxy session ended",
+  ]);
+  assert.deepEqual(stderrWrites, [], "nothing is written to stderr");
   const used = await tickUntilReply(t, run, 1_000);
   assert.equal(used, undefined, "the call must keep waiting for the deadline");
   assert.deepEqual(fake.reconnects, []);

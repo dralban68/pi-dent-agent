@@ -111,6 +111,7 @@ function makeProxy(
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = agentDir;
   const proxy = new PluginUiToolProxy({
+    reportWarning: () => {},
     cwd: dir,
     isProjectTrusted: true,
     extensions: { sources: ["builtin:mcp"], tools: [] },
@@ -519,6 +520,7 @@ async function callThroughUi(options: {
   const ctrl = new PluginUiController(
     new Map([["demo", { name: "demo", root: dir, commands: [] }]]),
     {
+      reportWarning: () => {},
       ownedTools: () => [],
       allTools: () => [
         {

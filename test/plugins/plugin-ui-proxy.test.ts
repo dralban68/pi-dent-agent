@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Type } from "typebox";
+import { Agent } from "@earendil-works/pi-agent-core";
 import {
   createMcpExtension,
   defineTool,
@@ -93,6 +94,7 @@ test("proxies built-in host tools lazily, declares direct + proxied in dent.tool
     });
 
     const ctrl = new PluginUiController(fx.pluginIndex, {
+      reportWarning: () => {},
       ownedTools: () => [asUiCallableTool(directTool)],
       allTools: () => [
         {
@@ -132,6 +134,7 @@ test("proxies built-in host tools lazily, declares direct + proxied in dent.tool
       activeToolNames: () => ["DirectEcho", "read", "Script", "AskUserQuestion"],
       createProxy: () => {
         proxyRef = new PluginUiToolProxy({
+          reportWarning: () => {},
           cwd: fx.dir,
           isProjectTrusted: true,
           extensions: { sources: [], tools: [] },
@@ -235,6 +238,7 @@ test("proxy serializes calls in FIFO order, aborts queued calls without running 
     let firstAborted = false;
 
     proxy = new PluginUiToolProxy({
+      reportWarning: () => {},
       cwd: fx.dir,
       isProjectTrusted: true,
       extensions: { sources: [], tools: [] },
@@ -338,6 +342,7 @@ for (const exposure of ["codemode", "deferred"] as const) {
     const fx = makeFixture();
     t.after(() => fx.cleanup());
     const proxy = new PluginUiToolProxy({
+      reportWarning: () => {},
       cwd: fx.dir,
       isProjectTrusted: true,
       extensions: { sources: [], tools: [] },
@@ -451,6 +456,7 @@ test("an inactive tool is inactive again after its proxied call, whether it retu
   const fx = makeFixture();
   t.after(() => fx.cleanup());
   const proxy = new PluginUiToolProxy({
+    reportWarning: () => {},
     cwd: fx.dir,
     isProjectTrusted: true,
     extensions: { sources: [], tools: [] },
@@ -533,6 +539,7 @@ test("extension load failure in proxy rejects only its tool and does not break d
     });
 
     const ctrl = new PluginUiController(fx.pluginIndex, {
+      reportWarning: () => {},
       ownedTools: () => [asUiCallableTool(directTool)],
       allTools: () => [
         {
@@ -551,6 +558,7 @@ test("extension load failure in proxy rejects only its tool and does not break d
       activeToolNames: () => ["DirectOk", "broken_ext_tool"],
       createProxy: () => {
         proxy = new PluginUiToolProxy({
+          reportWarning: () => {},
           cwd: fx.dir,
           isProjectTrusted: true,
           extensions: {
@@ -694,6 +702,7 @@ test("the first UI call waits for MCP registration in both sessions", async () =
       let hostSnapshotRead = false;
       let hostConnected = false;
       const ctrl = new PluginUiController(fx.pluginIndex, {
+        reportWarning: () => {},
         ownedTools: () => [],
         allTools: () => {
           if (hostSnapshotRead) notifyLookup?.();
@@ -704,6 +713,7 @@ test("the first UI call waits for MCP registration in both sessions", async () =
         activeToolNames: () => [],
         createProxy: () => {
           proxy = new PluginUiToolProxy({
+            reportWarning: () => {},
             cwd: fx.dir,
             isProjectTrusted: true,
             extensions: {
@@ -797,6 +807,7 @@ test("late MCP lookup still refuses tools that are not eligible", async (t) => {
   const allowed = ["mcp__slow__hidden", "mcp__slow__inactive", "mcp__slow__schema"];
   const feed = makeFeedCollector();
   const ctrl = new PluginUiController(fx.pluginIndex, {
+    reportWarning: () => {},
     ownedTools: () => [],
     allTools: () => {
       if (pending) {
@@ -849,6 +860,7 @@ test("late MCP lookup still refuses tools that are not eligible", async (t) => {
 test("a tool missing in the proxy times out without delaying a ready call", async (t) => {
   const fx = makeFixture();
   const proxy = new PluginUiToolProxy({
+    reportWarning: () => {},
     cwd: fx.dir,
     isProjectTrusted: true,
     extensions: { sources: [], tools: [] },
@@ -871,6 +883,7 @@ test("a tool missing in the proxy times out without delaying a ready call", asyn
   `,
   );
   const ctrl = new PluginUiController(fx.pluginIndex, {
+    reportWarning: () => {},
     ownedTools: () => [],
     allTools: () => [
       {
@@ -940,6 +953,7 @@ for (const ending of ["timeout", "cancel"] as const) {
       onLookup = resolve;
     });
     const ctrl = new PluginUiController(fx.pluginIndex, {
+      reportWarning: () => {},
       ownedTools: () => [],
       allTools: () => {
         if (feed.records.some((record) => record.type === "reply")) readAfterReply = true;
@@ -1032,6 +1046,7 @@ test("proxy registers plugin-declared mcpServers with the host's MCP support so 
       const diagnostics: string[] = [];
       let extensionRegisteredNames: string[] | undefined;
       const ctrl = new PluginUiController(fx.pluginIndex, {
+        reportWarning: () => {},
         ownedTools: () => [],
         allTools: () => [
           {
@@ -1044,6 +1059,7 @@ test("proxy registers plugin-declared mcpServers with the host's MCP support so 
         activeToolNames: () => ["mcp__cfg__ping"],
         createProxy: () => {
           proxy = new PluginUiToolProxy({
+            reportWarning: () => {},
             cwd: fx.dir,
             isProjectTrusted: true,
             extensions: {
@@ -1135,4 +1151,117 @@ test("a failed abort and a failed dispose of the proxy session reach the warning
     "Plugin UI proxy failed to abort the proxy session: abort exploded",
     "Plugin UI proxy failed to dispose the proxy session: dispose exploded",
   ]);
+});
+
+// specs/plugin-ui.md#tool-proxy: a reporter that throws cannot stop the remaining shutdown steps,
+// and its own failure is reported nowhere rather than written to stderr.
+test("a throwing warning reporter does not stop the shutdown steps", async (t) => {
+  const fx = makeFixture();
+  const proxy = new PluginUiToolProxy({
+    cwd: fx.dir,
+    isProjectTrusted: true,
+    extensions: { sources: [], tools: [] },
+    builtinExtensions: [],
+    shutdownTimeoutMs: 100,
+    reportWarning: () => {
+      throw new Error("reporter exploded");
+    },
+  });
+  const realAbort = AgentSession.prototype.abort;
+  const realDispose = AgentSession.prototype.dispose;
+  const steps: string[] = [];
+  const stderrWrites: string[] = [];
+  const disposed: { session: AgentSession | undefined } = { session: undefined };
+  t.mock.method(process.stderr, "write", (chunk: unknown) => {
+    stderrWrites.push(String(chunk));
+    return true;
+  });
+  try {
+    await proxy.warm();
+    AgentSession.prototype.abort = async () => {
+      steps.push("abort");
+      throw new Error("abort exploded");
+    };
+    AgentSession.prototype.dispose = function (this: AgentSession): void {
+      steps.push("dispose");
+      disposed.session = this;
+    };
+    await proxy.dispose();
+  } finally {
+    AgentSession.prototype.abort = realAbort;
+    AgentSession.prototype.dispose = realDispose;
+    disposed.session?.dispose();
+    fx.cleanup();
+  }
+  assert.deepEqual(steps, ["abort", "dispose"], "the dispose step still runs");
+  assert.deepEqual(stderrWrites, [], "nothing is written to stderr");
+});
+
+// specs/plugin-ui.md#tool-proxy: a failed clearing of the proxy session's message history after a
+// proxied call is one warning, and it MUST NOT change the call's outcome.
+test("a failed clear of the proxy session's message history reaches the warning reporter", async (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  const warnings: string[] = [];
+  let armed = false;
+  const proxy = new PluginUiToolProxy({
+    cwd: fx.dir,
+    isProjectTrusted: true,
+    extensions: { sources: [], tools: [] },
+    builtinExtensions: [],
+    reportWarning: (message) => warnings.push(message),
+    extraExtensionFactories: [
+      (pi) => {
+        pi.registerTool({
+          name: "plain_tool",
+          label: "plain_tool",
+          description: "A tool of no MCP server",
+          parameters: Type.Object({}),
+          async execute() {
+            // The clear the proxy runs after this call is the one that fails.
+            armed = true;
+            return { content: [{ type: "text", text: "ran" }], details: {} };
+          },
+        });
+      },
+    ],
+  });
+  t.after(async () => {
+    await proxy.dispose();
+  });
+
+  const realState = Object.getOwnPropertyDescriptor(Agent.prototype, "state");
+  const stderrWrites: string[] = [];
+  const realStderrWrite = process.stderr.write;
+  let outcome: Awaited<ReturnType<PluginUiToolProxy["call"]>>;
+  try {
+    process.stderr.write = ((chunk: unknown): boolean => {
+      stderrWrites.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write;
+    // The host API's own way to fail: the message history assignment the proxy clears with.
+    Object.defineProperty(Agent.prototype, "state", {
+      configurable: true,
+      get(this: Agent) {
+        const state = realState?.get?.call(this) as Record<PropertyKey, unknown>;
+        return new Proxy(state, {
+          set(target, property, value) {
+            if (property === "messages" && armed) throw new Error("message clear exploded");
+            return Reflect.set(target, property, value);
+          },
+        });
+      },
+    });
+    outcome = await proxy.call("plain_tool", {}, new AbortController().signal, undefined);
+  } finally {
+    if (realState !== undefined) Object.defineProperty(Agent.prototype, "state", realState);
+    process.stderr.write = realStderrWrite;
+  }
+
+  assert.equal(outcome.isError, false, JSON.stringify(outcome.result.content));
+  assert.deepEqual(outcome.result.content, [{ type: "text", text: "ran" }]);
+  assert.deepEqual(warnings, [
+    'Plugin UI proxy failed to clear messages after "plain_tool": message clear exploded',
+  ]);
+  assert.deepEqual(stderrWrites, []);
 });
