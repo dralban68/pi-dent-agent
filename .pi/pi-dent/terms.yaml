@@ -284,6 +284,18 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: billing-service
+    label: billing service
+    meaning: "The bundled pi-dent-purse extension that answers the billing protocol on the extension instance's event bus."
+    owner: specs/billing.md
+    group: Billing
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
+      - date: 2026-12-08
+        op: update
   - id: boot
     label: boot
     meaning: "A process start or a reload, at which a new boot window opens"
@@ -389,6 +401,20 @@ terms:
     history:
       - date: 2026-11-26
         op: add
+  - id: bundled-layer
+    label: bundled layer
+    meaning: "The optional lowest-priority configuration layer, read from the absolute file path `PI_DENT_BUNDLED_CONF` names."
+    owner: specs/config-file.md
+    group: Configuration and models
+    key: local
+    status: deprecated
+    reason: out-of-scope
+    history:
+      - date: 2026-12-08
+        op: add
+      - date: 2026-12-08
+        op: deprecate
+        reason: out-of-scope
   - id: bundled-package
     label: bundled package
     meaning: A package shipped as a dependency of pi-dent that a script run by Script or a plugin UI call imports by name
@@ -600,7 +626,7 @@ terms:
         from: specs/thesaurus.md
   - id: consumed-bytes
     label: consumed bytes
-    meaning: The leading bytes of a session file that the search index has read and describes
+    meaning: The leading bytes of a session file that the session index has read and describes.
     owner: specs/session-index.md
     group: Sessions
     key: shared
@@ -608,6 +634,9 @@ terms:
     history:
       - date: 2026-11-15
         op: add
+      - date: 2026-12-08
+        op: update
+        meaning: The leading bytes of a session file that the search index has read and describes
   - id: contained-path
     label: contained path
     meaning: A relative path that stays inside its root after normalization and symbolic-link resolution
@@ -622,6 +651,18 @@ terms:
         op: import
         from: specs/thesaurus.md
       - date: 2026-11-14
+        op: update
+  - id: covered-session
+    label: covered session
+    meaning: "A session of a Search call when the call has every session entry in its file terminated at or before that file's read bound."
+    owner: specs/search-tool.md
+    group: search
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
+      - date: 2026-12-08
         op: update
   - id: cumulative-usage
     label: cumulative usage
@@ -736,6 +777,18 @@ terms:
       - date: 2026-11-15
         op: update
         meaning: "One message reported to the user about a configuration, discovery, or catalog problem"
+  - id: direct-read
+    label: direct read
+    meaning: "A read of a session file by the Search call itself, using no index row."
+    owner: specs/search-tool.md
+    group: search
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
+      - date: 2026-12-08
+        op: update
   - id: dispatch
     label: dispatch
     meaning: "One Agent invocation, or the run of a Fleet query, resolving a dispatch plan and running its attempts"
@@ -848,6 +901,18 @@ terms:
     history:
       - date: 2026-11-26
         op: add
+  - id: excerpt
+    label: excerpt
+    meaning: "The tail of the captured output whose shown lines are the last `S` lines within the line bound and the character budget."
+    owner: specs/bash-tool.md
+    group: Tools
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
+      - date: 2026-12-08
+        op: update
   - id: extension-command
     label: extension command
     meaning: "A slash command pi-dent registers under a fixed name of its own, as opposed to a plugin command"
@@ -913,6 +978,26 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: file-redirected
+    label: file-redirected
+    meaning: "A command that, after trailing white space is removed, ends with a run of top-level redirections of which at least one counts."
+    owner: specs/bash-tool.md
+    group: Tools
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
+  - id: filter-piped
+    label: filter-piped
+    meaning: "A call whose command holds at least one top-level `|` and whose text after its last one begins with `head`, `tail`, or `grep` as a word."
+    owner: specs/bash-tool.md
+    group: Tools
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: final-answer
     label: final answer
     meaning: "The child's accepted terminal text, handed to the caller"
@@ -924,6 +1009,16 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: first-user-line
+    label: first user line
+    meaning: The user line of the first user message entry of a session that has one.
+    owner: specs/session-index.md
+    group: Sessions and execution
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: fixtures-module
     label: fixtures module
     meaning: A JS or TS module whose default export provides stub tool functions for a UI check.
@@ -1054,9 +1149,19 @@ terms:
       - date: 2026-11-15
         op: update
         meaning: "The custom message presenting guided models and the session's rules to the main session"
+  - id: guidance-rule
+    label: guidance rule
+    meaning: "A configured `match` and `rule` pair whose rule text is injected verbatim into every session whose model the match matches."
+    owner: specs/model-guidance.md
+    group: Configuration and models
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: guided-model
     label: guided model
-    meaning: A model entry of model guidance whose key matches at least one model of a model list
+    meaning: "A model entry of model guidance whose key matches at least one model of a model list and, when the key carries a thinking level, at least one such model supports that level."
     owner: specs/model-guidance.md
     group: Configuration and models
     key: shared
@@ -1067,6 +1172,9 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+      - date: 2026-12-08
+        op: update
+        meaning: A model entry of model guidance whose key matches at least one model of a model list
   - id: held-billing
     label: held billing
     meaning: The latest billing entry per provider that an extension instance keeps
@@ -1266,6 +1374,18 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: json-compatible-value
+    label: JSON-compatible value
+    meaning: "`null`, a boolean, a finite number, a string, a dense array of JSON-compatible values, or a plain object whose own enumerable values are JSON-compatible, with no cycles."
+    owner: specs/script-tool.md
+    group: Tools
+    key: shared
+    status: active
+    reject:
+      - JSON value
+    history:
+      - date: 2026-12-08
+        op: add
   - id: json-sidecar
     label: JSON sidecar
     meaning: The file holding a JSON-compatible Script return value verbatim
@@ -1459,6 +1579,16 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: local-link
+    label: local link
+    meaning: "A symbolic link `node_modules/<name>` under the package root that points at a development checkout of the package `<name>`, in place of its installed version."
+    owner: specs/package.md
+    group: Configuration and models
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: local-offset
     label: local offset
     meaning: The UTC offset of the local zone at one instant
@@ -1699,6 +1829,16 @@ terms:
     history:
       - date: 2026-11-26
         op: add
+  - id: notification-turn
+    label: notification turn
+    meaning: A model turn of a child session that a completion notification triggers.
+    owner: specs/agent-tool.md
+    group: Tasks
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: off-lineage
     label: off-lineage
     meaning: "Said of a session entry or transcript item that is not on its session's current lineage"
@@ -1813,7 +1953,7 @@ terms:
         reason: out-of-scope
   - id: pi-dent-conf
     label: pi-dent.conf
-    meaning: "pi-dent's JSONC configuration file, read from the global and the project layer directory and merged deeply"
+    meaning: "pi-dent's JSONC configuration file, read from the bundled, global and project layers and merged deeply."
     owner: specs/config-file.md
     group: Configuration and models
     key: shared
@@ -1821,6 +1961,9 @@ terms:
     history:
       - date: 2026-11-26
         op: add
+      - date: 2026-12-08
+        op: update
+        meaning: "pi-dent's JSONC configuration file, read from the global and the project layer directory and merged deeply"
   - id: plugin
     label: Plugin
     meaning: The tool that reads one plugin resource file of a plugin
@@ -1931,6 +2074,26 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: plugin-mcp-server
+    label: plugin MCP server
+    meaning: "A valid `mcpServers` manifest entry of an admitted plugin, registered under the name `<namespace>-<name>` in the sessions that register plugin servers."
+    owner: specs/plugin.md
+    group: Plugins
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
+  - id: plugin-readme
+    label: plugin README
+    meaning: "The text of a plugin's root `README.md` file, read as documentation on demand only."
+    owner: specs/plugin.md
+    group: Plugins
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: plugin-resource
     label: plugin resource
     meaning: "A file in one of a plugin's resource folders"
@@ -1967,6 +2130,16 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: plugin-surface
+    label: plugin surface
+    meaning: "A request or call that resolves a plugin namespace from the live catalog: a plugin UI run request, the catalog extension event, a `Script` `plugin`+`path` source, or a `Plugin` call."
+    owner: specs/plugin.md
+    group: Plugins
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: plugin-ui-call
     label: plugin UI call
     meaning: An execution of a plugin script started by the dent-ui extension command for a plugin UI
@@ -2406,7 +2579,7 @@ terms:
         op: update
   - id: session-event
     label: session event
-    meaning: "One displayed event of a child session, derived from one content block of a session entry"
+    meaning: "One displayed event of a child session, derived from a session entry or from one content block of an assistant message."
     owner: specs/task-browser.md
     group: Tasks
     key: shared
@@ -2419,6 +2592,9 @@ terms:
       - date: 2026-11-15
         op: update
         meaning: "One displayed event of a child session, derived from a line of its session file"
+      - date: 2026-12-08
+        op: update
+        meaning: "One displayed event of a child session, derived from one content block of a session entry"
   - id: session-file
     label: session file
     meaning: "A session's retained transcript file"
@@ -2482,6 +2658,16 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: session-name
+    label: session name
+    meaning: "The white-space-trimmed `name` of the last `session_info` entry of a session, absent when that entry has none."
+    owner: specs/session-index.md
+    group: Sessions and execution
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: session-rules
     label: session rules
     meaning: "The rule texts, in rules order, of the guidance rules whose match matches a session's model"
@@ -2501,6 +2687,16 @@ terms:
     status: active
     history:
       - date: 2026-11-15
+        op: add
+  - id: session-title
+    label: session title
+    meaning: "The session name and first user line of a session file, as its `files` row holds them."
+    owner: specs/session-index.md
+    group: Sessions and execution
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
         op: add
   - id: session-tree
     label: session tree
@@ -2570,8 +2766,8 @@ terms:
         op: add
   - id: sibling-session
     label: sibling session
-    meaning: "Another session in the fleet, the target of a Fleet message or query"
-    owner: specs/fleet-tool.md
+    meaning: "A session of the machine's fleet other than the current one, the target of a Fleet message or query."
+    owner: specs/slash-commands.md
     group: Fleet
     key: shared
     status: active
@@ -2581,6 +2777,13 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+      - date: 2026-12-08
+        op: reown
+        from: specs/fleet-tool.md
+        to: specs/slash-commands.md
+      - date: 2026-12-08
+        op: update
+        meaning: "Another session in the fleet, the target of a Fleet message or query"
   - id: skill
     label: Skill
     meaning: "The tool that loads a skill's content into the invoking session"
@@ -2664,6 +2867,16 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: source-shape-rejection
+    label: source-shape rejection
+    meaning: "The rejection of a Script call that does not have exactly one source, before any task row is registered with no file created, with one of two verbatim texts."
+    owner: specs/script-tool.md
+    group: Tools
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: stale-row
     label: stale row
     meaning: A session index row that the line read back from the session file no longer bears out
@@ -2702,6 +2915,38 @@ terms:
     history:
       - date: 2026-11-26
         op: add
+  - id: stop-item
+    label: stop item
+    meaning: "The last item, in a stopped call's order, of the longest run of decided items that starts at the first item of the covered sessions after the `after` item."
+    owner: specs/search-tool.md
+    group: search
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
+      - date: 2026-12-08
+        op: update
+  - id: stopped-call
+    label: stopped call
+    meaning: "A Search call that, when its time budget expires, has neither shown `limit` hits and established whether a further hit exists nor reached the end of its hits."
+    owner: specs/search-tool.md
+    group: search
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
+  - id: summary-line
+    label: summary line
+    meaning: "The line `<taskId> · <status> · <label>` of a task row that the completion and interrupted notifications list."
+    owner: specs/task-registry.md
+    group: Tasks
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: target
     label: target
     meaning: "A resolved Fleet destination: a live fleet session, or a live child session of the calling session"
@@ -2733,7 +2978,7 @@ terms:
         reason: out-of-scope
   - id: task-2
     label: task
-    meaning: "The supervised record of one Agent, Script, or Bash invocation or one Fleet query dispatch"
+    meaning: "The supervised execution of one Agent, Script, or Bash invocation or one Fleet query dispatch."
     owner: specs/task.md
     group: Tasks
     key: shared
@@ -2744,6 +2989,9 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+      - date: 2026-12-08
+        op: update
+        meaning: "The supervised record of one Agent, Script, or Bash invocation or one Fleet query dispatch"
   - id: task-browser
     label: task browser
     meaning: "The full-screen terminal UI listing the task tree and showing one task's details"
@@ -2840,7 +3088,7 @@ terms:
         op: add
   - id: task-record
     label: task record
-    meaning: "The file a dispatching session writes beside a background Agent task's session file so the task can be rebuilt"
+    meaning: The file a dispatching session writes in its agent directory for a background Agent task so the task can be rebuilt.
     owner: specs/task-record.md
     group: Tasks
     key: shared
@@ -2852,6 +3100,9 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+      - date: 2026-12-08
+        op: update
+        meaning: "The file a dispatching session writes beside a background Agent task's session file so the task can be rebuilt"
   - id: task-registry
     label: task registry
     meaning: "The store of task rows in registration order, owned by one session or one Fleet query"
@@ -2927,6 +3178,18 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: time-budget
+    label: time budget
+    meaning: "The 5000 ms a Search call has from its start for session discovery, covering, and evaluation."
+    owner: specs/search-tool.md
+    group: search
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
+      - date: 2026-12-08
+        op: update
   - id: tool-call-id
     label: tool-call ID
     meaning: The ID that pairs a tool call with its result in a session transcript
@@ -3014,6 +3277,16 @@ terms:
     history:
       - date: 2026-11-18
         op: add
+  - id: tool-proxy
+    label: tool proxy
+    meaning: "The long-lived in-memory proxy session per parent session in which proxied tools execute, writing no session file and registering no task row."
+    owner: specs/plugin-ui.md
+    group: Plugins
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: tool-result
     label: tool result
     meaning: "The result a tool call returns to the model: its content, details and error flag"
@@ -3092,6 +3365,18 @@ terms:
       - date: 2026-11-24
         op: deprecate
         reason: out-of-scope
+  - id: uncovered-session
+    label: uncovered session
+    meaning: "A session of a Search call that the call has not covered, its items thus not searched."
+    owner: specs/search-tool.md
+    group: search
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
+      - date: 2026-12-08
+        op: update
   - id: unknown-key-rule
     label: unknown-key rule
     meaning: The handling of an unknown key in a defined configuration object
@@ -3107,6 +3392,16 @@ terms:
         from: specs/thesaurus.md
       - date: 2026-11-14
         op: update
+  - id: unmatched-item
+    label: unmatched item
+    meaning: "An item whose query evaluation reached the 1000 ms evaluation limit, decided and not a hit."
+    owner: specs/search-tool.md
+    group: search
+    key: local
+    status: active
+    history:
+      - date: 2026-12-08
+        op: add
   - id: usable-entry-id
     label: usable entry ID
     meaning: "A session entry's ID that an item address can carry"
@@ -3119,7 +3414,7 @@ terms:
         op: add
   - id: usage-sum
     label: usage sum
-    meaning: "The token counts, cost, and turn count added up over a set of assistant messages"
+    meaning: "The token counts, cost, and model-turn count added up over a set of assistant messages."
     owner: specs/agent-tool.md
     group: Tasks
     key: shared
@@ -3127,6 +3422,9 @@ terms:
     history:
       - date: 2026-11-25
         op: add
+      - date: 2026-12-08
+        op: update
+        meaning: "The token counts, cost, and turn count added up over a set of assistant messages"
   - id: usage-tally
     label: usage tally
     meaning: "The in-memory count of a main session's dispatches and the usage sum of their assistant messages"
