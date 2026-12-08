@@ -52,9 +52,10 @@ export interface PluginUiToolProxyOptions {
   /** Override for bounded extension shutdown wait (defaults to `EXTENSION_SHUTDOWN_TIMEOUT_MS`). */
   shutdownTimeoutMs?: number;
   /**
-   * Report a failed abort or dispose of the proxy session (specs/plugin-ui.md#tool-proxy) as a
-   * warning of the parent session; writing it to stderr would corrupt an interactive terminal UI.
-   * Without one the message goes to stderr.
+   * Report a failed abort or dispose of the proxy session, or a failed restore or message clear
+   * after a proxied call (specs/plugin-ui.md#tool-proxy), as a warning of the parent session;
+   * writing it to stderr would corrupt an interactive terminal UI. Without one the message goes to
+   * stderr.
    */
   reportWarning?: ((message: string) => void) | undefined;
 }
@@ -315,7 +316,7 @@ export class PluginUiToolProxy {
     }
   }
 
-  /** A shutdown failure of this proxy's own session (specs/plugin-ui.md#tool-proxy). */
+  /** A failure this proxy reports as a warning of the parent session (specs/plugin-ui.md#tool-proxy). */
   private reportWarning(message: string): void {
     const report = this.options.reportWarning;
     if (report !== undefined) {
@@ -568,15 +569,15 @@ export class PluginUiToolProxy {
       try {
         if (!this.disposed) restoreLoadout?.();
       } catch (error) {
-        process.stderr.write(
-          `pi-dent: Plugin UI proxy failed to restore tools after "${item.name}": ${errorMessage(error)}\n`,
+        this.reportWarning(
+          `Plugin UI proxy failed to restore tools after "${item.name}": ${errorMessage(error)}`,
         );
       }
       try {
         session.agent.state.messages = [];
       } catch (error) {
-        process.stderr.write(
-          `pi-dent: Plugin UI proxy failed to clear messages after "${item.name}": ${errorMessage(error)}\n`,
+        this.reportWarning(
+          `Plugin UI proxy failed to clear messages after "${item.name}": ${errorMessage(error)}`,
         );
       }
     }

@@ -139,7 +139,8 @@ session (main or child)
 - A running task row carries a progress projection, read by `Task` and the task browser. A
   settled row can point at a file: a result spill (`Agent`) or an output file (`Script`, `Bash`).
 - When a task registry ends (with its attempt, its session, or a reload), running and unconsumed
-  rows move by adoption to the nearest live attaching task registry, each marked `orphan`.
+  rows move by adoption to the nearest live attaching task registry, each marked `orphan`; with no
+  live task registry to adopt them, the ending registry cancels them and warns with their task IDs.
 - Task registries do not survive a reload; a task record does. A background `agent` task has one,
   and at the main session's start a rebuild turns task records back into task rows. One still
   running becomes an interrupted task, which `Agent` `resume` can continue.
