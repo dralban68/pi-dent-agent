@@ -1013,7 +1013,7 @@ export function makeFleetTool(deps: FleetToolDeps) {
       const callerSessionId = ctx?.sessionManager?.getSessionId?.() ?? host?.sessionId();
       const callerCwd = ctx?.cwd ?? host?.cwd() ?? process.cwd();
       if (!callerSessionId && (action !== "list" || params.scope === "children")) {
-        return textError(`no live session identity for Fleet action "${action}"`);
+        return textError(`no session ID for Fleet action "${action}"`);
       }
       // The identity of the caller decides what it may do (specs/session-store.md#membership-lifecycle; specs/fleet-tool.md#parameter-schema): a session this boot window did
       // not register is refused every action but `list`; a child session

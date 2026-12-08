@@ -29,13 +29,15 @@ below, and every other action/field combination MUST be rejected as a tool error
 | `messageId` | number?                                   | `status`        | Required for `status`, an integer. The id returned by a prior `send` or `query`. Only messages the caller sent are visible.                                                                                                                                   |
 
 The session ID of the invoking session ([task.md, host terms](task.md#host-terms)) is the sender of
-the call's messages. A `Fleet` call other than `list` MUST fail as a tool error with the error text
-`no live session identity for Fleet action "<action>"` when the invoking session has no session ID,
-or when it is not a child session and has no live session identity here
+the call's messages. A `Fleet` call other than `list` MUST fail as a tool error, checked in this
+order, the first failure reported: with the error text
+`no session ID for Fleet action "<action>"` when the invoking session has no session ID; then with
+the error text `no live session identity for Fleet action "<action>"` when it is not a child session
+and has no live session identity here
 ([session-store.md, membership and lifecycle](session-store.md#membership-lifecycle)). A child session
 ([session-store.md, membership and lifecycle](session-store.md#membership-lifecycle)) is never refused: it MAY `send`, and its `query`
 is a waited query ([waited query](#waited-query)). A `list` of scope `children` also needs the invoking session's ID,
-and MUST fail with the same error text when it has none.
+and MUST fail with the `no session ID` error text when it has none.
 
 A `send` MUST provide `body` and exactly one target mode — `target`, `targets`, or `broadcast` —
 and MUST omit the other two. A `query` MUST provide `body` and `target` alone (`targets` and

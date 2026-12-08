@@ -1013,7 +1013,7 @@ test("fan-out lists a rejected recipient under failed, never as sent", async () 
   }
 });
 
-test("Fleet refuses every action but list without a session identity", async () => {
+test("Fleet refuses every action but list without a session ID", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pi-dent-fleet-no-identity-"));
   try {
     const fleet = new FleetCoordinator(emptyBoot(dir), { dbPath: join(dir, "fleet.sqlite") });
@@ -1027,6 +1027,11 @@ test("Fleet refuses every action but list without a session identity", async () 
       undefined as never,
     );
     assert.equal(res.isError, true, "no ephemeral sender identity may be invented");
+    assert.equal(
+      textOf(res),
+      'no session ID for Fleet action "send"',
+      "specs/fleet-tool.md#parameter-schema: the missing session ID is the first failure",
+    );
     const rows = rawDb(join(dir, "fleet.sqlite"))
       .prepare("SELECT COUNT(*) AS n FROM fleet_messages WHERE sender_session_id = 'ephemeral'")
       .get() as { n: number };

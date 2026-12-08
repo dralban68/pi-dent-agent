@@ -804,7 +804,8 @@ test("Fleet list of scope children needs the invoking session's ID", async (t) =
 
     const children = await call({ action: "list", scope: "children" });
     assert.equal(children.isError, true);
-    assert.equal(textOf(children), 'no live session identity for Fleet action "list"');
+    // specs/fleet-tool.md#parameter-schema: the missing session ID is the first failure.
+    assert.equal(textOf(children), 'no session ID for Fleet action "list"');
 
     // Any other scope needs no identity of its own (specs/fleet-tool.md#parameter-schema).
     const machine = await call({ action: "list", scope: "machine" });
