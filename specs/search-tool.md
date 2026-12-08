@@ -181,15 +181,15 @@ variable, or configuration key sets it.
 
 ### 2.1 Reach and session resolution {#reach}
 
-The invoking session ([task.md, the `cwd` parameter](task.md#cwd-parameter)) is the session the call
+The invoking session ([task.md, host terms](task.md#host-terms)) is the session the call
 runs in; its session file is the `sessionFile` of [session-tool.md, result](session-tool.md#result). A
 call reaches:
 
 - the session tree of the invoking session ([session-transcript.md, session tree](session-transcript.md#session-tree)), always;
 - when the invoking session is a main session with a session file, and only on the call's
-  request — `scope` `project` or `project-trees`, a session key that starts with `~`, or a
-  `session` value that starts with `/` — the project members of the invoking session and their
-  session trees ([session-transcript.md, project](session-transcript.md#project)).
+  request — `scope` `project` or `project-trees`, or a session key that starts with `~` — the
+  project members of the invoking session and their session trees
+  ([session-transcript.md, project](session-transcript.md#project)).
 
 Reach is decided by where a session file lies, per those two sections, and by nothing else. A
 call MUST NOT read, as a session, a file it does not reach. The session file of the session that

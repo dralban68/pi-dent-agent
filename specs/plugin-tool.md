@@ -23,9 +23,10 @@ empty or whitespace-only `path`; then invalid path per [path rules](#path-rules)
 ## 2. Path rules {#path-rules}
 
 The root is the plugin root. A readable path is exactly `README.md`
-([plugin.md, plugin README](plugin.md#plugin-readme)) or a path matching a resource row of
-[plugin.md, plugin layout](plugin.md#plugin-layout). Execution-time validation MUST reject, as a
-tool error, a `path` that:
+([plugin.md, plugin README](plugin.md#plugin-readme)) or one of the resource files of
+[plugin.md, plugin layout](plugin.md#plugin-layout): `commands/*.md`, `agents/*.md`,
+`skills/<name>/SKILL.md`, or `skills/<name>/references/**/*.md`. Execution-time validation MUST
+reject, as a tool error, a `path` that:
 
 - is not a contained path of the plugin root ([plugin.md, contained paths](plugin.md#contained-paths)),
 - is not a readable path.
@@ -42,7 +43,8 @@ tool error, a `path` that:
 - A path MUST be contained and readable before it is read. A missing readable path MUST fail as a
   tool error whose message is
   `plugin "<plugin>": missing resource <absolute path>`, `<plugin>` the `plugin` argument verbatim
-  and `<absolute path>` the resolved path.
+  and `<absolute path>` the resolved path. The text says `resource` for every readable path, the
+  plugin `README.md` included.
 - A readable path that cannot be read MUST fail as a tool error whose message is
   `plugin "<plugin>": failed to read <absolute path>: <reason>`, `<reason>` the failure's error
   code, or its message when it has no code.

@@ -82,8 +82,7 @@ checked in this order, the first failure reported:
   whatever its project trust, are the host's. A settings file that cannot be read or parsed
   contributes neither setting and MUST be reported as one `warning` naming the file,
   `pi-dent: <file>: <error>`, through the host `notify` API
-  ([config-file.md, diagnostics](config-file.md#diagnostics)), at most once per boot window per file; it is
-  the rule for every pi-dent tool that reads a host settings file.
+  ([config-file.md, diagnostics](config-file.md#diagnostics)), at most once per boot window per file.
 - The shell's working directory is the resolved `cwd`.
 - The shell's standard input MUST be empty: a read from it returns end of input at once.
 - The shell's environment is the host process environment at call time, changed as follows:
