@@ -266,6 +266,15 @@ payload cap is 262,144 bytes.
   > Note (non-normative): a line written to stderr corrupts the prompt an interactive terminal UI
   > draws.
 
+- A failed restore of a tool's activation after a proxied call, and a failed clearing of the proxy
+  session's message history after it, MUST each be reported as one `warning` through the host
+  `notify` API ([config-file.md, diagnostics](config-file.md#diagnostics)), and MUST NOT be written
+  to stderr. The text MUST be
+  `pi-dent: Plugin UI proxy failed to restore tools after "<name>": <message>` for a failed restore
+  and `pi-dent: Plugin UI proxy failed to clear messages after "<name>": <message>` for a failed
+  clearing, `<name>` the proxied call's tool name and `<message>` the error's message. Such a
+  failure MUST NOT change the call's outcome.
+
 ## 5. UI feed {#ui-feed}
 
 The UI feed uses the widget key `pi-dent-ui`. Each UI message and each reply MUST be emitted as

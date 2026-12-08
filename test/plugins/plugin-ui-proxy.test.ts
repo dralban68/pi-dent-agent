@@ -376,6 +376,76 @@ for (const exposure of ["codemode", "deferred"] as const) {
   });
 }
 
+// specs/plugin-ui.md#tool-proxy: a failed restore of a tool's activation after a proxied call is
+// one warning of the parent session, never a stderr write that would corrupt an interactive
+// terminal UI, and it leaves the call's outcome alone.
+test("a failed restore of a tool's activation reaches the warning reporter", async (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  const warnings: string[] = [];
+  const proxy = new PluginUiToolProxy({
+    cwd: fx.dir,
+    isProjectTrusted: true,
+    extensions: { sources: [], tools: [] },
+    builtinExtensions: [],
+    reportWarning: (message) => warnings.push(message),
+    extraExtensionFactories: [
+      (pi) => {
+        pi.registerTool({
+          name: "custom_codemode",
+          label: "custom_codemode",
+          description: "A codemode tool of no MCP server",
+          parameters: Type.Object({}),
+          exposure: "codemode",
+          async execute() {
+            return { content: [{ type: "text", text: "ran" }], details: {} };
+          },
+        });
+      },
+    ],
+  });
+  t.after(async () => {
+    await proxy.dispose();
+  });
+
+  const realSetActiveToolsByName = AgentSession.prototype.setActiveToolsByName;
+  const stderrWrites: string[] = [];
+  const realStderrWrite = process.stderr.write;
+  let activated = false;
+  let outcome: Awaited<ReturnType<PluginUiToolProxy["call"]>>;
+  try {
+    process.stderr.write = ((chunk: unknown): boolean => {
+      stderrWrites.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write;
+    // The host API's own way to fail: the restore is the call that drops the tool again.
+    AgentSession.prototype.setActiveToolsByName = function (
+      this: AgentSession,
+      toolNames: string[],
+    ): void {
+      if (toolNames.includes("custom_codemode")) {
+        activated = true;
+        realSetActiveToolsByName.call(this, toolNames);
+        return;
+      }
+      if (activated) throw new Error("restore exploded");
+      realSetActiveToolsByName.call(this, toolNames);
+    };
+
+    outcome = await proxy.call("custom_codemode", {}, new AbortController().signal, undefined);
+  } finally {
+    AgentSession.prototype.setActiveToolsByName = realSetActiveToolsByName;
+    process.stderr.write = realStderrWrite;
+  }
+
+  assert.equal(outcome.isError, false, JSON.stringify(outcome.result.content));
+  assert.deepEqual(outcome.result.content, [{ type: "text", text: "ran" }]);
+  assert.deepEqual(warnings, [
+    'Plugin UI proxy failed to restore tools after "custom_codemode": restore exploded',
+  ]);
+  assert.deepEqual(stderrWrites, []);
+});
+
 // specs/plugin-ui.md#tool-proxy
 test("an inactive tool is inactive again after its proxied call, whether it returns or fails", async (t) => {
   const fx = makeFixture();
