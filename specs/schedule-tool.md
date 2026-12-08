@@ -293,7 +293,7 @@ the extension MUST clear the key; the next boot window then reflects the line at
 `session_start` per the rule above.
 
 When the host `setStatus` API throws while a `create` or `cancel` call refreshes the line, the call
-MUST still return its result of [`create`](#create) or 3.3, the schedule it created or cancelled stays
+MUST still return its result of [`create`](#create) or [`cancel`](#cancel), the schedule it created or cancelled stays
 created or cancelled, and the extension MUST show the notification
 
 ```text
