@@ -48,11 +48,10 @@ or `user`.
 
 ## 3. Limits and validation {#limits}
 
-A JSON value is a JSON-compatible value per [script-tool.md, result contract](script-tool.md#result-contract).
-
 - **Key**: a non-empty string of 1 to 256 UTF-16 code units containing no U+0000 (`\0`).
-- **Value**: a JSON value whose `JSON.stringify` text is at most 262,144 bytes in UTF-8.
-  `undefined` is not a JSON value and MUST be rejected on `set`.
+- **Value**: a JSON value ([script-tool.md, result contract](script-tool.md#result-contract)) whose
+  `JSON.stringify` text is at most 262,144 bytes in UTF-8. `undefined` is not a JSON value and MUST
+  be rejected on `set`.
 - **Scope total**: the serialized `state.json` text MUST be at most 5,242,880 bytes (5 MiB) in
   UTF-8.
 
@@ -77,7 +76,7 @@ A JSON value is a JSON-compatible value per [script-tool.md, result contract](sc
   whose JSON text equals the stored value MUST NOT emit a change.
 - Each change invokes `listener(key, value)`, where `value` is `undefined` for a deletion and the
   stored JSON value for an addition or update.
-- Changes observed in one diff MUST be delivered in ascending UTF-16 code-unit order of `key`.
+- Changes observed in one diff MUST be delivered in lexicographic order of `key`.
   An exception thrown by a listener MUST NOT stop later listeners or crash the watcher.
 - When `state.json` is corrupt or unreadable during a watch read, the watcher MUST invoke
   `onError(error)` if provided and MUST keep its previous snapshot without resetting it.
@@ -125,15 +124,16 @@ or throw the host operating system `Error` with its native `code` rather than `P
 - In every execution of a plugin script — both `Script` tool calls with `plugin` and `path`
   ([script-tool.md, validation](script-tool.md#validation)) and plugin UI calls
   ([plugin-ui.md, `run`](plugin-ui.md#run)) — `dent.state` MUST be a frozen object for the
-  plugin's `workspace` scope (using the invoking session's working directory as `workspaceRoot`,
-  ignoring any `Script` `cwd` parameter or `process.chdir`) with a frozen `dent.state.user`
-  property for the plugin's `user` scope.
+  plugin's `workspace` scope (using the working directory of the session the call belongs to as
+  `workspaceRoot` — the invoking session's for a `Script` call, that of the session that received
+  the `/dent-ui run` for a plugin UI call — ignoring any `Script` `cwd` parameter or
+  `process.chdir`) with a frozen `dent.state.user` property for the plugin's `user` scope.
 - Outside a plugin script (inline `Script` calls with `code`), `dent.state` MUST be `undefined`.
 - Both `dent.state` and `dent.state.user` MUST expose:
   - `get(key, defaultValue?)` -> `Promise<unknown>`
   - `set(key, value)` -> `Promise<void>`
   - `delete(key)` -> `Promise<void>`
-  - `keys()` -> `Promise<string[]>` (ascending UTF-16 code-unit order)
+  - `keys()` -> `Promise<string[]>` (lexicographic order)
   - `onChange(listener)` -> `() => void` (synchronous; throws `TypeError("onChange listener must be a function")` when `listener` is not a function; takes no error callback, so watch-read errors on a corrupt store are unreported while the store remains unreadable)
   - `dir` (getter returning the absolute path of the scope's `data` directory, creating it lazily
     on first access).

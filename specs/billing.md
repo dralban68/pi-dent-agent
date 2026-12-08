@@ -131,7 +131,7 @@ identifier MUST be ignored: every thinking level of one `provider/id` maps to th
 and model record.
 
 The billing providers of a set of models are the distinct `provider` components of its
-models, in ascending ASCII order. A provider id the billing service does not serve gets no entry
+models, in lexicographic order. A provider id the billing service does not serve gets no entry
 in the billing reply, and so no billing text.
 
 - The guidance billing providers are the billing providers of the guided models for the
@@ -219,9 +219,7 @@ billing alone. Its `ok` outcome updates held billing per [extension instance and
 
 ### 4.5 Diagnostics {#diagnostics}
 
-Each of these failures MUST produce one diagnostic naming the failure: one message with level
-`warning`, reported through the host `notify` API as `pi-dent: <message>`
-([config-file.md, diagnostics](config-file.md#diagnostics)).
+Each of these failures MUST produce one diagnostic naming the failure:
 
 - subscribing to `purse:changed:v1` throwing, or cancelling that subscription throwing
   ([extension instance and held billing](#held-billing));
@@ -272,8 +270,8 @@ strings copied from a billing entry are sanitized text, `status` as read, and th
   `tokens`, `requests`, `credits`, or `currency`; no suffix otherwise.
 - Window clause: `<window name> <severity>`, followed by ` until <minute stamp of resetsAt>`
   when `resetsAt` is not `null`. Window clauses are ordered by severity gravity, gravest first,
-  then by window name in ascending ASCII order, then by `resetsAt` ascending with `null` last,
-  then by the clause's full text in ascending ASCII order.
+  then by window name in lexicographic order, then by `resetsAt` ascending with `null` last,
+  then by the clause's full text in lexicographic order.
 - Provider state of a billing entry, by `status`: `free` → `free`; `no-adapter` and
   `unknown-provider` → `untracked`; `ok` and `partial` → the gravest severity among the
   entry's balance items whose `gatesUsage` is `true` and its counted limit windows whose
@@ -359,21 +357,21 @@ Choose by stated use first; among models suited to a task, prefer the cheaper, c
 The billing report of a `Session` call is `null` while billing is disabled or when it would hold
 no record; otherwise it is `{ timeZone, providers }`: `timeZone` the local zone ([billing text](#billing-text)), and
 `providers` one record per report billing provider with an entry in held billing once the report
-query's outcome is known or waiting for it stopped ([report query](#report-query)), in ascending ASCII order of
+query's outcome is known or waiting for it stopped ([report query](#report-query)), in lexicographic order of
 provider:
 
-| Field        | Type             | Contract                                                                                                                                                                                                                                                                                |
-| ------------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provider`   | string           | The provider id.                                                                                                                                                                                                                                                                        |
-| `state`      | string           | The provider state ([billing text](#billing-text)).                                                                                                                                                                                                                                     |
-| `status`     | string           | `status` as read ([billing entry](#billing-entry)).                                                                                                                                                                                                                                     |
-| `reason`     | string \| `null` | `reason` when it matches `^[a-z0-9][a-z0-9-]{0,63}$` ([ECMA-262], `u` flag); else `null`.                                                                                                                                                                                               |
-| `capturedAt` | number \| `null` | As read.                                                                                                                                                                                                                                                                                |
-| `stale`      | boolean          | As read.                                                                                                                                                                                                                                                                                |
-| `plan`       | string \| `null` | The plan value as sanitized text; `null` without a plan.                                                                                                                                                                                                                                |
-| `balance`    | object[]         | Per balance item in billing reply order: `{ amount, currency, gatesUsage, severity }`.                                                                                                                                                                                                  |
-| `limits`     | object[]         | Per limit window in billing reply order: `{ label, unit, currency, percent, used, limit, resetsAt, windowSeconds, models, severity }`, `label` as sanitized text, `models` keeping only its elements that match `^[A-Za-z0-9._:/-]{1,128}$`.                                            |
-| `models`     | object[]         | Per model of the `Session` call's `models` with this provider and a model record, ascending ASCII: `{ model, input, output, cacheRead, cacheWrite, schedule, severity }`, `model` its `provider/id`, `schedule` `{ multiplier, active, changesAt }` or `null` without a price schedule. |
+| Field        | Type             | Contract                                                                                                                                                                                                                                                                                       |
+| ------------ | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider`   | string           | The provider id.                                                                                                                                                                                                                                                                               |
+| `state`      | string           | The provider state ([billing text](#billing-text)).                                                                                                                                                                                                                                            |
+| `status`     | string           | `status` as read ([billing entry](#billing-entry)).                                                                                                                                                                                                                                            |
+| `reason`     | string \| `null` | `reason` when it matches `^[a-z0-9][a-z0-9-]{0,63}$` ([ECMA-262], `u` flag); else `null`.                                                                                                                                                                                                      |
+| `capturedAt` | number \| `null` | As read.                                                                                                                                                                                                                                                                                       |
+| `stale`      | boolean          | As read.                                                                                                                                                                                                                                                                                       |
+| `plan`       | string \| `null` | The plan value as sanitized text; `null` without a plan.                                                                                                                                                                                                                                       |
+| `balance`    | object[]         | Per balance item in billing reply order: `{ amount, currency, gatesUsage, severity }`.                                                                                                                                                                                                         |
+| `limits`     | object[]         | Per limit window in billing reply order: `{ label, unit, currency, percent, used, limit, resetsAt, windowSeconds, models, severity }`, `label` as sanitized text, `models` keeping only its elements that match `^[A-Za-z0-9._:/-]{1,128}$`.                                                   |
+| `models`     | object[]         | Per model of the `Session` call's `models` with this provider and a model record, in lexicographic order: `{ model, input, output, cacheRead, cacheWrite, schedule, severity }`, `model` its `provider/id`, `schedule` `{ multiplier, active, changesAt }` or `null` without a price schedule. |
 
 Its text is one block per record, blocks in record order:
 

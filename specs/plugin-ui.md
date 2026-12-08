@@ -7,14 +7,15 @@ script execution and termination by [script-tool.md](script-tool.md).
 
 ## 1. Registration and gating {#registration-gating}
 
-- The extension MUST register the extension command `dent-ui` ([slash-commands.md, registration](slash-commands.md#registration)) with description `Run and cancel plugin UI script calls`.
-  The host lists it in `get_commands` with `name` `dent-ui` and `source` `extension`.
+- The extension MUST register the extension command `dent-ui` with the description of its row in
+  [slash-commands.md, registration](slash-commands.md#registration), which owns that text. The host
+  lists it in `get_commands` with `name` `dent-ui` and `source` `extension`.
 - Outside RPC mode (`mode !== "rpc"`), `/dent-ui` MUST be a no-op: it starts no script and sets
   no widget. Unlike the task and fleet feeds ([task.md, task feed](task.md#task-feed)), it does not
   require `PI_DENT_FEEDS`.
 - The argument string ([slash-commands.md, registration](slash-commands.md#registration)) splits at its first
-  whitespace character (ECMAScript `\s`) into `<subcommand>` and `<json>` (trimmed). Any
-  subcommand other than `run` or `cancel` MUST be a no-op.
+  whitespace character into `<subcommand>` and `<json>` (trimmed). Any subcommand other than `run`
+  or `cancel` MUST be a no-op.
 
 ## 2. `run` {#run}
 
@@ -39,7 +40,7 @@ script execution and termination by [script-tool.md](script-tool.md).
   execute the plugin script as the `Script` tool executes a foreground call
   ([script-tool.md, execution model](script-tool.md#execution-model) and [script-tool.md, timeout and delivery](script-tool.md#timeout-delivery)) with:
   - `code` the file's text and `filename` its resolved path,
-  - `cwd` the invoking session's working directory,
+  - `cwd` the working directory of the session that received the `/dent-ui run`,
   - `input` `{ "ui": <data> }`, with absent or `undefined` `data` taken as `null` (the agent
     imposes no payload cap on incoming `run` `data`),
   - the bundled packages and host packages available, host-package problems being diagnostics
@@ -63,9 +64,8 @@ request checks and the texts it replies with.
   after the checks of [`run`](#run) that precede the namespace check and before the `root` check.
 - `root` MUST equal the plugin root of the boot entry or of the late entry, whichever resolved the
   namespace; otherwise the reply's `error` is exactly `Plugin "<namespace>" root mismatch`, with
-  `<namespace>` written verbatim. When this check fails for a late entry, the entry is forgotten
-  ([plugin.md, live catalog](plugin.md#live-catalog)), so the next request for that namespace reads
-  again; a boot entry is never re-read.
+  `<namespace>` written verbatim. [plugin.md, live catalog](plugin.md#live-catalog) owns what the
+  failed check does to a remembered entry.
 - When a `run` request's namespace resolves to no plugin, the reply's `error` MUST be exactly
   `Plugin "<namespace>" not found in the configuration`; when the read for it produced diagnostics,
   it MUST append `: <diagnostics>`, their messages in production order joined by `"; "`. A tool
@@ -91,8 +91,9 @@ request checks and the texts it replies with.
 
 ### 4.1 The `dent.ui` binding {#dent-ui}
 
-A JSON value is a JSON-compatible value per [script-tool.md, result contract](script-tool.md#result-contract). Its size
-is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is 262,144 bytes.
+A JSON value is per [script-tool.md, result contract](script-tool.md#result-contract), which owns the
+contract; a value's size is the UTF-8 byte length of its `JSON.stringify` text. The payload cap is
+262,144 bytes.
 
 - In a plugin UI call, and in no other script execution, `dent.ui` MUST be a frozen object with one
   method `send(data)`. Outside a plugin UI call `dent.ui` MUST be `undefined`.
@@ -312,14 +313,11 @@ plugin catalog through four synchronous `pi.events` channels:
   ([plugin.md, plugin catalog](plugin.md#plugin-catalog)) in plugin admission order
   ([plugin.md, discovery](plugin.md#discovery)), then the plugins of one late read
   ([plugin.md, live catalog](plugin.md#live-catalog)) whose `namespace` the boot snapshot does not
-  hold, sorted
-  in ascending ASCII order by `namespace`, so a namespace the snapshot holds appears once, with the
-  boot entry's `root`. Each event performs its own late read, remembering every plugin that read
-  resolves and forgetting every remembered namespace it no longer declares
+  hold, sorted in lexicographic order by `namespace`, so a namespace the snapshot holds appears
+  once, with the boot entry's `root`. Each event performs its own late read
   ([plugin.md, live catalog](plugin.md#live-catalog)).
-  - When that read throws, pi-dent MUST report one diagnostic of level `warning`
-    ([config-file.md, diagnostics](config-file.md#diagnostics))
-    whose message is exactly
+  - When that read throws, pi-dent MUST report one diagnostic
+    ([config-file.md, diagnostics](config-file.md#diagnostics)) whose message is exactly
     `plugin-ui: failed to read the configuration for the plugin catalog: <message>`, `<message>`
     read as in the `run` reply's failure text ([plugin admission](#plugin-admission)), and MUST
     populate `payload.plugins` with the boot entries in plugin admission order followed by the

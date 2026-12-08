@@ -104,20 +104,19 @@ to the same existing directory.
 ### 5.3 Load-time check {#load-time-check}
 
 Each time the host calls the factory of `./index.ts`, pi-dent checks the `.local-links` of its own
-package root and reports the outcome as a host UI notification of the level below, the message
-prefixed `pi-dent: `. A notification raised while no session is open MUST be shown at the next
-`session_start`.
+package root. A file that is invalid, and each declared link that is not in place, MUST produce one
+diagnostic ([config-file.md, diagnostics](config-file.md#diagnostics)):
 
-| Case                                   | Level     | Message                                                                                                             |
-| -------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------- |
-| No `.local-links`, or no link declared | none      | none                                                                                                                |
-| Invalid file                           | `warning` | `local links: <error message>; correct .local-links, then run node scripts/link-local.ts`                           |
-| A declared link is not in place        | `warning` | `local link <name> is not in place: node_modules/<name> does not resolve to <path>; run node scripts/link-local.ts` |
-| Every declared link is in place        | `info`    | `local links in use: <names>`                                                                                       |
+| Case                            | Message                                                                                                             |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Invalid file                    | `local links: <error message>; correct .local-links, then run node scripts/link-local.ts`                           |
+| A declared link is not in place | `local link <name> is not in place: node_modules/<name> does not resolve to <path>; run node scripts/link-local.ts` |
 
-The not-in-place warning is raised once per such link, in file order, and the info message is then
-omitted. `<names>` is the declared names in file order, joined by `, `. The check MUST NOT create
-or change a link.
+When every declared link is in place, pi-dent MUST instead show one `info` notification
+`local links in use: <names>`, at once while a session of the instance is open and otherwise at
+that instance's next `session_start`. The not-in-place diagnostic is raised once per such link, in
+file order, and the info notification is then omitted. `<names>` is the declared names in file
+order, joined by `, `. The check MUST NOT create or change a link.
 
 > Note (non-normative): a package manager command can reset a link to the installed version
 > without running `prepare`, so the load-time check is what tells the user.
