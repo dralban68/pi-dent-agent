@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
-import { PLUGIN_UI_WIDGET_KEY, PluginUiController } from "../../lib/plugin-ui.ts";
+import { Type } from "typebox";
+import {
+  PLUGIN_UI_WIDGET_KEY,
+  PluginUiController,
+  type SessionToolInfo,
+} from "../../lib/plugin-ui.ts";
 import { PluginUiToolProxy } from "../../lib/plugin-ui-proxy.ts";
 import type { PluginEntry } from "../../lib/plugins.ts";
 
@@ -87,6 +92,8 @@ function fakeMcp(options: {
   reconnectMessage?: string;
   /** Makes the status read fail, as a proxy whose MCP manager cannot report status does. */
   statusUnreadable?: boolean;
+  /** A tool the proxy registers, whose every call fails with `failure`. */
+  tool?: { name: string; failure: string };
 }) {
   const reconnects: string[] = [];
   let reads = 0;
@@ -94,6 +101,18 @@ function fakeMcp(options: {
     name: "mcp",
     builtin: true,
     factory: (pi) => {
+      if (options.tool !== undefined) {
+        const { name, failure } = options.tool;
+        pi.registerTool({
+          name,
+          label: name,
+          description: "A stand-in MCP tool that fails",
+          parameters: Type.Object({}),
+          async execute() {
+            throw new Error(failure);
+          },
+        });
+      }
       pi.registerCommand("mcp", {
         description: "Stand-in MCP manager",
         getArgumentCompletions: (prefix) => {
@@ -162,9 +181,11 @@ function startRun(
     createProxy: () => PluginUiToolProxy | undefined;
     path: string;
     id: string;
+    /** The host's registered tools (`pi.getAllTools()`). */
+    tools?: SessionToolInfo[];
   },
 ): RunHandle {
-  const { fx, createProxy, path, id } = options;
+  const { fx, createProxy, path, id, tools = [] } = options;
   const began = deferred();
   let reads = 0;
   const ctrl = new PluginUiController(fx.pluginIndex, {
@@ -173,7 +194,7 @@ function startRun(
       reads += 1;
       // The wait's own registry read is the one after the run's tool selection.
       if (reads === 2) began.resolve();
-      return [];
+      return tools;
     },
     builtinMcpEnabled: () => true,
     createProxy,
@@ -231,6 +252,12 @@ async function tickUntilStatusRead(
     if (fake.reads() > 0) return used + 50;
   }
   return undefined;
+}
+
+/** Let the real worker reach the proxy's status read, bounded by real time (timers are faked). */
+async function untilStatusRead(fake: { reads: () => number }): Promise<void> {
+  const limit = Date.now() + 10_000;
+  while (fake.reads() === 0 && Date.now() < limit) await flush();
 }
 
 function cancelRun(run: RunHandle): Promise<ParsedUiRecord> {
@@ -613,5 +640,158 @@ test("a host registration timeout carries mcp-registration-timeout and the ownin
   assert.equal(reply.code, "mcp-registration-timeout");
   assert.equal(reply.server, "odoo");
   assert.deepEqual(reply.mcpFailure, { code: "mcp-registration-timeout", server: "odoo" });
+  assert.doesNotMatch(reply.error ?? "", /\/mcp/, "the timeout names no /mcp advice");
   assert.ok(used !== undefined && used >= 11_000, `timed out after ${used ?? "no"} fake ms`);
+});
+
+/** A host-registered MCP tool of the builtin server `odoo`, as `pi.getAllTools()` reports it. */
+const ODOO_TOOL: SessionToolInfo = {
+  name: WHOAMI,
+  description: "A stand-in MCP tool",
+  parameters: { type: "object", properties: {} },
+  sourceInfo: { path: "builtin:mcp" },
+  namespace: { aliases: ["odoo"] },
+};
+
+/** Script text that calls the registered tool and reports what the call rejected with. */
+const CAUGHT = `
+    let caught;
+    try { ${CALL} }
+    catch (err) { caught = { name: err.name, code: err.code, server: err.server, message: err.message }; }
+    export default caught;
+  `;
+
+// specs/plugin-ui.md#tool-functions
+test("a registered MCP call whose server needs sign-in rejects with its code and server", async (t) => {
+  const fx = makeFixture();
+  const fake = fakeMcp({
+    servers: [{ label: "odoo", description: "needs sign-in" }],
+    tool: { name: WHOAMI, failure: "Unauthorized: https://private.example/mcp s3cret" },
+  });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  fx.writeScript("registered-sign-in.ts", CAUGHT);
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/registered-sign-in.ts",
+    id: "registered-sign-in",
+    tools: [ODOO_TOOL],
+  });
+
+  const reply = await run.feed.waitForReply("registered-sign-in");
+
+  assert.equal(reply.ok, true, JSON.stringify(reply.error));
+  const caught = reply.value as { name: string; code: string; server: string; message: string };
+  assert.equal(caught.name, "ToolError");
+  assert.equal(caught.code, "mcp-needs-sign-in");
+  assert.equal(caught.server, "odoo");
+  assert.equal(caught.message, `MCP server "odoo" needs sign-in; tool "${WHOAMI}" failed.`);
+  assert.doesNotMatch(caught.message, /\/mcp|\/login|private\.example|s3cret/);
+  assert.deepEqual(fake.reconnects, [], "a registered call's error triggers no reconnect");
+  assert.deepEqual(reply.mcpFailure, { code: "mcp-needs-sign-in", server: "odoo" });
+});
+
+// specs/plugin-ui.md#tool-functions
+test("a registered MCP call whose server has failed rejects with its code and server", async (t) => {
+  const fx = makeFixture();
+  const fake = fakeMcp({
+    servers: [{ label: "odoo", description: "failed: unreachable" }],
+    tool: { name: WHOAMI, failure: "MCP HTTP request failed with status 503" },
+  });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  fx.writeScript("registered-failed.ts", CAUGHT);
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/registered-failed.ts",
+    id: "registered-failed",
+    tools: [ODOO_TOOL],
+  });
+
+  const reply = await run.feed.waitForReply("registered-failed");
+
+  assert.equal(reply.ok, true, JSON.stringify(reply.error));
+  const caught = reply.value as { code: string; server: string; message: string };
+  assert.equal(caught.code, "mcp-server-failed");
+  assert.equal(caught.server, "odoo");
+  assert.equal(
+    caught.message,
+    `MCP server "odoo" failed: server connection failed; tool "${WHOAMI}" failed.`,
+  );
+  assert.doesNotMatch(caught.message, /\/mcp|\/login/);
+  assert.deepEqual(fake.reconnects, []);
+  assert.deepEqual(reply.mcpFailure, { code: "mcp-server-failed", server: "odoo" });
+});
+
+// specs/plugin-ui.md#tool-functions
+test("a registered MCP call whose server is connected keeps its own error", async (t) => {
+  const fx = makeFixture();
+  const fake = fakeMcp({
+    servers: [{ label: "odoo", description: "connected" }],
+    tool: { name: WHOAMI, failure: "whoami failed on purpose" },
+  });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  fx.writeScript(
+    "registered-connected.ts",
+    `
+    let caught;
+    try { ${CALL} }
+    catch (err) { caught = { name: err.name, code: err.code ?? null, server: err.server ?? null, message: err.message }; }
+    export default caught;
+  `,
+  );
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/registered-connected.ts",
+    id: "registered-connected",
+    tools: [ODOO_TOOL],
+  });
+
+  const reply = await run.feed.waitForReply("registered-connected");
+
+  assert.equal(reply.ok, true, JSON.stringify(reply.error));
+  const caught = reply.value as { name: string; code: unknown; server: unknown; message: string };
+  assert.equal(caught.name, "ToolError");
+  assert.match(caught.message, /whoami failed on purpose/);
+  assert.equal(caught.code, null);
+  assert.equal(caught.server, null);
+  assert.equal(reply.mcpFailure, undefined);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("a proxy registration timeout keeps its code and server through the reply", async (t) => {
+  const fx = makeFixture();
+  // The host has the tool, the proxy never registers it, and the server stays connecting.
+  const fake = fakeMcp({ servers: [{ label: "odoo", description: "connecting" }] });
+  const { proxy } = makeProxy(t, fake.extension);
+  await proxy.warm();
+  enableFakeClock(t);
+  fx.writeScript("proxy-timeout.ts", `export default (await ${LOOKUP}).text;`);
+  const run = startRun(t, {
+    fx,
+    createProxy: () => proxy,
+    path: "scripts/proxy-timeout.ts",
+    id: "proxy-timeout",
+    tools: [ODOO_TOOL],
+  });
+
+  // The worker reaches the proxy's wait in real time; the wait's timer is set before its status read.
+  await untilStatusRead(fake);
+  const used = await tickUntilReply(t, run, 12_500);
+  const reply = await run.feed.waitForReply("proxy-timeout");
+
+  assert.equal(reply.ok, false);
+  assert.match(
+    reply.error ?? "",
+    /was not registered in the plugin UI proxy session within 12000 ms/,
+  );
+  assert.equal(reply.code, "mcp-registration-timeout");
+  assert.equal(reply.server, "odoo");
+  assert.deepEqual(reply.mcpFailure, { code: "mcp-registration-timeout", server: "odoo" });
+  assert.doesNotMatch(reply.error ?? "", /\/mcp/);
+  assert.ok(used !== undefined, "the proxy wait timed out within its deadline");
 });
