@@ -10,12 +10,13 @@ pi is launched as `pi -ne -e ./`:
 
 - `-ne` (`--no-extensions`) disables all discovery — `~/.pi/agent/extensions/`
   and project-local `.pi/extensions/` are **not** scanned automatically.
-- `-e ./` loads extensions listed in `package.json` → `pi.extensions`. Every
-  extension, including files under `.pi/extensions/`, must be listed there
-  explicitly, and so must every bundled extension ([specs/package.md](../specs/package.md)).
+- `-e ./` loads the extensions of `package.json` → `pi.extensions`: the entry list of
+  [specs/package.md, entry list](../specs/package.md#entry-list). The manifest MUST declare exactly
+  those entries, in listed order ([specs/package.md, package manifest](../specs/package.md#package-manifest)).
 
-To add an extension: create the file, add its path to `pi.extensions`, restart
-pi. Verify with `pnpm typecheck`.
+To add an extension: change [specs/package.md, entry list](../specs/package.md#entry-list) first,
+then create the file and add its path to `pi.extensions` in the listed order; restart pi. Verify
+with `pnpm typecheck`.
 
 ## UI surfaces (via `ctx.ui`)
 
@@ -31,8 +32,11 @@ pi. Verify with `pnpm typecheck`.
 Component contract (pi-tui): `render(width): string[]` (cache by width),
 `invalidate()` (drop cache), `handleInput(data)` (consume keys), optional
 `Focusable`. Live UI = `setInterval` → mutate state → `invalidate()` +
-`tui.requestRender()`; clear the interval before `done()`. Guard all of the
-above with `ctx.hasUI` and `ctx.mode === "tui"`.
+`tui.requestRender()`; clear the interval before `done()`. Guard the above with
+`ctx.hasUI`; check `ctx.mode` per the surface's spec, since several surfaces are required in `rpc`
+mode too ([specs/slash-commands.md, `recap`](../specs/slash-commands.md#recap),
+[specs/plugin-ui.md, registration and gating](../specs/plugin-ui.md#registration-gating),
+[specs/ask-user-question-tool.md, dialog sequence](../specs/ask-user-question-tool.md#dialog-sequence)).
 
 ## Reference example
 
@@ -46,8 +50,8 @@ clear on `session_start` / `session_shutdown`.
 - TypeScript ESM, same imports as the host: `@earendil-works/pi-coding-agent`
   for types/API, `@earendil-works/pi-tui` for components (`truncateToWidth`,
   `matchesKey`, ...).
-- One concern per extension file; keep dev tooling under `.pi/extensions/` and
-  out of `lib/` unless it is spec'd pi-dent behavior (spec change first).
+- One concern per extension file; keep code the host does not load out of `lib/`
+  unless it is spec'd pi-dent behavior (spec change first).
 
 ## Releasing
 

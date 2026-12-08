@@ -68,7 +68,8 @@ Configure `modelGuidance` in `pi-dent.conf` to steer model selection and keep co
 
 Slash commands: `/tasks`, `/fleet` and `/recap` ([slash-commands.md](specs/slash-commands.md)).
 
-Bundled extensions, each loaded as its own extension ([specs/package.md](specs/package.md)); disable any of them in `pi-dent.conf` by setting its key under `plugins` to `null` ([config-file.md](specs/config-file.md)):
+Bundled extensions, each loaded as its own extension; one installation loads all of them
+([specs/package.md](specs/package.md)):
 
 | Extension            | Enables                                                                  | Why it is bundled                                                           |
 | -------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
@@ -103,13 +104,8 @@ To develop pi-dent itself:
 
 ## Configure
 
-`pi-dent.conf` is JSONC, read from two layers that merge deeply. The project layer wins every
-conflict:
-
-| Layer   | Path                             |
-| ------- | -------------------------------- |
-| global  | `~/.pi/pi-dent/pi-dent.conf`     |
-| project | `<cwd>/.pi/pi-dent/pi-dent.conf` |
+`pi-dent.conf` is JSONC: up to three layers, merged deeply, the `project` layer winning every
+conflict ([specs/config-file.md, layers](specs/config-file.md#layers)).
 
 ```jsonc
 {
@@ -129,7 +125,7 @@ conflict:
   pi-dent-agent).
 - **Problems:** a bad value produces one `pi-dent: …` notification and is ignored.
 - **Reference:** [docs/pi-dent-conf.md](docs/pi-dent-conf.md) has an annotated sample of every root
-  key; [specs/config-file.md](specs/config-file.md) owns the format.
+  key; [specs/config-file.md](specs/config-file.md) owns the format and the root keys.
 
 A host that embeds pi can make its own packages importable from `Script` by setting
 `PI_DENT_SCRIPT_PACKAGES` to a JSON object of import specifier to absolute path: a package name to
