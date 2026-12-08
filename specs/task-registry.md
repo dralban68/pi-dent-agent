@@ -130,14 +130,16 @@ label ([task row](#task-row)); the completion and interrupted notifications use 
   unnotified, so the next `settle` or adoption that leaves no running row in it lists them
   again.
 - A completion or interrupted notification the host refuses, or that has no host, MUST be
-  reported as one `warning` with the text `pi-dent: task notification was not delivered: <error>`
-  through the host UI of the main session's boot window: at most once per cohort for a completion
-  notification, and once for the interrupted notification. A task registry with no such UI, a
-  child session's, reports nothing itself and its rows stay unconsumed.
+  reported as one `warning` with the text
+  `pi-dent: task notification was not delivered: <error>`, at most once per cohort for a
+  completion notification and once for the interrupted notification, and the rows it lists stay
+  unconsumed. A main session's task registry reports it through the host UI of its boot window;
+  a child session's task registry reports it through the warning channel of the dispatching
+  session ([agent-tool.md, tools](agent-tool.md#tools)).
 - A session's task registry sends a completion notification into that session's conversation
   through the host `sendMessage` API with `customType` `"pi-dent-tasks"`, `display: true`,
   `deliverAs: "followUp"`, and `triggerTurn: true`. A `Fleet` query dispatch's task registry and a
-  task registry that is not live MUST send none.
+  task registry that is not live MUST send none and report no notification failure.
 - After a rebuild ([task-record.md, rebuild](task-record.md#rebuild)), the session's task registry MUST
   send one interrupted notification when the rebuild inserted one or more `interrupted` rows: a
   message listing those rows in registration order, one summary line per row, after the line

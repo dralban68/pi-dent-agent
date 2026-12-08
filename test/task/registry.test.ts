@@ -211,7 +211,7 @@ test("a registry with no host reports its undelivered notification (specs/task-r
   assert.equal(row.consumed, false);
 });
 
-test("a registry without a boot-window UI reports nothing itself (specs/task-registry.md#cohorts)", () => {
+test("a registry with no report sink reports nothing itself (specs/task-registry.md#cohorts)", () => {
   const notify: string[] = [];
   const registry = new TaskRegistry(() => hostRecording(notify, true));
   const row = bg(registry, "c");

@@ -95,15 +95,16 @@ export class TaskRegistry {
 
   private readonly hostProvider: () => HostSession | null | undefined;
   private readonly nextTaskId: () => string;
-  /** Reports a notification the host did not deliver to the boot window's UI (specs/task-registry.md#cohorts). */
+  /** Reports a notification the host did not deliver through the sink the engine gave this registry (specs/task-registry.md#cohorts). */
   private readonly report?: ((message: string) => void) | undefined;
   private readonly observer?: TaskObserver | undefined;
 
   /**
    * `nextTaskId` supplies the candidates a new row's `taskId` is drawn from: `shortUuid` by
-   * default, a fake in a test that needs a collision (specs/task-registry.md#task-row). `report` is the boot window's
-   * diagnostic sink; a registry without one, a child session's, reports nothing. `observer`
-   * writes the task ledger.
+   * default, a fake in a test that needs a collision (specs/task-registry.md#task-row). `report`
+   * is the sink a notification failure reaches: the boot window's UI for a main session's
+   * registry, the dispatching session's warning channel for a child's; a registry without one
+   * reports nothing. `observer` writes the task ledger.
    */
   constructor(
     hostProvider: () => HostSession | null | undefined,
@@ -250,7 +251,7 @@ export class TaskRegistry {
     }
   }
 
-  /** specs/task-registry.md#cohorts: one warning through the boot window's UI, and nothing at all without one. */
+  /** specs/task-registry.md#cohorts: one warning through the sink, and nothing at all without one. */
   private reportNotDelivered(error: unknown): void {
     this.report?.(`task notification was not delivered: ${errorMessage(error)}`);
   }
