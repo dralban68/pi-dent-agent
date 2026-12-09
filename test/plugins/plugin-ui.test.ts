@@ -685,7 +685,7 @@ test("handles undefined return, process.exit(0), non-zero exit, thrown errors, n
     assert.equal(rFn.ok, false);
     assert.equal(
       rFn.error,
-      "Return value must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and export default its result)",
+      "Return value must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and return or export default its result)",
     );
 
     assert.equal(rNan.ok, false);
@@ -706,7 +706,7 @@ test("handles undefined return, process.exit(0), non-zero exit, thrown errors, n
       "UI message data must be a JSON-compatible value (got undefined)",
       "UI message data must be a JSON-compatible value (got symbol)",
       "UI message data must be a JSON-compatible value (got number)",
-      "UI message data must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and export default its result)",
+      "UI message data must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and return or export default its result)",
       `UI message data exceeds ${PLUGIN_UI_PAYLOAD_CAP_BYTES} bytes`,
     ]);
     const sentMessages = feed.records.filter((r) => r.id === "r-send" && r.type === "message");

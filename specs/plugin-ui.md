@@ -108,7 +108,7 @@ payload cap is 262,144 bytes.
   these messages, `<label>` being `UI message data` for `dent.ui.send` and `Return value` for a run's
   return value ([UI feed](#ui-feed)):
   - when the value is a function,
-    `<label> must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and export default its result)`;
+    `<label> must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and return or export default its result)`;
   - otherwise `<label> must be a JSON-compatible value (got <typeof>)`, `<typeof>` being `typeof` of the value.
 
 ### 4.2 Tool functions {#tool-functions}
