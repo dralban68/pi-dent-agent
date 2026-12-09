@@ -207,7 +207,9 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   `import` and `export` declarations. When one executes, the module body stops there, and the
   statement's operand — `undefined` for `return;` — is the return value, ahead of a default
   export, of `module.exports`, and of the completion value; code after it, an `export default`
-  included, does not run. A top-level `return` after a top-level `await` behaves the same.
+  included, does not run. A top-level `return` after a top-level `await` behaves the same. A
+  thenable operand is awaited: its fulfilment value is the return value, and its rejection settles
+  the run as a thrown error ([execution model](#execution-model)).
 - A script that fails to parse as a module MUST NOT run: the run settles with
   `exitReason: "threw"`, the error's `name` `SyntaxError` and its `message` the parser's text
   followed by ` (<file>:<line>:<column>)`, `<file>` the script's file — the plugin script's

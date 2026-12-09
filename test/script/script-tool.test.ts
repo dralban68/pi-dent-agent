@@ -677,6 +677,21 @@ test("execution: a top-level return after a top-level await returns (specs/scrip
   }
 });
 
+test("execution: a top-level return awaits a thenable operand (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    const ok = await call(f, { code: "return Promise.resolve(5);" });
+    assert.equal(ok.isError, undefined);
+    assert.equal(ok.details.returnValue, 5);
+    const bad = await call(f, { code: 'return Promise.reject(new Error("nope"));' });
+    assert.equal(bad.isError, true);
+    assert.equal(bad.details.exitReason, "threw");
+    assert.match(textOf(bad), /nope/);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("execution: a top-level return parses with an import and TypeScript types (specs/script-tool.md#module-contract)", async () => {
   const f = makeFixture();
   try {
