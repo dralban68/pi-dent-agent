@@ -578,38 +578,157 @@ test("execution: thrown error settles with exitReason threw", async () => {
 test("execution: a script that fails to parse settles threw with a SyntaxError and never runs", async () => {
   const f = makeFixture();
   try {
-    for (const code of ["console.log('before');\nconst = 5;", "console.log('x');\nreturn 'y';"]) {
-      const r = await call(f, { code });
-      assert.equal(r.isError, true, code);
-      assert.equal(r.details.exitReason, "threw", code);
-      assert.equal(r.details.stdout, "", `${code}: never ran`);
-      assert.match(
-        String(r.details.stderr),
-        /^SyntaxError: .+\(.*__pi_dent_script__\.ts:2:\d+\)/,
-        code,
-      );
+    const r = await call(f, { code: "console.log('before');\nconst = 5;" });
+    assert.equal(r.isError, true);
+    assert.equal(r.details.exitReason, "threw");
+    assert.equal(r.details.stdout, "", "never ran");
+    assert.match(String(r.details.stderr), /^SyntaxError: .+\(.*__pi_dent_script__\.ts:2:\d+\)/);
+    // specs/script-tool.md#module-contract: a parse failure carries the location alone; the
+    // top-level-return note is gone.
+    assert.doesNotMatch(String(r.details.stderr), /a script is an ES module/);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("execution: a top-level return is the run's return value (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    const r = await call(f, { code: "return 42;" });
+    assert.equal(r.isError, undefined);
+    assert.equal(r.details.returnValue, 42);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("execution: a top-level return nested in a top-level block returns (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    const cases: { code: string; value: unknown }[] = [
+      { code: "const x = 2;\nif (x > 1) return x + 1;\nreturn 0;", value: 3 },
+      { code: "for (const n of [1, 2, 3]) { if (n === 2) return n * 10; }", value: 20 },
+      { code: "try { return 5; } finally { console.log('finally'); }", value: 5 },
+      { code: "{ return 'blocked'; }", value: "blocked" },
+    ];
+    for (const c of cases) {
+      const r = await call(f, { code: c.code });
+      assert.equal(r.isError, undefined, c.code);
+      assert.equal(r.details.returnValue, c.value, c.code);
     }
   } finally {
     f.cleanup();
   }
 });
 
-test("execution: a top-level return names the module contract's note", async () => {
-  // specs/script-tool.md#module-contract
+test("execution: a bare top-level return returns undefined and stops the body (specs/script-tool.md#module-contract)", async () => {
   const f = makeFixture();
   try {
-    const r = await call(f, { code: "console.log('x');\nreturn 'y';" });
-    assert.equal(r.isError, true);
-    assert.equal(r.details.exitReason, "threw");
-    assert.equal(r.details.stdout, "", "never ran");
-    const first = String(r.details.stderr).split("\n")[0] ?? "";
-    assert.match(first, /^SyntaxError: .+\(.*__pi_dent_script__\.ts:2:\d+\)/, first);
-    assert.ok(
-      first.endsWith(
-        " — a script is an ES module: use export default instead of a top-level return",
-      ),
-      first,
+    const r = await call(f, { code: "console.log('before');\nreturn;\nconsole.log('after');" });
+    assert.equal(r.isError, undefined);
+    const rv = r.details.returnValue as { type: string; representation: string };
+    assert.equal(rv.type, "non-json-return-value");
+    assert.equal(rv.representation, "undefined");
+    assert.match(String(r.details.stdout), /before/);
+    assert.doesNotMatch(String(r.details.stdout), /after/);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("execution: a top-level return wins over an earlier export default and module.exports (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    const cases: { code: string; value: unknown }[] = [
+      { code: "export default 1;\nreturn 2;", value: 2 },
+      { code: "module.exports = 7;\nexport default 1;\nreturn 8;", value: 8 },
+      { code: "export default 1;\nawait Promise.resolve();\nreturn 9;", value: 9 },
+    ];
+    for (const c of cases) {
+      const r = await call(f, { code: c.code });
+      assert.equal(r.isError, undefined, c.code);
+      assert.equal(r.details.returnValue, c.value, c.code);
+    }
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("execution: a top-level return skips the code after it, an export default included (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    const r = await call(f, { code: "return 2;\nexport default 1;\nconsole.log('after');" });
+    assert.equal(r.isError, undefined);
+    assert.equal(r.details.returnValue, 2);
+    assert.doesNotMatch(String(r.details.stdout), /after/);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("execution: a top-level return after a top-level await returns (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    const r = await call(f, { code: "const v = await Promise.resolve(41);\nreturn v + 1;" });
+    assert.equal(r.isError, undefined);
+    assert.equal(r.details.returnValue, 42);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("execution: a top-level return parses with an import and TypeScript types (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    const r = await call(f, {
+      code: 'import { basename } from "node:path";\nconst name: string = basename("/x/y.ts");\ninterface Box { name: string }\nconst box: Box = { name };\nreturn box.name;',
+    });
+    assert.equal(r.isError, undefined);
+    assert.equal(r.details.returnValue, "y.ts");
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("execution: a plugin script may return at its top level (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    writeFileSync(
+      join(f.root, "plug", "scripts", "ret.ts"),
+      "const n: number = input === undefined ? 1 : 2;\nreturn { n };\n",
     );
+    const r = await call(f, { plugin: "plug", path: "scripts/ret.ts", input: {} });
+    assert.equal(r.isError, undefined);
+    assert.deepEqual(r.details.returnValue, { n: 2 });
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("execution: with no top-level return executed, the default export and the completion value still decide (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    const withDefault = await call(f, { code: "if (false) return 1;\nexport default 5;" });
+    assert.equal(withDefault.isError, undefined);
+    assert.equal(withDefault.details.returnValue, 5);
+    // A `return` inside a function or class body is not a top-level one.
+    const nested = await call(f, {
+      code: "function one() { return 1; }\nclass A { m() { return 2; } }\nexport default one() + new A().m();",
+    });
+    assert.equal(nested.isError, undefined);
+    assert.equal(nested.details.returnValue, 3);
+    // A body with a top-level `return` has the completion value undefined, executed or not.
+    const completion = await call(f, { code: "if (false) return 1;\n41 + 1;" });
+    assert.equal(completion.isError, undefined);
+    const rv = completion.details.returnValue as { type: string; representation: string };
+    assert.equal(rv.type, "non-json-return-value");
+    assert.equal(rv.representation, "undefined");
+    // A bare `return` after a default export still wins, with `undefined`.
+    const bare = await call(f, { code: "export default 5;\nreturn;" });
+    assert.equal(bare.isError, undefined);
+    const bareValue = bare.details.returnValue as { type: string; representation: string };
+    assert.equal(bareValue.type, "non-json-return-value");
+    assert.equal(bareValue.representation, "undefined");
   } finally {
     f.cleanup();
   }

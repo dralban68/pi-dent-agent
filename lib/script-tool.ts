@@ -38,7 +38,7 @@ export const scriptParameterSchema = Type.Object(
     code: Type.Optional(
       Type.String({
         description:
-          "Required unless plugin + path are given; exclusive with plugin and path. Inline JavaScript or TypeScript source, an ES module, not a function body: a top-level `return` is a syntax error. The run's return value is the top-level default export (export default <expr>), or without one the final top-level expression's value — with top-level await use export default. Blank values are treated as absent.",
+          "Required unless plugin + path are given; exclusive with plugin and path. Inline JavaScript or TypeScript source. Inline `code` is an ES module whose top level also accepts `return`: deliver the result with `return <expr>`, `export default <expr>`, or a final top-level expression. A top-level `return` wins over `export default`. Blank values are treated as absent.",
       }),
     ),
     plugin: Type.Optional(
@@ -369,9 +369,9 @@ export function scriptDescription(
   return (
     "Run one JavaScript or TypeScript program in a fresh worker thread with the caller's privileges and full Node capabilities: ESM, TypeScript syntax, top-level await, no build step, no state kept between calls. " +
     SCRIPT_WHEN +
-    " Source: inline `code`, or a plugin script (`plugin` + `path`). Inline `code` is an ES module, not a function body: a top-level `return` is a syntax error; deliver the result with `export default <expr>` or a final top-level expression. Imports: node:* builtins and the bundled cheerio, csv-parse, csv-stringify, fast-xml-parser, file-type, glob, gray-matter, ini, js-yaml, jsonc-parser, jszip, semver, smol-toml" +
+    " Source: inline `code`, or a plugin script (`plugin` + `path`). Inline `code` is an ES module whose top level also accepts `return`: deliver the result with `return <expr>`, `export default <expr>`, or a final top-level expression. Imports: node:* builtins and the bundled cheerio, csv-parse, csv-stringify, fast-xml-parser, file-type, glob, gray-matter, ini, js-yaml, jsonc-parser, jszip, semver, smol-toml" +
     host +
-    "; any other package resolves from `cwd`, or for a plugin script from its own location. fetch and the other web globals are available; console output is captured. Child processes: use async `spawn`, `exec`, or `execFile` with `await`; `spawnSync`, `execSync`, and `execFileSync` throw. Every settled run terminates every process it spawned, so start a process that must outlive the run with `Bash` `background: true`. `tools.<Name>(args)` calls another tool of the session, MCP tools included, and resolves to `{ text, content, details, structured }` or rejects with the tool's error; `dent.toolTypes()` returns their TypeScript declarations. `tools.Script` is not callable from a script; invoke the Script tool directly. Tool calls are logged to a session file that `Search` reads by the run's task ID. `background: true` returns a task ID at once with a completion notification; in a user session, prefer it for long-running scripts so you do not block user input."
+    "; any other package resolves from `cwd`, or for a plugin script from its own location. fetch and the other web globals are available; console output is captured. Child processes: use async `spawn`, `exec`, or `execFile` with `await`; `spawnSync`, `execSync`, and `execFileSync` throw. Every settled run terminates every process it spawned, so start a process that must outlive the run with `Bash` `background: true`. `tools.<Name>(args)` calls another tool of the session, MCP tools included, and resolves to `{ text, content, details, structured }` (an object, not a string as in `codemode`) or rejects with the tool's error; `dent.toolTypes()` returns their TypeScript declarations. `tools.Script` is not callable from a script; invoke the Script tool directly. Tool calls are logged to a session file that `Search` reads by the run's task ID. `background: true` returns a task ID at once with a completion notification; in a user session, prefer it for long-running scripts so you do not block user input."
   );
 }
 
