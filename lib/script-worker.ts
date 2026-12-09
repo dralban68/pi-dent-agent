@@ -1235,12 +1235,14 @@ void (async () => {
       // A top-level `return` stops the async wrapper, so its operand is what the
       // wrapper settles with; a body that ends normally returns the sentinel
       // instead, which tells the run that no top-level `return` executed
-      // (specs/script-tool.md#module-contract).
+      // (specs/script-tool.md#module-contract). Its name is unguessable, so the
+      // script can neither shadow nor read it.
+      const normal = `__piDentNormal_${crypto.randomUUID().replaceAll("-", "")}`;
       const wrapped =
-        `const __piDentNormal = Symbol("normal"); return (async () => {\n` +
+        `const ${normal} = Symbol("normal"); return (async () => {\n` +
         `${cjs}\n` +
-        `return __piDentNormal; })().then((value) => ` +
-        `(value === __piDentNormal ? { returned: false } : { returned: true, value }));`;
+        `return ${normal}; })().then((value) => ` +
+        `(value === ${normal} ? { returned: false } : { returned: true, value }));`;
       const executeScript = vm.compileFunction(wrapped, Object.keys(bindings), {
         filename: data.filename,
         lineOffset: -1,

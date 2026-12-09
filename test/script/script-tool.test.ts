@@ -677,6 +677,28 @@ test("execution: a top-level return after a top-level await returns (specs/scrip
   }
 });
 
+test("execution: a script's own __piDentNormal binding does not pose as a top-level return (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    const r = await call(f, { code: "await 0;\nconst __piDentNormal = 7;\nexport default 3;" });
+    assert.equal(r.isError, undefined);
+    assert.equal(r.details.returnValue, 3);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("execution: a top-level return runs enclosing finally blocks (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    const r = await call(f, { code: "try { return 1; } finally { console.log('f'); }" });
+    assert.equal(r.details.returnValue, 1);
+    assert.match(textOf(r), /f/);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("execution: a top-level return awaits a thenable operand (specs/script-tool.md#module-contract)", async () => {
   const f = makeFixture();
   try {
