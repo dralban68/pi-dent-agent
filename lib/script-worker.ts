@@ -577,13 +577,23 @@ function jitiCompileError(exports: unknown): SyntaxError | undefined {
   const field = (key: string): string => String(Reflect.get(info, key) ?? "").trim();
   const where = `${field("filename")}:${field("line")}:${field("column")}`;
   const message = field("message");
-  // A top-level `return` gets the module contract's note (specs/script-tool.md#module-contract).
-  const note = /return.+outside/i.test(message)
-    ? " — a script is an ES module: use export default instead of a top-level return"
-    : "";
-  const error = new SyntaxError(`${message} (${where})${note}`);
+  const error = new SyntaxError(`${message} (${where})`);
   error.stack = `SyntaxError: ${error.message}\n    at ${where}`;
   return error;
+}
+
+/**
+ * What the async wrapper reports back (specs/script-tool.md#module-contract): whether a top-level
+ * `return` executed, and its operand when one did.
+ */
+type TopLevelReturnOutcome = { returned: false } | { returned: true; value: unknown };
+
+/** The wrapper's outcome; anything unexpected counts as no top-level `return`. */
+function topLevelReturnOutcome(value: unknown): TopLevelReturnOutcome {
+  if (!isOptionsObject(value)) return { returned: false };
+  const returned = value.returned;
+  if (returned !== true) return { returned: false };
+  return { returned: true, value: value.value };
 }
 
 const FUNCTION_INTRINSIC_KEYS = new Set(["length", "name", "prototype"]);
@@ -595,7 +605,8 @@ const FUNCTION_INTRINSIC_KEYS = new Set(["length", "name", "prototype"]);
  * legal inside every nested function, so compiling the body there without
  * running it makes V8 answer exactly that question: a SyntaxError means a
  * top-level await. A body the block rejects for another reason (`arguments`,
- * `return`) takes the wrapper too, which is safe.
+ * `return`) takes the wrapper too, which is safe — and for a top-level `return`
+ * it is required, since a plain script rejects one and the wrapper accepts it.
  */
 function hasTopLevelAwait(body: string): boolean {
   try {
@@ -1143,7 +1154,15 @@ void (async () => {
 
   let mod: { default: unknown } | undefined;
   try {
-    const cjs = jiti.transform({ source: data.code, filename: data.filename, ts: true });
+    const cjs = jiti.transform({
+      source: data.code,
+      filename: data.filename,
+      ts: true,
+      // A top-level `return` is legal (specs/script-tool.md#module-contract), in plain and in
+      // TypeScript source; the parser allows it outside a function, and the async wrapper below
+      // runs it.
+      babel: { parserOpts: { allowReturnOutsideFunction: true } },
+    });
     if (typeof cjs !== "string" || cjs.length === 0) {
       throw new Error("jiti.transform returned empty output");
     }
@@ -1182,11 +1201,13 @@ void (async () => {
     };
     // Async function bodies never yield completion values, so a bare final
     // expression is only observable when the code runs as a plain script.
-    // Scripts reject top-level await, return, and a `var` that redeclares a
-    // binding name; those run in the async-IIFE wrapper instead (completion
-    // falls back to undefined). The probe above decides the top-level `await`
-    // case by compiling, so `await` in a comment, string, template, regex, or
-    // nested function keeps the plain script path.
+    // A plain script rejects a top-level `await`, a top-level `return`, and a
+    // `var` that redeclares a binding name; those run in the async-IIFE wrapper
+    // instead (completion falls back to undefined, which
+    // specs/script-tool.md#module-contract requires for a `return`). The probe
+    // above decides the top-level `await` case by compiling, so `await` in a
+    // comment, string, template, regex, or nested function keeps the plain
+    // script path.
     const strict = '"use strict";';
     const names = Object.keys(bindings).filter((n) => n !== "globalThis" && n !== "global");
     // The user code sits in its own block, so its own `const`/`let`/`function`/
@@ -1208,15 +1229,26 @@ void (async () => {
         script = undefined;
       }
     }
+    let topLevelReturn: TopLevelReturnOutcome | undefined;
     let completion: unknown;
     if (script === undefined) {
-      const wrapped = `return (async () => {\n${cjs}\n})()`;
+      // A top-level `return` stops the async wrapper, so its operand is what the
+      // wrapper settles with; a body that ends normally returns the sentinel
+      // instead, which tells the run that no top-level `return` executed
+      // (specs/script-tool.md#module-contract).
+      const wrapped =
+        `const __piDentNormal = Symbol("normal"); return (async () => {\n` +
+        `${cjs}\n` +
+        `return __piDentNormal; })().then((value) => ` +
+        `(value === __piDentNormal ? { returned: false } : { returned: true, value }));`;
       const executeScript = vm.compileFunction(wrapped, Object.keys(bindings), {
         filename: data.filename,
         lineOffset: -1,
         columnOffset: 0,
       });
-      await executeScript.call(scriptGlobal, ...Object.values(bindings));
+      topLevelReturn = topLevelReturnOutcome(
+        await executeScript.call(scriptGlobal, ...Object.values(bindings)),
+      );
     } else {
       Reflect.set(globalThis, "__piDentBindings", bindings);
       try {
@@ -1235,7 +1267,16 @@ void (async () => {
     // jiti reports a parse failure as a module exporting __JITI_ERROR__, not as a throw.
     const compileError = jitiCompileError(exportsValue);
     if (compileError !== undefined) throw compileError;
-    if (exportsValue !== null && typeof exportsValue === "object" && "default" in exportsValue) {
+    if (topLevelReturn !== undefined && topLevelReturn.returned) {
+      // A top-level `return` executed: its operand is the return value, ahead of a
+      // default export, `module.exports`, and the completion value
+      // (specs/script-tool.md#module-contract).
+      mod = { default: topLevelReturn.value };
+    } else if (
+      exportsValue !== null &&
+      typeof exportsValue === "object" &&
+      "default" in exportsValue
+    ) {
       mod = { default: exportsValue.default };
     } else if (
       // `module.exports = <primitive or null>`: the value itself is the return
