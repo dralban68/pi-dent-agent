@@ -38,7 +38,7 @@ export const scriptParameterSchema = Type.Object(
     code: Type.Optional(
       Type.String({
         description:
-          "Required unless plugin + path are given; exclusive with plugin and path. Inline JavaScript or TypeScript source. Inline `code` is an ES module whose top level also accepts `return`: deliver the result with `return <expr>`, `export default <expr>`, or a final top-level expression (not after a top-level `await`). A top-level `return` wins over `export default`. Blank values are treated as absent.",
+          "Required unless plugin + path are given; exclusive with plugin and path. Inline JavaScript or TypeScript source. Inline `code` is an ES module whose top level also accepts `return`: deliver the result with `return <expr>`, `export default <expr>`, or a final top-level expression (not in a body with a top-level `await` or `return`). A top-level `return` wins over `export default`. Blank values are treated as absent.",
       }),
     ),
     plugin: Type.Optional(
@@ -369,7 +369,7 @@ export function scriptDescription(
   return (
     "Run one JavaScript or TypeScript program in a fresh worker thread with the caller's privileges and full Node capabilities: ESM, TypeScript syntax, top-level await, no build step, no state kept between calls. " +
     SCRIPT_WHEN +
-    " Source: inline `code`, or a plugin script (`plugin` + `path`). Inline `code` is an ES module whose top level also accepts `return`: deliver the result with `return <expr>`, `export default <expr>`, or a final top-level expression (not after a top-level `await`). Imports: node:* builtins and the bundled cheerio, csv-parse, csv-stringify, fast-xml-parser, file-type, glob, gray-matter, ini, js-yaml, jsonc-parser, jszip, semver, smol-toml" +
+    " Source: inline `code`, or a plugin script (`plugin` + `path`). Inline `code` is an ES module whose top level also accepts `return`: deliver the result with `return <expr>`, `export default <expr>`, or a final top-level expression (not in a body with a top-level `await` or `return`). Imports: node:* builtins and the bundled cheerio, csv-parse, csv-stringify, fast-xml-parser, file-type, glob, gray-matter, ini, js-yaml, jsonc-parser, jszip, semver, smol-toml" +
     host +
     "; any other package resolves from `cwd`, or for a plugin script from its own location. fetch and the other web globals are available; console output is captured. Child processes: use async `spawn`, `exec`, or `execFile` with `await`; `spawnSync`, `execSync`, and `execFileSync` throw. Every settled run terminates every process it spawned, so start a process that must outlive the run with `Bash` `background: true`. `tools.<Name>(args)` calls another tool of the session, MCP tools included, and resolves to `{ text, content, details, structured }` (an object, not a string as in `codemode`) or rejects with the tool's error; `dent.toolTypes()` returns their TypeScript declarations. `tools.Script` is not callable from a script; invoke the Script tool directly. Tool calls are logged to a session file that `Search` reads by the run's task ID. `background: true` returns a task ID at once with a completion notification; in a user session, prefer it for long-running scripts so you do not block user input."
   );

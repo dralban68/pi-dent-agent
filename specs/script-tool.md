@@ -650,7 +650,7 @@ followed by the sentence
 ``Example: instead of `python3 -c 'import json; print(len(json.load(open("data.json"))["items"]))'`, run `import { readFileSync } from "node:fs"; export default JSON.parse(readFileSync("data.json", "utf8")).items.length;`.``
 
 The tool's `description` MUST also contain the sentence
-``Inline `code` is an ES module whose top level also accepts `return`: deliver the result with `return <expr>`, `export default <expr>`, or a final top-level expression (not after a top-level `await`).``
+``Inline `code` is an ES module whose top level also accepts `return`: deliver the result with `return <expr>`, `export default <expr>`, or a final top-level expression (not in a body with a top-level `await` or `return`).``
 ([module contract](#module-contract)), and the sentence `` `tools.Script` is not callable from a script; invoke the Script tool directly.`` ([bound tools](#bound-tools)).
 
 The `promptSnippet` MUST be

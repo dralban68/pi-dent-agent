@@ -610,6 +610,10 @@ test("execution: a top-level return nested in a top-level block returns (specs/s
       { code: "for (const n of [1, 2, 3]) { if (n === 2) return n * 10; }", value: 20 },
       { code: "try { return 5; } finally { console.log('finally'); }", value: 5 },
       { code: "{ return 'blocked'; }", value: "blocked" },
+      { code: "switch (1) { case 1: return 'sw'; }", value: "sw" },
+      { code: "outer: { return 'lab'; }", value: "lab" },
+      { code: "try { return 1; } finally { return 2; }", value: 2 },
+      { code: "return basename('/a/b');\nimport { basename } from 'node:path';", value: "b" },
     ];
     for (const c of cases) {
       const r = await call(f, { code: c.code });
@@ -691,9 +695,14 @@ test("execution: a script's own __piDentNormal binding does not pose as a top-le
 test("execution: a top-level return runs enclosing finally blocks (specs/script-tool.md#module-contract)", async () => {
   const f = makeFixture();
   try {
-    const r = await call(f, { code: "try { return 1; } finally { console.log('f'); }" });
+    const r = await call(f, {
+      code: "try { return 1; } finally { console.log('finally-ran'); }",
+    });
     assert.equal(r.details.returnValue, 1);
-    assert.match(textOf(r), /f/);
+    assert.match(String(r.details.stdout), /finally-ran/);
+    const t = await call(f, { code: "try { return 1; } finally { throw new Error('fin'); }" });
+    assert.equal(t.details.exitReason, "threw");
+    assert.match(textOf(t), /fin/);
   } finally {
     f.cleanup();
   }

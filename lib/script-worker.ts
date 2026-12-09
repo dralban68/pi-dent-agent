@@ -1235,8 +1235,8 @@ void (async () => {
       // A top-level `return` stops the async wrapper, so its operand is what the
       // wrapper settles with; a body that ends normally returns the sentinel
       // instead, which tells the run that no top-level `return` executed
-      // (specs/script-tool.md#module-contract). Its name is unguessable, so the
-      // script can neither shadow nor read it.
+      // (specs/script-tool.md#module-contract). Its name is random per run, so a
+      // script cannot collide with it by accident.
       const normal = `__piDentNormal_${crypto.randomUUID().replaceAll("-", "")}`;
       const wrapped =
         `const ${normal} = Symbol("normal"); return (async () => {\n` +
