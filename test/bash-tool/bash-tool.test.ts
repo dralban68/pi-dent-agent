@@ -900,21 +900,14 @@ test("redirect notice: recognizes file redirects and excludes non-redirects", as
       const result = await call(f, { command });
       assert.ok(!textOf(result).includes("Note: output redirected to a file"), command);
     }
-    const pipeNotice =
-      "Note: the saved output holds only what the final pipe printed; rerun without the pipe to keep it all.";
     const redirectNotice =
       "Note: output redirected to a file is not shown or saved by Bash; run the command plainly to have its output saved for read or rg.";
     assert.equal(textOf(await call(f, { command: "printf a | grep a > f" })), redirectNotice);
     assert.equal(
       textOf(await call(f, { command: "printf a | grep a 2> e" })),
-      `a\n\n${pipeNotice}\n\n${redirectNotice}`,
+      `a\n\n${redirectNotice}`,
     );
     assert.equal(textOf(await call(f, { command: "true > f >&2" })), redirectNotice);
-    for (const command of ['echo "x > y" | grep x 2> e', "cmd > f; printf a | grep a 2> e"]) {
-      const text = textOf(await call(f, { command }));
-      assert.ok(text.includes(pipeNotice), command);
-      assert.ok(text.includes(redirectNotice), command);
-    }
   } finally {
     f.cleanup();
   }
@@ -1397,70 +1390,15 @@ test("header: a 1500-character line shows its last 500, and the header form coun
   }
 });
 
-test("pipe notice: a head, tail, or grep last stage adds one line after the excerpt", async () => {
+test("a call piped to head, tail, or grep carries no notice (specs/bash-tool.md#result-contract)", async () => {
   const f = makeFixture();
-  const notice =
-    "Note: the saved output holds only what the final pipe printed; rerun without the pipe to keep it all.";
   try {
-    // The pipe keeps one line; nothing is cut, and the notice still appears.
     const head = await call(f, { command: "printf 'a\\nb\\nc\\n' | head -1" });
-    assert.equal(textOf(head), `a\n\n${notice}`);
-    assert.equal(head.details.truncated, false);
+    assert.equal(textOf(head), "a");
     const tail = await call(f, { command: "seq 12 | tail -2" });
-    assert.equal(textOf(tail), `11\n12\n\n${notice}`);
-    // A cut excerpt carries the notice between the marker and the status line.
-    const grep = await call(f, { command: "seq 60 | grep ''; exit 2" });
-    assert.equal(
-      textOf(grep),
-      `[Lines 1–10 of 60 not shown; full output: ${grep.details.outputPath}. Search it with rg or read it.]\n` +
-        Array.from({ length: 50 }, (_, i) => String(i + 11)).join("\n") +
-        `\n\n${notice}\n\nCommand exited with code 2`,
-    );
-    assert.equal(grep.details.truncated, true);
-  } finally {
-    f.cleanup();
-  }
-});
-
-test("pipe notice: it precedes the leftover notice, one empty line apart", async () => {
-  const f = makeFixture();
-  try {
-    const result = await call(f, { command: "printf 'a\\nb\\n' | head -1; sleep 0.3 &" });
-    assert.equal(
-      textOf(result),
-      "a\n\nNote: the saved output holds only what the final pipe printed; rerun without the pipe to keep it all.\n\nCommand left a process running; it was terminated. Use background: true, not & or nohup.",
-    );
-    assert.equal(detailsOf(result).leftover, true);
-  } finally {
-    f.cleanup();
-  }
-});
-
-test("pipe notice: no top-level pipe to a filter stage means no notice", async () => {
-  const f = makeFixture();
-  try {
-    writeFileSync(join(f.root, "input.txt"), "first\nsecond\n");
-    const cases = [
-      // `||` is an or-list, not a pipe.
-      ["echo hi || head -1", "hi"],
-      // A `|` inside single quotes is not top-level.
-      ["echo 'a | tail'", "a | tail"],
-      // A `|` inside double quotes is not top-level either.
-      ['echo "a | head"', "a | head"],
-      // An escaped `|` is a literal character, not a pipe.
-      ["echo a \\| tail", "a | tail"],
-      // `grep` is not the last stage.
-      ["printf 'x\\n' | grep x | cat", "x"],
-      // `headless` is a word of its own, not `head`.
-      ["headless() { cat; }; printf 'x\\n' | headless", "x"],
-      // No pipe at all, so no notice names a pipe that is not there.
-      ["head -1 input.txt", "first"],
-    ] as const;
-    for (const [command, expected] of cases) {
-      const result = await call(f, { command });
-      assert.equal(textOf(result), expected, command);
-      assert.equal(textOf(result).includes("Note:"), false, command);
-    }
+    assert.equal(textOf(tail), "11\n12");
+    const grep = await call(f, { command: "printf 'x\\ny\\n' | grep x; exit 2" });
+    assert.equal(textOf(grep), "x\n\nCommand exited with code 2");
   } finally {
     f.cleanup();
   }
