@@ -199,17 +199,22 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
 
 ## 4. Module contract {#module-contract}
 
-- A script declares its return value with a top-level default export (`export default <expr>`).
-- A script that fails to parse as a module, a top-level `return` included, MUST NOT run: the run
-  settles with `exitReason: "threw"`, the error's `name` `SyntaxError` and its `message` the
-  parser's text followed by ` (<file>:<line>:<column>)`, `<file>` the script's file — the plugin
-  script's resolved path, or `<cwd>/__pi_dent_script__.ts` for inline `code` — `<line>` counting
-  from 1. When the parse failure is a top-level `return`, the `message` MUST end with, after the
-  location, the text
-  ` — a script is an ES module: use export default instead of a top-level return`.
-- Without a default export, the return value is the module body's completion value; it is
-  `undefined` when the body contains top-level `await` or does not end with an expression
-  statement. Top-level `await` is an `await` expression or a `for await` statement outside every
+- A script declares its return value with a top-level default export (`export default <expr>`)
+  or a top-level `return` statement.
+- A top-level `return` is a `return` statement outside every function and class body, at the
+  module body's top level or nested in its blocks (`if`, `for`, `try`, a bare block). The module
+  body MUST parse with such statements allowed, in plain and in TypeScript source, with or without
+  `import` and `export` declarations. When one executes, the module body stops there, and the
+  statement's operand — `undefined` for `return;` — is the return value, ahead of a default
+  export, of `module.exports`, and of the completion value; code after it, an `export default`
+  included, does not run. A top-level `return` after a top-level `await` behaves the same.
+- A script that fails to parse as a module MUST NOT run: the run settles with
+  `exitReason: "threw"`, the error's `name` `SyntaxError` and its `message` the parser's text
+  followed by ` (<file>:<line>:<column>)`, `<file>` the script's file — the plugin script's
+  resolved path, or `<cwd>/__pi_dent_script__.ts` for inline `code` — `<line>` counting from 1.
+- Without a default export and with no top-level `return` executed, the return value is the module
+  body's completion value; it is `undefined` when the body contains top-level `await` or a
+  top-level `return`, or does not end with an expression statement. Top-level `await` is an `await` expression or a `for await` statement outside every
   function and class body; the word `await` in a comment, a string, a template, a regular
   expression, or a nested function does not make the completion value `undefined`. A body whose
   top level uses the identifier `arguments` MAY have the completion value `undefined`. A missing
@@ -640,7 +645,7 @@ followed by the sentence
 ``Example: instead of `python3 -c 'import json; print(len(json.load(open("data.json"))["items"]))'`, run `import { readFileSync } from "node:fs"; export default JSON.parse(readFileSync("data.json", "utf8")).items.length;`.``
 
 The tool's `description` MUST also contain the sentence
-``Inline `code` is an ES module, not a function body: a top-level `return` is a syntax error; deliver the result with `export default <expr>` or a final top-level expression.``
+``Inline `code` is an ES module whose top level also accepts `return`: deliver the result with `return <expr>`, `export default <expr>`, or a final top-level expression.``
 ([module contract](#module-contract)), and the sentence `` `tools.Script` is not callable from a script; invoke the Script tool directly.`` ([bound tools](#bound-tools)).
 
 The `promptSnippet` MUST be
