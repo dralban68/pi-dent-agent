@@ -136,6 +136,14 @@ test("scriptDescription names the host packages next to the bundled ones", () =>
   );
 });
 
+test("specs/script-tool.md#model-texts: the description states how a script delivers its result", () => {
+  assert.ok(
+    scriptDescription([]).includes(
+      "Inline `code` is an ES module whose top level also accepts `return`: deliver the result with `return <expr>`, `export default <expr>`, or a final top-level expression (not after a top-level `await`).",
+    ),
+  );
+});
+
 test("hostPackages: an object entry carries path and an optional note; other shapes are refused", () => {
   const p = makePackages();
   try {
