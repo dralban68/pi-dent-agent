@@ -308,7 +308,7 @@ const UI_PAYLOAD_CAP_BYTES = 262_144;
  */
 const nonJsonValueMessage = (value: unknown, label: string): string =>
   typeof value === "function"
-    ? `${label} must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and export default its result)`
+    ? `${label} must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and return or export default its result)`
     : `${label} must be a JSON-compatible value (got ${typeof value})`;
 const serializeUiJson = (value: unknown, label: string): string => {
   if (!isJsonCompatible(value)) {
@@ -1236,10 +1236,11 @@ void (async () => {
       // wrapper settles with; a body that ends normally returns the sentinel
       // instead, which tells the run that no top-level `return` executed
       // (specs/script-tool.md#module-contract). Its name is random per run, so a
-      // script cannot collide with it by accident.
+      // script cannot collide with it, and the strict wrapper denies
+      // `arguments.callee`, through which a script could read the name.
       const normal = `__piDentNormal_${crypto.randomUUID().replaceAll("-", "")}`;
       const wrapped =
-        `const ${normal} = Symbol("normal"); return (async () => {\n` +
+        `"use strict"; const ${normal} = Symbol("normal"); return (async () => {\n` +
         `${cjs}\n` +
         `return ${normal}; })().then((value) => ` +
         `(value === ${normal} ? { returned: false } : { returned: true, value }));`;

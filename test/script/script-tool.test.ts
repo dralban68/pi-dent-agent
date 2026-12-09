@@ -681,6 +681,17 @@ test("execution: a top-level return after a top-level await returns (specs/scrip
   }
 });
 
+test("execution: a script cannot reach the wrapper through arguments.callee (specs/script-tool.md#module-contract)", async () => {
+  const f = makeFixture();
+  try {
+    const r = await call(f, { code: "await 0;\nexport default String(arguments.callee);" });
+    assert.equal(r.details.exitReason, "threw");
+    assert.match(textOf(r), /TypeError/);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("execution: a script's own __piDentNormal binding does not pose as a top-level return (specs/script-tool.md#module-contract)", async () => {
   const f = makeFixture();
   try {
