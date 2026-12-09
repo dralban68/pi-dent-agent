@@ -234,48 +234,130 @@ function enableFakeClock(t: TestContext): void {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 }
 
+/** A real timer: `enableFakeClock` replaces `setTimeout`, so a wait on real work keeps its own. */
+const realSetTimeout = globalThis.setTimeout;
+
 /** Let the async status reads and the worker's messages run between two clock ticks. */
 function flush(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-/** Tick the fake clock until the run's reply arrives; answers the fake milliseconds it took. */
-async function tickUntilReply(
+/** Wait in real time, the fake clock standing still, so another thread gets to run. */
+function realPause(ms: number): Promise<void> {
+  return new Promise((resolve) => realSetTimeout(resolve, ms));
+}
+
+/** The observables the fake MCP leaves behind while a registration wait progresses. */
+type McpProgress = { reads: () => number; reconnects: readonly string[] };
+
+/** Real stillness that ends a tick's work: its status reads, its reconnect and its reply. */
+const TICK_QUIET_MS = 4;
+/** Real time each 50 ms tick is given, so real work always outruns the fake clock. */
+const TICK_PACE_MS = 1;
+/** Real stillness a loop waits for at its end, where only a reply's worker hop may still run. */
+const END_QUIET_MS = 100;
+/** The longest one tick waits for its real work; a longer one is a starved machine, reported. */
+const TICK_WAIT_BUDGET_MS = 10_000;
+
+/** Whether the run's reply has arrived (specs/plugin-ui.md#ui-feed). */
+function replied(run: RunHandle): boolean {
+  return run.feed.records.some((record) => record.type === "reply" && record.id === run.id);
+}
+
+/** Everything a tick's real work leaves behind, so a wait can tell progress from stillness. */
+function progressOf(run: RunHandle, mcp: McpProgress | undefined): string {
+  return `${run.feed.records.length}/${mcp?.reads() ?? 0}/${mcp?.reconnects.length ?? 0}`;
+}
+
+/** What a wait starts from: the last progress it saw, and when it saw it. */
+interface Quiet {
+  seen: string;
+  changedAt: number;
+}
+
+/**
+ * Wait in real time until the run replied or nothing observable changed for `quietMs`. A tick
+ * starts status reads and a reconnect, and a reply crosses a worker thread, so stepping the clock
+ * on a fixed number of event-loop turns races work that needs real time.
+ */
+async function untilQuiet(
+  run: RunHandle,
+  mcp: McpProgress | undefined,
+  quietMs: number,
+  quiet: Quiet,
+): Promise<void> {
+  const limit = Date.now() + TICK_WAIT_BUDGET_MS;
+  for (;;) {
+    await flush();
+    if (replied(run)) return;
+    const now = Date.now();
+    const seen = progressOf(run, mcp);
+    if (seen !== quiet.seen) {
+      quiet.seen = seen;
+      quiet.changedAt = now;
+    } else if (now - quiet.changedAt >= quietMs) {
+      return;
+    }
+    assert.ok(now <= limit, `the wait's real work settles within ${TICK_WAIT_BUDGET_MS} ms`);
+    await realPause(1);
+  }
+}
+
+/**
+ * Tick the fake clock in 50 ms steps until `done`, waiting after each step for the real work that
+ * step started to stop progressing; answers the fake milliseconds it took, or `undefined` when the
+ * limit ran out before `done`.
+ */
+async function tickUntil(
   t: TestContext,
   run: RunHandle,
-  limit = 12_500,
+  mcp: McpProgress | undefined,
+  done: () => boolean,
+  limit: number,
 ): Promise<number | undefined> {
-  const replied = (): boolean =>
-    run.feed.records.some((record) => record.type === "reply" && record.id === run.id);
+  const quiet: Quiet = { seen: progressOf(run, mcp), changedAt: Date.now() };
   let used = 0;
   for (; used < limit; used += 50) {
     t.mock.timers.tick(50);
-    await flush();
-    if (replied()) return used + 50;
+    // Pace the fake clock against real time: a reply still crossing the worker thread, and a
+    // status read a loaded machine has not run yet, need real milliseconds. One real millisecond
+    // per 50 ms of fake time keeps them from eating the limit they serve.
+    await realPause(TICK_PACE_MS);
+    await untilQuiet(run, mcp, TICK_QUIET_MS, quiet);
+    if (done()) return used + 50;
   }
-  // A rejection the last tick fired still crosses the worker: let the event loop deliver it.
-  for (let extra = 0; extra < 400 && !replied(); extra++) await flush();
-  return replied() ? used : undefined;
+  // A rejection the last tick fired still crosses the worker: only real time brings it.
+  await untilQuiet(run, mcp, END_QUIET_MS, quiet);
+  return done() ? used : undefined;
+}
+
+/** Tick the fake clock until the run's reply arrives; answers the fake milliseconds it took. */
+function tickUntilReply(
+  t: TestContext,
+  run: RunHandle,
+  mcp: McpProgress | undefined,
+  limit = 12_500,
+): Promise<number | undefined> {
+  return tickUntil(t, run, mcp, () => replied(run), limit);
 }
 
 /** Tick the fake clock until the wait reads the owning server's status. */
-async function tickUntilStatusRead(
+function tickUntilStatusRead(
   t: TestContext,
-  fake: { reads: () => number },
+  run: RunHandle,
+  mcp: McpProgress,
 ): Promise<number | undefined> {
-  for (let used = 0; used < 2_000; used += 50) {
-    t.mock.timers.tick(50);
-    await flush();
-    if (fake.reads() > 0) return used + 50;
-  }
-  return undefined;
+  return tickUntil(t, run, mcp, () => mcp.reads() > 0, 2_000);
 }
 
 /** Let the real worker reach the proxy's status read, bounded by real time (timers are faked). */
-async function untilStatusRead(fake: { reads: () => number }): Promise<void> {
+async function untilStatusRead(mcp: McpProgress): Promise<void> {
   const limit = Date.now() + 10_000;
-  while (fake.reads() === 0 && Date.now() < limit) await flush();
-  assert.ok(fake.reads() > 0, "the wait's status read started");
+  while (mcp.reads() === 0 && Date.now() < limit) {
+    await flush();
+    if (mcp.reads() === 0) await realPause(1);
+  }
+  assert.ok(mcp.reads() > 0, "the wait's status read started");
 }
 
 function cancelRun(run: RunHandle): Promise<ParsedUiRecord> {
@@ -292,9 +374,9 @@ async function assertStillWaiting(
   run: RunHandle,
   fake: { reconnects: string[]; reads: () => number },
 ): Promise<void> {
-  const read = await tickUntilStatusRead(t, fake);
+  const read = await tickUntilStatusRead(t, run, fake);
   assert.ok(read !== undefined, "the wait probed the owning server's status through the proxy");
-  const used = await tickUntilReply(t, run, 1_000);
+  const used = await tickUntilReply(t, run, fake, 1_000);
   assert.equal(used, undefined, "the call must keep waiting for registration");
   assert.deepEqual(fake.reconnects, [], "no server is reconnected");
   const reply = await cancelRun(run);
@@ -333,7 +415,7 @@ test("a late host MCP call rejects at once when its server needs sign-in", async
   });
   await run.waitStarted;
 
-  const used = await tickUntilReply(t, run, 5_000);
+  const used = await tickUntilReply(t, run, fake, 5_000);
   const reply = await run.feed.waitForReply("sign-in");
 
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
@@ -375,7 +457,7 @@ test("a late host MCP call rejects with mcp-server-failed when its server has fa
   });
   await run.waitStarted;
 
-  const used = await tickUntilReply(t, run, 5_000);
+  const used = await tickUntilReply(t, run, fake, 5_000);
   const reply = await run.feed.waitForReply("failed");
 
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
@@ -523,15 +605,13 @@ test("a proxy that fails to start keeps the call waiting", async (t) => {
   });
   await run.waitStarted;
 
-  for (let attempt = 0; attempt < 20 && warnings.length === 0; attempt++) {
-    t.mock.timers.tick(50);
-    await flush();
-  }
+  // The warning a failed proxy start reports crosses the worker like a reply does.
+  await tickUntil(t, run, fake, () => warnings.length > 0, 1_000);
   assert.deepEqual(warnings, [
     "pi-dent: Plugin UI proxy failed to start: Plugin UI proxy session ended",
   ]);
   assert.deepEqual(stderrWrites, [], "nothing is written to stderr");
-  const used = await tickUntilReply(t, run, 1_000);
+  const used = await tickUntilReply(t, run, fake, 1_000);
   assert.equal(used, undefined, "the call must keep waiting for the deadline");
   assert.deepEqual(fake.reconnects, []);
   const reply = await cancelRun(run);
@@ -657,7 +737,7 @@ test("a host registration timeout carries mcp-registration-timeout and the ownin
   });
   await run.waitStarted;
 
-  const used = await tickUntilReply(t, run, 12_500);
+  const used = await tickUntilReply(t, run, fake, 12_500);
   const reply = await run.feed.waitForReply("timeout");
 
   assert.equal(reply.ok, false);
@@ -806,7 +886,7 @@ test("a proxy registration timeout keeps its code and server through the reply",
 
   // The worker reaches the proxy's wait in real time; the wait's timer is set before its status read.
   await untilStatusRead(fake);
-  const used = await tickUntilReply(t, run, 12_500);
+  const used = await tickUntilReply(t, run, fake, 12_500);
   const reply = await run.feed.waitForReply("proxy-timeout");
 
   assert.equal(reply.ok, false);
@@ -851,7 +931,7 @@ test("a proxy wait that ends with its owner needing sign-in rejects with that fa
   });
   await untilStatusRead(fake);
 
-  const used = await tickUntilReply(t, run, 12_500);
+  const used = await tickUntilReply(t, run, fake, 12_500);
   const reply = await run.feed.waitForReply("wait-sign-in");
 
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
@@ -886,7 +966,7 @@ test("a proxy timeout after its reconnect keeps the owning server", async (t) =>
   });
   await untilStatusRead(fake);
 
-  const used = await tickUntilReply(t, run, 12_500);
+  const used = await tickUntilReply(t, run, fake, 12_500);
   const reply = await run.feed.waitForReply("reconnected-timeout");
 
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
@@ -921,7 +1001,7 @@ test("a registered MCP call whose status read is slower than 1 s keeps its own e
   });
   await untilStatusRead(fake);
 
-  const used = await tickUntilReply(t, run, 3_000);
+  const used = await tickUntilReply(t, run, fake, 3_000);
   const reply = await run.feed.waitForReply("slow-read");
 
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
