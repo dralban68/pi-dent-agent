@@ -1,0 +1,29 @@
+id: no-empty-promise-catch
+snapshots:
+  "promise.catch(() => {\n  // Best effort.\n});\n":
+    labels:
+      - source: |-
+          promise.catch(() => {
+            // Best effort.
+          })
+        style: primary
+        start: 0
+        end: 42
+  "promise.catch(() => {});\n":
+    labels:
+      - source: promise.catch(() => {})
+        style: primary
+        start: 0
+        end: 23
+  "promise.catch((error) => null);\n":
+    labels:
+      - source: promise.catch((error) => null)
+        style: primary
+        start: 0
+        end: 30
+  "promise.catch((error) => undefined);\n":
+    labels:
+      - source: promise.catch((error) => undefined)
+        style: primary
+        start: 0
+        end: 35

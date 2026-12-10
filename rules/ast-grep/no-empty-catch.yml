@@ -1,0 +1,15 @@
+id: no-empty-catch
+language: TypeScript
+severity: warning
+message: A catch block swallows the error and carries on. Report the failure to the caller or the UI, or rethrow it.
+note: >-
+  dev repo standard, "No silent failure: a catch reports or rethrows, never just carries on."
+  A comment is not a report.
+rule:
+  any:
+    - pattern:
+        context: "try {} catch {}"
+        selector: catch_clause
+    - pattern:
+        context: "try {} catch ($ERROR) {}"
+        selector: catch_clause

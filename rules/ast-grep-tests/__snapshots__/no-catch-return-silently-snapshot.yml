@@ -1,0 +1,38 @@
+id: no-catch-return-silently
+snapshots:
+  "for (const item of items) {\n  try {\n    work(item);\n  } catch (error) {\n    continue;\n  }\n}\n":
+    labels:
+      - source: |-
+          catch (error) {
+              continue;
+            }
+        style: primary
+        start: 56
+        end: 89
+  "try {\n  work();\n} catch (error) {\n  return null;\n}\n":
+    labels:
+      - source: |-
+          catch (error) {
+            return null;
+          }
+        style: primary
+        start: 18
+        end: 50
+  "try {\n  work();\n} catch (error) {\n  return undefined;\n}\n":
+    labels:
+      - source: |-
+          catch (error) {
+            return undefined;
+          }
+        style: primary
+        start: 18
+        end: 55
+  "try {\n  work();\n} catch {\n  return;\n}\n":
+    labels:
+      - source: |-
+          catch {
+            return;
+          }
+        style: primary
+        start: 18
+        end: 37

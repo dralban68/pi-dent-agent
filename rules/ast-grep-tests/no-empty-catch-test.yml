@@ -1,0 +1,50 @@
+id: no-empty-catch
+valid:
+  - |
+    try {
+      work();
+    } catch (error) {
+      report(error);
+    }
+  - |
+    try {
+      work();
+    } catch {
+      report("work failed");
+    }
+  - |
+    try {
+      work();
+    } catch (error) {
+      throw error;
+    }
+  - |
+    // A nested empty block is not an empty catch block.
+    try {
+      work();
+    } catch (error) {
+      report(error);
+      for (;;) {}
+    }
+invalid:
+  - |
+    try {
+      work();
+    } catch {}
+  - |
+    try {
+      work();
+    } catch (error) {}
+  - |
+    // A comment is not a report.
+    try {
+      work();
+    } catch {
+      // Best effort.
+    }
+  - |
+    try {
+      work();
+    } catch (error) {
+      /* Nothing to do. */
+    }

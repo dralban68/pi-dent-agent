@@ -1,0 +1,32 @@
+id: no-empty-catch
+snapshots:
+  "// A comment is not a report.\ntry {\n  work();\n} catch {\n  // Best effort.\n}\n":
+    labels:
+      - source: |-
+          catch {
+            // Best effort.
+          }
+        style: primary
+        start: 48
+        end: 75
+  "try {\n  work();\n} catch (error) {\n  /* Nothing to do. */\n}\n":
+    labels:
+      - source: |-
+          catch (error) {
+            /* Nothing to do. */
+          }
+        style: primary
+        start: 18
+        end: 58
+  "try {\n  work();\n} catch (error) {}\n":
+    labels:
+      - source: catch (error) {}
+        style: primary
+        start: 18
+        end: 34
+  "try {\n  work();\n} catch {}\n":
+    labels:
+      - source: catch {}
+        style: primary
+        start: 18
+        end: 26
