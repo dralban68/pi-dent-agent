@@ -103,25 +103,28 @@ program; it reads and reports the declaration ([shape](#shape)).
 - `programs` is an array of at most 50 entries listing the programs the plugin's scripts start, each found on the `PATH` by its file name; a program is declared by name, never by a path.
   An entry is a plain JSON object:
 
-  | Key       | Contract                                                                                                                                   |
-  | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-  | `name`    | Required, string matching `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`: the file name the script starts.                                           |
-  | `purpose` | Optional, string of 1 to 200 characters (UTF-16 code units) after trimming white space at both ends: what the plugin uses the program for. |
-  | `url`     | Optional, string of at most 2048 characters that parses as an `https:` URL: where to get the program.                                      |
+  | Key       | Contract                                                                                                                                                |
+  | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `name`    | Required, string matching `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`: the file name the script starts.                                                        |
+  | `purpose` | Optional, string of 1 to 200 characters (UTF-16 code units) after trimming white space at both ends: what the plugin uses the program for.              |
+  | `url`     | Optional, string of at most 2048 characters that contains no white space and parses as an `https:` URL with a non-empty host: where to get the program. |
 
   An entry is valid when it is such an object with every present key valid. No two entries have
   the same `name`. An empty `programs` is valid and is not an absent one: it states that the
   scripts start no program beyond the plugin's own files and what the host provides.
 
-- Character counts in this section are in UTF-16 code units.
+- Character counts in this section are in UTF-16 code units. The key order of an object is its
+  parsed object's own-key order: keys that are array indices (`0` to `4294967294` in canonical
+  decimal form) in ascending numeric order, then the other keys in manifest order.
 - An unknown key inside `dependencies`, or inside a `programs` entry, follows the unknown-key rule
   ([config-file.md, format](config-file.md#format)); its diagnostic names the plugin manifest,
   and the object is `dependencies` or `dependencies.programs[<n>]`, `<n>` counting from 1. Such a
-  key does not make the declaration invalid.
+  key does not make the declaration invalid. The unknown keys of one object are listed in its key
+  order.
 - A `dependencies` that is not valid MUST be ignored whole, as if absent, with one diagnostic
   `plugins: <manifest>: invalid dependencies ignored: <reason>`, `<manifest>` the plugin
   manifest's absolute path; the plugin still loads. The checks run in the order below, `packages`
-  entries in the manifest's key order and `programs` entries in array order, and `<reason>` is
+  entries in key order and `programs` entries in array order, and `<reason>` is
   the text of the first that fails:
 
   | Check fails                                  | `<reason>`                                                                                           |
@@ -136,10 +139,11 @@ program; it reads and reports the declaration ([shape](#shape)).
   | an entry is not valid                        | `programs: entry <n> is not valid`, `<n>` counting from 1                                            |
   | a `name` repeats an earlier entry's          | `programs names <name> twice`, `<name>` as a JSON string                                             |
 
-  The `packages` entries are checked one at a time, in the manifest's key order, each its name
+  The `packages` entries are checked one at a time, in key order, each its name
   before its version. Every `programs` entry is checked for validity, in array order, before any
   `name` is checked for repeats. The unknown-key diagnostics of a declaration that is not valid
-  are not produced; those of a valid one follow the manifest's key order, `dependencies` first.
+  are not produced; those of a valid one come in this order: that of `dependencies`, then those of the `programs`
+  entries in array order.
 
 > Note (non-normative): exact versions only, because the manifest is the one place the author pins
 > anything: a range would be resolved anew on every computer, unseen.
@@ -606,6 +610,8 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
   not specified.
 - Whether a declared package is installed, and what a call of a plugin whose declared packages
   are not installed reports, are not specified yet ([plugin dependencies](#plugin-dependencies)).
+- Two declared package names that differ only in letter case are both accepted, though on a
+  case-insensitive file system they name one `node_modules` directory.
 - A plugin command invoked while the session's compaction is in progress: the host refuses the
   prompt whatever the delivery, and reports the refusal as its own extension error rather than the
   notification of [slash commands](#slash-commands).
