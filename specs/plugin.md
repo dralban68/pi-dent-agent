@@ -136,8 +136,10 @@ program; it reads and reports the declaration ([shape](#shape)).
   | an entry is not valid                        | `programs: entry <n> is not valid`, `<n>` counting from 1                                            |
   | a `name` repeats an earlier entry's          | `programs names <name> twice`, `<name>` as a JSON string                                             |
 
-  For one `packages` entry the name check runs before the version check. The unknown-key
-  diagnostics of a declaration that is not valid are not produced.
+  The `packages` entries are checked one at a time, in the manifest's key order, each its name
+  before its version. Every `programs` entry is checked for validity, in array order, before any
+  `name` is checked for repeats. The unknown-key diagnostics of a declaration that is not valid
+  are not produced; those of a valid one follow the manifest's key order, `dependencies` first.
 
 > Note (non-normative): exact versions only, because the manifest is the one place the author pins
 > anything: a range would be resolved anew on every computer, unseen.
