@@ -172,6 +172,7 @@ test("manifest: known keys load; unknown keys produce one diagnostic and are ign
         description: "d",
         version: "1",
         author: "a",
+        permissions: ["identity"],
         tools: ["x"],
         anything: { nested: true },
       }),
