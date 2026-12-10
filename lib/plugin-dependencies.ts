@@ -1,0 +1,182 @@
+import { type Diagnostic, isPlainObject } from "./util.ts";
+
+/**
+ * The plugin dependencies of one manifest (specs/plugin.md#plugin-dependencies): npm packages at
+ * exact versions and the programs a plugin's scripts start, read from the manifest's
+ * `dependencies` key and reported by the plugin inventory (specs/plugin.md#shape). Nothing here
+ * installs, downloads, or looks up a declared package or program.
+ */
+
+/** One `packages` entry of a valid declaration (specs/plugin.md#plugin-dependencies). */
+export interface PluginDependencyPackage {
+  name: string;
+  version: string;
+}
+
+/** One `programs` entry of a valid declaration, `purpose` trimmed and absent optional keys nulled. */
+export interface PluginProgram {
+  name: string;
+  purpose: string | null;
+  url: string | null;
+}
+
+/** A manifest's plugin dependencies, valid or not (specs/plugin.md#shape). */
+export interface PluginDependencies {
+  packages: PluginDependencyPackage[];
+  programs: PluginProgram[] | null;
+  /** The reason an invalid `dependencies` was ignored; null when it is valid or absent. */
+  problem: string | null;
+}
+
+const DEPENDENCIES_KEYS = ["packages", "programs"];
+const PROGRAM_KEYS = ["name", "purpose", "url"];
+const PACKAGES_MAX = 200;
+const PROGRAMS_MAX = 50;
+const PACKAGE_NAME_MAX = 214;
+const PACKAGE_NAME = /^(?:@[A-Za-z0-9][A-Za-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*$/;
+const VERSION_MAX = 256;
+/** The [SemVer] grammar's `<valid semver>` without build metadata: no range, tag, or URL. */
+const EXACT_VERSION =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?$/;
+const PROGRAM_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
+const PURPOSE_MAX = 200;
+const URL_MAX = 2048;
+
+/** Whether `name` is a package name (specs/plugin.md#plugin-dependencies). */
+function isPackageName(name: string): boolean {
+  if (name.length > PACKAGE_NAME_MAX || !PACKAGE_NAME.test(name)) return false;
+  const slash = name.lastIndexOf("/");
+  const base = slash === -1 ? name : name.slice(slash + 1);
+  return base.toLowerCase() !== "node_modules";
+}
+
+/** Whether `value` is an exact version: `<valid semver>` of at most 256 characters, no build metadata. */
+function isExactVersion(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= VERSION_MAX &&
+    !value.includes("+") &&
+    EXACT_VERSION.test(value)
+  );
+}
+
+/** Whether `value` is a string of at most 2048 characters parsing as an `https:` URL. */
+function isHttpsUrl(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > URL_MAX) return false;
+  if (/\s/.test(value)) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" && parsed.hostname !== "";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One `programs` entry shaped as the inventory reports it, or undefined when it is not valid
+ * (specs/plugin.md#plugin-dependencies). Unknown keys do not make it invalid.
+ */
+function parseProgram(value: unknown): PluginProgram | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const name = value.name;
+  if (typeof name !== "string" || !PROGRAM_NAME.test(name)) return undefined;
+  let purpose: string | null = null;
+  if (value.purpose !== undefined) {
+    if (typeof value.purpose !== "string") return undefined;
+    purpose = value.purpose.trim();
+    if (purpose.length < 1 || purpose.length > PURPOSE_MAX) return undefined;
+  }
+  let url: string | null = null;
+  if (value.url !== undefined) {
+    if (!isHttpsUrl(value.url)) return undefined;
+    url = value.url;
+  }
+  return { name, purpose, url };
+}
+
+/**
+ * Parse a manifest's `dependencies` key (specs/plugin.md#plugin-dependencies): the valid
+ * declaration, or an empty one carrying the reason it was ignored, with the plugin still
+ * loading. An invalid declaration reports one diagnostic and none of its unknown-key
+ * diagnostics; unknown keys of a valid one are reported, `dependencies` first.
+ */
+export function parsePluginDependencies(
+  raw: unknown,
+  manifestPath: string,
+  diagnostics: Diagnostic[],
+): PluginDependencies {
+  const empty = (problem: string | null): PluginDependencies => ({
+    packages: [],
+    programs: null,
+    problem,
+  });
+  const invalid = (reason: string): PluginDependencies => {
+    diagnostics.push({
+      level: "warning",
+      message: `plugins: ${manifestPath}: invalid dependencies ignored: ${reason}`,
+    });
+    return empty(reason);
+  };
+  if (raw === undefined) return empty(null);
+  if (!isPlainObject(raw)) return invalid("not an object");
+  // Unknown-key diagnostics belong to a declaration that is valid: collect them, report last.
+  const unknownMessages: string[] = [];
+  const unknownDependencies = Object.keys(raw).filter((key) => !DEPENDENCIES_KEYS.includes(key));
+  if (unknownDependencies.length > 0) {
+    unknownMessages.push(`dependencies: unknown keys ${unknownDependencies.join(", ")} ignored`);
+  }
+
+  const rawPackages = raw.packages;
+  const packages: PluginDependencyPackage[] = [];
+  if (rawPackages !== undefined) {
+    if (!isPlainObject(rawPackages)) return invalid("packages is not an object");
+    const names = Object.keys(rawPackages);
+    if (names.length > PACKAGES_MAX) return invalid("packages has more than 200 entries");
+    for (const name of names) {
+      if (!isPackageName(name)) {
+        return invalid(`packages: ${JSON.stringify(name)} is not a package name`);
+      }
+      const version = rawPackages[name];
+      if (!isExactVersion(version)) {
+        return invalid(
+          `packages: ${JSON.stringify(name)} has the version ${JSON.stringify(version)}, which is not an exact version`,
+        );
+      }
+      packages.push({ name, version });
+    }
+  }
+
+  const rawPrograms = raw.programs;
+  let programs: PluginProgram[] | null = null;
+  if (rawPrograms !== undefined) {
+    if (!Array.isArray(rawPrograms)) return invalid("programs is not an array");
+    if (rawPrograms.length > PROGRAMS_MAX) return invalid("programs has more than 50 entries");
+    const entries: PluginProgram[] = [];
+    for (const [index, entry] of rawPrograms.entries()) {
+      const program = parseProgram(entry);
+      if (program === undefined) return invalid(`programs: entry ${index + 1} is not valid`);
+      entries.push(program);
+      if (isPlainObject(entry)) {
+        const unknown = Object.keys(entry).filter((key) => !PROGRAM_KEYS.includes(key));
+        if (unknown.length > 0) {
+          unknownMessages.push(
+            `dependencies.programs[${index + 1}]: unknown keys ${unknown.join(", ")} ignored`,
+          );
+        }
+      }
+    }
+    const seen = new Set<string>();
+    for (const program of entries) {
+      if (seen.has(program.name)) {
+        return invalid(`programs names ${JSON.stringify(program.name)} twice`);
+      }
+      seen.add(program.name);
+    }
+    programs = entries;
+  }
+
+  for (const message of unknownMessages) {
+    diagnostics.push({ level: "warning", message: `plugins: ${manifestPath}: ${message}` });
+  }
+  return { packages, programs, problem: null };
+}

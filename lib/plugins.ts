@@ -15,6 +15,7 @@ import {
   readConfigDetailed,
   unknownKeysMessage,
 } from "./config.ts";
+import { parsePluginDependencies, type PluginDependencies } from "./plugin-dependencies.ts";
 import { type Diagnostic, errorCode, errorMessage, isPlainObject } from "./util.ts";
 
 /**
@@ -86,6 +87,7 @@ const MANIFEST_KEYS = [
   "displayName",
   "icon",
   "mcpServers",
+  "dependencies",
 ];
 const MCP_SERVER_KEYS = ["url", "headers", "auth", "oauth", "description"];
 const MCP_OAUTH_KEYS = ["clientId", "scope", "callbackUrl"];
@@ -302,6 +304,8 @@ export interface PluginManifest {
   icon?: string;
   /** Validated `mcpServers` entries in UTF-16 key order. */
   mcpServers: PluginMcpServer[];
+  /** The `dependencies` declaration, present and valid or not (specs/plugin.md#plugin-dependencies). */
+  dependencies: PluginDependencies;
 }
 
 const DISPLAY_NAME_MAX = 60;
@@ -380,7 +384,9 @@ function readManifest(dir: string, diagnostics: Diagnostic[]): PluginManifest | 
     skip(diagnostics, dir, "plugin.json lacks a valid name");
     return undefined;
   }
-  const mcpServers = parseMcpServers(parsed.mcpServers, join(dir, "plugin.json"), diagnostics);
+  const manifestPath = join(dir, "plugin.json");
+  const mcpServers = parseMcpServers(parsed.mcpServers, manifestPath, diagnostics);
+  const dependencies = parsePluginDependencies(parsed.dependencies, manifestPath, diagnostics);
   return {
     name: parsed.name,
     description: parsed.description,
@@ -389,6 +395,7 @@ function readManifest(dir: string, diagnostics: Diagnostic[]): PluginManifest | 
     ...(displayName === undefined ? {} : { displayName }),
     ...(icon === undefined ? {} : { icon }),
     mcpServers,
+    dependencies,
   };
 }
 
