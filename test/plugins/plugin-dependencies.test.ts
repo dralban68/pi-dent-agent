@@ -556,3 +556,90 @@ test("specs/plugin.md#plugin-dependencies: an invalid declaration reports none o
     );
   });
 });
+
+test("specs/plugin.md#plugin-dependencies: a programs failure also empties packages", () => {
+  withFixture((fixture) => {
+    const manifest = writePlugin(fixture.cwd, "half", {
+      name: "half",
+      dependencies: { packages: { telegram: "2.26.22" }, programs: "ffmpeg" },
+    });
+    const { diagnostics, inventory } = inspect(fixture.cwd);
+    assert.deepEqual(
+      diagnostics.map((d) => d.message),
+      [ignoredMessage(manifest, "programs is not an array")],
+    );
+    assert.deepEqual(admitted(inventory).dependencies, {
+      packages: [],
+      programs: null,
+      problem: "programs is not an array",
+    });
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: packages entries are checked one at a time, name before version", () => {
+  withFixture((fixture) => {
+    const manifest = writePlugin(fixture.cwd, "order", {
+      name: "order",
+      dependencies: { packages: { good: "latest", "bad name": "1.0.0" } },
+    });
+    const { diagnostics } = inspect(fixture.cwd);
+    assert.deepEqual(
+      diagnostics.map((d) => d.message),
+      [
+        ignoredMessage(
+          manifest,
+          'packages: "good" has the version "latest", which is not an exact version',
+        ),
+      ],
+    );
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: key order puts array-index keys first, ascending", () => {
+  withFixture((fixture) => {
+    const manifest = writePlugin(fixture.cwd, "idx", { name: "idx" });
+    writeFileSync(
+      manifest,
+      '{"name":"idx","dependencies":{"zz":1,"7":2,"packages":{"zz":"latest","123":"latest"}}}',
+      "utf8",
+    );
+    const { diagnostics } = inspect(fixture.cwd);
+    assert.deepEqual(
+      diagnostics.map((d) => d.message),
+      [
+        ignoredMessage(
+          manifest,
+          'packages: "123" has the version "latest", which is not an exact version',
+        ),
+      ],
+    );
+    writeFileSync(manifest, '{"name":"idx","dependencies":{"zz":1,"7":2}}', "utf8");
+    assert.deepEqual(
+      inspect(fixture.cwd).diagnostics.map((d) => d.message),
+      [`plugins: ${manifest}: dependencies: unknown keys 7, zz ignored`],
+    );
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: a url with white space or no host makes the entry invalid", () => {
+  withFixture((fixture) => {
+    for (const url of [
+      " https://a.example",
+      "https://a.\texample",
+      "http://a.example",
+      "https://",
+    ]) {
+      const manifest = writePlugin(fixture.cwd, "url", {
+        name: "url",
+        dependencies: { programs: [{ name: "ffmpeg", url }] },
+      });
+      const { diagnostics, inventory } = inspect(fixture.cwd);
+      assert.deepEqual(
+        diagnostics.map((d) => d.message),
+        [ignoredMessage(manifest, "programs: entry 1 is not valid")],
+        url,
+      );
+      assert.equal(admitted(inventory).dependencies.problem, "programs: entry 1 is not valid");
+    }
+  });
+});
