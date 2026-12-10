@@ -336,7 +336,7 @@ test("read of a rebuilt row whose result file is unreadable is a tool error and 
   }
 });
 
-test("read of an interrupted row returns the resume line and never consumes it", async () => {
+test("read of an interrupted row returns the resume line and consumes it", async () => {
   const registry = reg();
   const row = interruptedRow("aaaa0001");
   registry.rebuild([row]);
@@ -358,6 +358,6 @@ test("read of an interrupted row returns the resume line and never consumes it",
       taskId: "aaaa0001",
       status: "interrupted",
     });
-    assert.equal(row.consumed, false);
+    assert.equal(row.consumed, true, "the read takes the row off the task tree widget");
   }
 });

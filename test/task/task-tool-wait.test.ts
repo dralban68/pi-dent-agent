@@ -128,7 +128,7 @@ test("wait expires at the deadline with the verbatim error and leaves the row ru
   assert.equal(followUp.isError, undefined);
 });
 
-test("wait on an interrupted row returns the resume line at once and does not consume", async () => {
+test("wait on an interrupted row returns the resume line at once and consumes it", async () => {
   const registry = reg();
   const row = interruptedRow("aaaa0001");
   registry.rebuild([row]);
@@ -140,7 +140,7 @@ test("wait on an interrupted row returns the resume line at once and does not co
     taskId: "aaaa0001",
     status: "interrupted",
   });
-  assert.equal(row.consumed, false, "an interrupted row is never consumed");
+  assert.equal(row.consumed, true, "the wait consumes it as a read does");
 });
 
 test("wait with an unknown taskId is a tool error (specs/task-tool.md#parameter-schema)", async () => {

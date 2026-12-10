@@ -59,7 +59,9 @@ Returns a point-in-time snapshot of `taskId`:
 - While `status` is `"running"`: returns the `line` of each progress projection entry, one line each, or
   `(running, no output yet)` when it is empty.
 - While `status` is `"interrupted"`: returns the single line
-  `(interrupted, resume with Agent resume=<taskId>)` and MUST NOT `consume` the row.
+  `(interrupted, resume with Agent resume=<taskId>)` and MUST `consume` the row, so it leaves the
+  [task tree widget](task.md#task-tree-widget); consuming does not stop a
+  [`resume`](agent-tool.md#resume) from resolving it.
 - When `status` is `"completed" | "failed" | "cancelled"`: returns the row's settled result
   text — verbatim while the row carries no `resultPath`; with one, the preview: the first
   10 and last 10 lines of the text (all lines, with no omission line, when it has at
@@ -81,8 +83,7 @@ Returns a point-in-time snapshot of `taskId`:
   error the read threw, or that error converted to a string when it carries no string
   `message`. Such a read MUST NOT `consume` the row.
 - Every read that is not an error MUST carry `details` `{ action: "read", taskId, status, resultPath? }`.
-  A read of a settled and not `interrupted` row that returns the row's text MUST also `consume` the
-  row.
+  A read of a settled row that returns the row's text MUST also `consume` the row.
 
 ### 2.2 `kill` {#kill}
 
