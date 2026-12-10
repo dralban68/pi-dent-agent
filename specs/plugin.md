@@ -100,15 +100,14 @@ program; it reads and reports the declaration ([shape](#shape)).
   - An exact version is a string of at most 256 characters that is a version of [SemVer] with no
     build metadata: it matches the [SemVer] grammar's `<valid semver>` and contains no `+`. A
     range (`^1.2.3`, `1.x`, `*`), a tag (`latest`) and a URL are not exact versions.
-- `programs` is an array of at most 50 entries listing the programs the plugin's scripts start.
+- `programs` is an array of at most 50 entries listing the programs the plugin's scripts start, each found on the `PATH` by its file name; a program is declared by name, never by a path.
   An entry is a plain JSON object:
 
-  | Key       | Contract                                                                                                                                                                                                                            |
-  | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `name`    | Required, string matching `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`: the file name the script starts.                                                                                                                                    |
-  | `purpose` | Optional, string of 1 to 200 characters (UTF-16 code units) after trimming white space at both ends: what the plugin uses the program for.                                                                                          |
-  | `url`     | Optional, string of at most 2048 characters that parses as an `https:` URL: where to get the program.                                                                                                                               |
-  | `dirs`    | Optional, array of 1 to 8 strings, each of at most 1024 characters and an absolute path: starting with `/`, or with an ASCII letter, `:`, and `\` or `/`. `~` is not expanded. The directories a script looks in beside the `PATH`. |
+  | Key       | Contract                                                                                                                                   |
+  | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+  | `name`    | Required, string matching `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`: the file name the script starts.                                           |
+  | `purpose` | Optional, string of 1 to 200 characters (UTF-16 code units) after trimming white space at both ends: what the plugin uses the program for. |
+  | `url`     | Optional, string of at most 2048 characters that parses as an `https:` URL: where to get the program.                                      |
 
   An entry is valid when it is such an object with every present key valid. No two entries have
   the same `name`. An empty `programs` is valid and is not an absent one: it states that the
@@ -469,11 +468,11 @@ A resource is an object:
 
 The dependencies object:
 
-| Field      | Type             | Value                                                                                                                                                                                                                                                                                                           |
-| ---------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages` | array            | `{ name, version }` per entry of a valid `packages`, in ascending UTF-16 code-unit order of `name`; empty when `packages` is absent or `dependencies` is absent or not valid.                                                                                                                                   |
-| `programs` | array or `null`  | `{ name, purpose, url, dirs }` per entry of a valid `programs`, in array order: `purpose` trimmed, or `null` when absent; `url` verbatim, or `null` when absent; `dirs` verbatim, or `[]` when absent. `[]` for an empty `programs`. `null` when `programs` is absent or `dependencies` is absent or not valid. |
-| `problem`  | string or `null` | The `<reason>` of the diagnostic that ignored a `dependencies` that is not valid; `null` when `dependencies` is valid or absent.                                                                                                                                                                                |
+| Field      | Type             | Value                                                                                                                                                                                                                                                               |
+| ---------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages` | array            | `{ name, version }` per entry of a valid `packages`, in ascending UTF-16 code-unit order of `name`; empty when `packages` is absent or `dependencies` is absent or not valid.                                                                                       |
+| `programs` | array or `null`  | `{ name, purpose, url }` per entry of a valid `programs`, in array order: `purpose` trimmed, or `null` when absent; `url` verbatim, or `null` when absent. `[]` for an empty `programs`. `null` when `programs` is absent or `dependencies` is absent or not valid. |
+| `problem`  | string or `null` | The `<reason>` of the diagnostic that ignored a `dependencies` that is not valid; `null` when `dependencies` is valid or absent.                                                                                                                                    |
 
 An MCP server is an object:
 
