@@ -1,0 +1,33 @@
+{
+  "entry": [
+    "index.ts",
+    "lib/search-worker.ts",
+    "lib/script-worker.ts",
+    "lib/strip-types-hook.mjs",
+    "scripts/*.ts",
+    "evals/*/run.ts",
+    "test/**/*.test.ts",
+    "perf/**/*.test.ts"
+  ],
+  "project": ["**/*.{ts,mts,mjs,js}"],
+  "ignoreDependencies": [
+    "cheerio",
+    "csv-parse",
+    "csv-stringify",
+    "fast-xml-parser",
+    "file-type",
+    "glob",
+    "gray-matter",
+    "ini",
+    "js-yaml",
+    "jsonc-parser",
+    "jszip",
+    "semver",
+    "smol-toml",
+    "pi-anthropic-oauth",
+    "pi-dent-purse",
+    "pi-dent-terms",
+    "pi-dent-web-fetch",
+    "pi-dent-web-search"
+  ]
+}
