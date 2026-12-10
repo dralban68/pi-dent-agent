@@ -319,9 +319,6 @@ export function readPluginInventory(cwd: string): PluginInventory {
           description: server.description ?? null,
         })),
         dependencies: {
-          packages: candidate.manifest.dependencies.packages
-            .map((entry) => ({ name: entry.name, version: entry.version }))
-            .toSorted((a, b) => byCodeUnit(a.name, b.name)),
           programs:
             candidate.manifest.dependencies.programs === null
               ? null

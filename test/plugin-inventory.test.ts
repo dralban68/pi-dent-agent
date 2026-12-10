@@ -172,7 +172,7 @@ test("inventory: an admitted plugin lists every manifest field, context flag, an
         { name: "scripts/run.js", description: null, file: "scripts/run.js" },
       ],
       mcpServers: [],
-      dependencies: { packages: [], programs: null, problem: null },
+      dependencies: { programs: null, problem: null },
     });
     const bareCandidate = candidateOf(inventory, "z-bare");
     assert.equal(bareCandidate.root, bare);
@@ -190,7 +190,7 @@ test("inventory: an admitted plugin lists every manifest field, context flag, an
       skills: [],
       scripts: [],
       mcpServers: [],
-      dependencies: { packages: [], programs: null, problem: null },
+      dependencies: { programs: null, problem: null },
     });
   });
 });
@@ -219,7 +219,7 @@ test("inventory: manifest author shapes; non-string description and version are 
       skills: [],
       scripts: [],
       mcpServers: [],
-      dependencies: { packages: [], programs: null, problem: null },
+      dependencies: { programs: null, problem: null },
     });
     writeFileSync(
       join(dir, "plugin.json"),
