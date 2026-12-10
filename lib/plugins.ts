@@ -88,6 +88,8 @@ const MANIFEST_KEYS = [
   "icon",
   "mcpServers",
   "dependencies",
+  // Read by the plugin's UI host, not by pi-dent-agent (specs/plugin.md#plugin-manifest).
+  "permissions",
 ];
 const MCP_SERVER_KEYS = ["url", "headers", "auth", "oauth", "description"];
 const MCP_OAUTH_KEYS = ["clientId", "scope", "callbackUrl"];
