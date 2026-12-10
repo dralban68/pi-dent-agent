@@ -31,15 +31,16 @@ which are not plugin resources.
 
 ## 2. Plugin manifest {#plugin-manifest}
 
-| Field         | Contract                                                                                                        |
-| ------------- | --------------------------------------------------------------------------------------------------------------- |
-| `name`        | Required, string. The plugin's namespace: non-empty, no whitespace, `:`, or `/`.                                |
-| `description` | Optional, string; a non-string value is ignored.                                                                |
-| `version`     | Optional, string; a non-string value is ignored.                                                                |
-| `author`      | Optional, string or `{ "name"?: string, "email"?: string }`; other values are ignored.                          |
-| `displayName` | Optional, string: the human label, 1 to 60 code points after trimming, no control character or line terminator. |
-| `icon`        | Optional, string: a text glyph, 1 to 16 code points, no white space or control character.                       |
-| `mcpServers`  | Optional, JSON object mapping a server name to an HTTPS MCP server declaration.                                 |
+| Field          | Contract                                                                                                                                        |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | Required, string. The plugin's namespace: non-empty, no whitespace, `:`, or `/`.                                                                |
+| `description`  | Optional, string; a non-string value is ignored.                                                                                                |
+| `version`      | Optional, string; a non-string value is ignored.                                                                                                |
+| `author`       | Optional, string or `{ "name"?: string, "email"?: string }`; other values are ignored.                                                          |
+| `displayName`  | Optional, string: the human label, 1 to 60 code points after trimming, no control character or line terminator.                                 |
+| `icon`         | Optional, string: a text glyph, 1 to 16 code points, no white space or control character.                                                       |
+| `mcpServers`   | Optional, JSON object mapping a server name to an HTTPS MCP server declaration.                                                                 |
+| `dependencies` | Optional, JSON object: what the plugin's scripts need beyond the plugin's own files and the host ([plugin dependencies](#plugin-dependencies)). |
 
 - `plugin.json` is parsed as JSON ([RFC 8259]); a comment is a parse failure.
 - A plugin manifest that fails to parse, or lacks a valid `name`, MUST cause the plugin to
@@ -77,7 +78,70 @@ which are not plugin resources.
     to be skipped with one diagnostic.
   - `description` (optional string): a non-string value is ignored.
 - A plugin manifest declares no other capabilities: a plugin contributes only the [plugin layout](#plugin-layout)
-  resources and [plugin MCP servers](#mcp-servers) MCP servers.
+  resources and [plugin MCP servers](#mcp-servers) MCP servers. Its `dependencies` declares
+  needs, not capabilities ([plugin dependencies](#plugin-dependencies)).
+
+### 2.1 Plugin dependencies {#plugin-dependencies}
+
+The plugin dependencies are what a plugin's scripts need beyond the plugin's own files and the
+host: npm packages at exact versions, and programs they start. The manifest key `dependencies`
+declares them, and nothing else does: no `package.json` or lockfile of the plugin is read for
+them. pi-dent-agent MUST NOT install or download a declared package or look up a declared
+program; it reads and reports the declaration ([shape](#shape)).
+
+- `dependencies`, when present, is valid when it is a plain JSON object whose `packages` and
+  `programs`, each optional, are valid as below.
+- `packages` is a plain JSON object of at most 200 entries mapping a package name to an exact
+  version.
+  - A package name is a string of at most 214 characters matching
+    `^(?:@[A-Za-z0-9][A-Za-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*$` whose part after its `/`,
+    or the whole string when it has none, is not `node_modules` compared without regard to ASCII
+    case.
+  - An exact version is a string of at most 256 characters that is a version of [SemVer] with no
+    build metadata: it matches the [SemVer] grammar's `<valid semver>` and contains no `+`. A
+    range (`^1.2.3`, `1.x`, `*`), a tag (`latest`) and a URL are not exact versions.
+- `programs` is an array of at most 50 entries listing the programs the plugin's scripts start.
+  An entry is a plain JSON object:
+
+  | Key       | Contract                                                                                                                                                                                                                            |
+  | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `name`    | Required, string matching `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`: the file name the script starts.                                                                                                                                    |
+  | `purpose` | Optional, string of 1 to 200 characters (UTF-16 code units) after trimming white space at both ends: what the plugin uses the program for.                                                                                          |
+  | `url`     | Optional, string of at most 2048 characters that parses as an `https:` URL: where to get the program.                                                                                                                               |
+  | `dirs`    | Optional, array of 1 to 8 strings, each of at most 1024 characters and an absolute path: starting with `/`, or with an ASCII letter, `:`, and `\` or `/`. `~` is not expanded. The directories a script looks in beside the `PATH`. |
+
+  An entry is valid when it is such an object with every present key valid. No two entries have
+  the same `name`. An empty `programs` is valid and is not an absent one: it states that the
+  scripts start no program beyond the plugin's own files and what the host provides.
+
+- Character counts in this section are in UTF-16 code units.
+- An unknown key inside `dependencies`, or inside a `programs` entry, follows the unknown-key rule
+  ([config-file.md, format](config-file.md#format)); its diagnostic names the plugin manifest,
+  and the object is `dependencies` or `dependencies.programs[<n>]`, `<n>` counting from 1. Such a
+  key does not make the declaration invalid.
+- A `dependencies` that is not valid MUST be ignored whole, as if absent, with one diagnostic
+  `plugins: <manifest>: invalid dependencies ignored: <reason>`, `<manifest>` the plugin
+  manifest's absolute path; the plugin still loads. The checks run in the order below, `packages`
+  entries in the manifest's key order and `programs` entries in array order, and `<reason>` is
+  the text of the first that fails:
+
+  | Check fails                                  | `<reason>`                                                                                           |
+  | -------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+  | `dependencies` is not a plain object         | `not an object`                                                                                      |
+  | `packages` is present and not a plain object | `packages is not an object`                                                                          |
+  | `packages` has more than 200 entries         | `packages has more than 200 entries`                                                                 |
+  | an entry's key is not a package name         | `packages: <name> is not a package name`, `<name>` the key as a JSON string                          |
+  | an entry's value is not an exact version     | `packages: <name> has the version <version>, which is not an exact version`, both in their JSON form |
+  | `programs` is present and not an array       | `programs is not an array`                                                                           |
+  | `programs` has more than 50 entries          | `programs has more than 50 entries`                                                                  |
+  | an entry is not valid                        | `programs: entry <n> is not valid`, `<n>` counting from 1                                            |
+  | a `name` repeats an earlier entry's          | `programs names <name> twice`, `<name>` as a JSON string                                             |
+
+  For one `packages` entry the name check runs before the version check. The unknown-key
+  diagnostics of a declaration that is not valid are not produced.
+
+> Note (non-normative): exact versions only, because the manifest is the one place the author pins
+> anything: a range would be resolved anew on every computer, unseen.
 
 ## 3. Identity and namespace {#identity-namespace}
 
@@ -378,21 +442,22 @@ A candidate is an object:
 
 An admitted plugin is an object:
 
-| Field         | Type                     | Value                                                                                                                                                                                                            |
-| ------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `namespace`   | string                   | The namespace ([identity and namespace](#identity-namespace)).                                                                                                                                                   |
-| `description` | string or `null`         | The plugin manifest's `description` when it is a string ([plugin manifest](#plugin-manifest)); `null` otherwise.                                                                                                 |
-| `version`     | string or `null`         | The plugin manifest's `version` when it is a string; `null` otherwise.                                                                                                                                           |
-| `author`      | string, object or `null` | The plugin manifest's `author` when it is a string. When it is an object, an object with exactly `name` and `email`, each that key's value when it is a string and `null` otherwise. `null` in every other case. |
-| `displayName` | string or `null`         | The plugin manifest's valid `displayName`, trimmed; `null` when absent or invalid.                                                                                                                               |
-| `icon`        | string or `null`         | The plugin manifest's valid `icon`; `null` when absent or invalid.                                                                                                                                               |
-| `context`     | boolean                  | `true` when the plugin has a plugin context ([plugin context](#plugin-context)).                                                                                                                                 |
-| `readme`      | string or `null`         | The plugin README ([plugin README](#plugin-readme)); `null` when there is none.                                                                                                                                  |
-| `commands`    | array of resources       | The commands [slash commands](#slash-commands) registers, in lexicographic order of file name. `name` is the command's name, `file` is `commands/<name>.md`.                                                     |
-| `agents`      | array of resources       | The plugin's entries of the agent catalog ([catalog composition](#catalog-composition)), in catalog order. `name` is the definition's `name` without the namespace, `file` is `agents/<file name>`.              |
-| `skills`      | array of resources       | The plugin's entries of the skill catalog ([catalog composition](#catalog-composition)), in catalog order. `name` is the skill's `name` without the namespace, `file` is `skills/<name>/SKILL.md`.               |
-| `scripts`     | array of resources       | The plugin scripts [plugin script listing](#script-listing) lists. `name` equals `file`; `description` is `null`.                                                                                                |
-| `mcpServers`  | array of MCP servers     | The valid `mcpServers` entries of [plugin manifest](#plugin-manifest), in lexicographic order of `name`.                                                                                                         |
+| Field          | Type                     | Value                                                                                                                                                                                                            |
+| -------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `namespace`    | string                   | The namespace ([identity and namespace](#identity-namespace)).                                                                                                                                                   |
+| `description`  | string or `null`         | The plugin manifest's `description` when it is a string ([plugin manifest](#plugin-manifest)); `null` otherwise.                                                                                                 |
+| `version`      | string or `null`         | The plugin manifest's `version` when it is a string; `null` otherwise.                                                                                                                                           |
+| `author`       | string, object or `null` | The plugin manifest's `author` when it is a string. When it is an object, an object with exactly `name` and `email`, each that key's value when it is a string and `null` otherwise. `null` in every other case. |
+| `displayName`  | string or `null`         | The plugin manifest's valid `displayName`, trimmed; `null` when absent or invalid.                                                                                                                               |
+| `icon`         | string or `null`         | The plugin manifest's valid `icon`; `null` when absent or invalid.                                                                                                                                               |
+| `context`      | boolean                  | `true` when the plugin has a plugin context ([plugin context](#plugin-context)).                                                                                                                                 |
+| `readme`       | string or `null`         | The plugin README ([plugin README](#plugin-readme)); `null` when there is none.                                                                                                                                  |
+| `commands`     | array of resources       | The commands [slash commands](#slash-commands) registers, in lexicographic order of file name. `name` is the command's name, `file` is `commands/<name>.md`.                                                     |
+| `agents`       | array of resources       | The plugin's entries of the agent catalog ([catalog composition](#catalog-composition)), in catalog order. `name` is the definition's `name` without the namespace, `file` is `agents/<file name>`.              |
+| `skills`       | array of resources       | The plugin's entries of the skill catalog ([catalog composition](#catalog-composition)), in catalog order. `name` is the skill's `name` without the namespace, `file` is `skills/<name>/SKILL.md`.               |
+| `scripts`      | array of resources       | The plugin scripts [plugin script listing](#script-listing) lists. `name` equals `file`; `description` is `null`.                                                                                                |
+| `mcpServers`   | array of MCP servers     | The valid `mcpServers` entries of [plugin manifest](#plugin-manifest), in lexicographic order of `name`.                                                                                                         |
+| `dependencies` | object                   | The plugin dependencies ([plugin dependencies](#plugin-dependencies)), per the dependencies table below; present on every admitted plugin, also when the manifest has no `dependencies`.                         |
 
 A resource is an object:
 
@@ -401,6 +466,14 @@ A resource is an object:
 | `name`        | string           | Per the table above.                                                                                                                             |
 | `description` | string or `null` | The description the command is registered with, or the catalog entry's description, verbatim; `null` when there is none.                         |
 | `file`        | string           | The path relative to the plugin root of the file the resource was found at in its folder, its segments joined by `/`, no symbolic link resolved. |
+
+The dependencies object:
+
+| Field      | Type             | Value                                                                                                                                                                                                                                                                                                           |
+| ---------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages` | array            | `{ name, version }` per entry of a valid `packages`, in ascending UTF-16 code-unit order of `name`; empty when `packages` is absent or `dependencies` is absent or not valid.                                                                                                                                   |
+| `programs` | array or `null`  | `{ name, purpose, url, dirs }` per entry of a valid `programs`, in array order: `purpose` trimmed, or `null` when absent; `url` verbatim, or `null` when absent; `dirs` verbatim, or `[]` when absent. `[]` for an empty `programs`. `null` when `programs` is absent or `dependencies` is absent or not valid. |
+| `problem`  | string or `null` | The `<reason>` of the diagnostic that ignored a `dependencies` that is not valid; `null` when `dependencies` is valid or absent.                                                                                                                                                                                |
 
 An MCP server is an object:
 
@@ -517,6 +590,8 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
 
 - [RFC 8259] The JavaScript Object Notation (JSON) Data Interchange Format (STD 90),
   T. Bray, Ed., 2017: the `plugin.json` syntax of [plugin layout](#plugin-layout) and [plugin manifest](#plugin-manifest).
+- [SemVer] Semantic Versioning 2.0.0, <https://semver.org/spec/v2.0.0.html>: the exact version
+  of [plugin dependencies](#plugin-dependencies).
 
 ## 16. Specification gaps {#gaps}
 
@@ -528,6 +603,8 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
 - A plugin named `skill` registers `/skill:<command>`, which the host runs before it expands
   `/skill:<name>` for a skill of the skill catalog; the shadowing of the host's skill command is
   not specified.
+- Whether a declared package is installed, and what a call of a plugin whose declared packages
+  are not installed reports, are not specified yet ([plugin dependencies](#plugin-dependencies)).
 - A plugin command invoked while the session's compaction is in progress: the host refuses the
   prompt whatever the delivery, and reports the refusal as its own extension error rather than the
   notification of [slash commands](#slash-commands).
