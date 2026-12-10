@@ -83,31 +83,22 @@ which are not plugin resources.
 
 ### 2.1 Plugin dependencies {#plugin-dependencies}
 
-The plugin dependencies are what a plugin's scripts need beyond the plugin's own files and the
-host: npm packages at exact versions, and programs they start. The manifest key `dependencies`
-declares them, and nothing else does: no `package.json` or lockfile of the plugin is read for
-them. pi-dent-agent MUST NOT install or download a declared package or look up a declared
-program; it reads and reports the declaration ([shape](#shape)).
+The plugin dependencies are the programs a plugin's scripts start beyond the plugin's own files
+and what the host provides. The manifest key `dependencies` declares them, and nothing else does.
+pi-dent-agent MUST NOT install, download, or look up a declared program; it reads and reports
+the declaration ([shape](#shape)).
 
-- `dependencies`, when present, is valid when it is a plain JSON object whose `packages` and
-  `programs`, each optional, are valid as below.
-- `packages` is a plain JSON object of at most 200 entries mapping a package name to an exact
-  version.
-  - A package name is a string of at most 214 characters matching
-    `^(?:@[A-Za-z0-9][A-Za-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*$` whose part after its `/`,
-    or the whole string when it has none, is not `node_modules` compared without regard to ASCII
-    case.
-  - An exact version is a string of at most 256 characters that is a version of [SemVer] with no
-    build metadata: it matches the [SemVer] grammar's `<valid semver>` and contains no `+`. A
-    range (`^1.2.3`, `1.x`, `*`), a tag (`latest`) and a URL are not exact versions.
-- `programs` is an array of at most 50 entries listing the programs the plugin's scripts start, each found on the `PATH` by its file name; a program is declared by name, never by a path.
-  An entry is a plain JSON object:
+- `dependencies`, when present, is valid when it is a plain JSON object whose `programs`,
+  optional, is valid as below.
+- `programs` is an array of at most 50 entries listing the programs the plugin's scripts start,
+  each found on the `PATH` by its file name; a program is declared by name, never by a path. An
+  entry is a plain JSON object:
 
-  | Key       | Contract                                                                                                                                   |
-  | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-  | `name`    | Required, string matching `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`: the file name the script starts.                                           |
-  | `purpose` | Optional, string of 1 to 200 characters (UTF-16 code units) after trimming white space at both ends: what the plugin uses the program for. |
-  | `url`     | Optional, string of at most 2048 characters that parses as an `https:` URL: where to get the program.                                      |
+  | Key       | Contract                                                                                                                                                |
+  | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `name`    | Required, string matching `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`: the file name the script starts.                                                        |
+  | `purpose` | Optional, string of 1 to 200 characters after trimming white space at both ends: what the plugin uses the program for.                                  |
+  | `url`     | Optional, string of at most 2048 characters that contains no white space and parses as an `https:` URL with a non-empty host: where to get the program. |
 
   An entry is valid when it is such an object with every present key valid. No two entries have
   the same `name`. An empty `programs` is valid and is not an absent one: it states that the
@@ -117,32 +108,26 @@ program; it reads and reports the declaration ([shape](#shape)).
 - An unknown key inside `dependencies`, or inside a `programs` entry, follows the unknown-key rule
   ([config-file.md, format](config-file.md#format)); its diagnostic names the plugin manifest,
   and the object is `dependencies` or `dependencies.programs[<n>]`, `<n>` counting from 1. Such a
-  key does not make the declaration invalid.
+  key does not make the declaration invalid. The unknown keys of one object are listed in the
+  order of its parsed object's own keys: array-index keys ascending, then the others in manifest
+  order.
 - A `dependencies` that is not valid MUST be ignored whole, as if absent, with one diagnostic
   `plugins: <manifest>: invalid dependencies ignored: <reason>`, `<manifest>` the plugin
-  manifest's absolute path; the plugin still loads. The checks run in the order below, `packages`
-  entries in the manifest's key order and `programs` entries in array order, and `<reason>` is
-  the text of the first that fails:
+  manifest's absolute path; the plugin still loads, and none of the declaration's unknown-key
+  diagnostics is produced. The checks run in the order below, and `<reason>` is the text of the
+  first that fails; every `programs` entry is checked for validity, in array order, before any
+  `name` is checked for repeats:
 
-  | Check fails                                  | `<reason>`                                                                                           |
-  | -------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-  | `dependencies` is not a plain object         | `not an object`                                                                                      |
-  | `packages` is present and not a plain object | `packages is not an object`                                                                          |
-  | `packages` has more than 200 entries         | `packages has more than 200 entries`                                                                 |
-  | an entry's key is not a package name         | `packages: <name> is not a package name`, `<name>` the key as a JSON string                          |
-  | an entry's value is not an exact version     | `packages: <name> has the version <version>, which is not an exact version`, both in their JSON form |
-  | `programs` is present and not an array       | `programs is not an array`                                                                           |
-  | `programs` has more than 50 entries          | `programs has more than 50 entries`                                                                  |
-  | an entry is not valid                        | `programs: entry <n> is not valid`, `<n>` counting from 1                                            |
-  | a `name` repeats an earlier entry's          | `programs names <name> twice`, `<name>` as a JSON string                                             |
+  | Check fails                            | `<reason>`                                                |
+  | -------------------------------------- | --------------------------------------------------------- |
+  | `dependencies` is not a plain object   | `not an object`                                           |
+  | `programs` is present and not an array | `programs is not an array`                                |
+  | `programs` has more than 50 entries    | `programs has more than 50 entries`                       |
+  | an entry is not valid                  | `programs: entry <n> is not valid`, `<n>` counting from 1 |
+  | a `name` repeats an earlier entry's    | `programs names <name> twice`, `<name>` as a JSON string  |
 
-  The `packages` entries are checked one at a time, in the manifest's key order, each its name
-  before its version. Every `programs` entry is checked for validity, in array order, before any
-  `name` is checked for repeats. The unknown-key diagnostics of a declaration that is not valid
-  are not produced; those of a valid one follow the manifest's key order, `dependencies` first.
-
-> Note (non-normative): exact versions only, because the manifest is the one place the author pins
-> anything: a range would be resolved anew on every computer, unseen.
+- The unknown-key diagnostics of a valid declaration come in this order: that of `dependencies`,
+  then those of the `programs` entries in array order.
 
 ## 3. Identity and namespace {#identity-namespace}
 
@@ -472,7 +457,6 @@ The dependencies object:
 
 | Field      | Type             | Value                                                                                                                                                                                                                                                               |
 | ---------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages` | array            | `{ name, version }` per entry of a valid `packages`, in ascending UTF-16 code-unit order of `name`; empty when `packages` is absent or `dependencies` is absent or not valid.                                                                                       |
 | `programs` | array or `null`  | `{ name, purpose, url }` per entry of a valid `programs`, in array order: `purpose` trimmed, or `null` when absent; `url` verbatim, or `null` when absent. `[]` for an empty `programs`. `null` when `programs` is absent or `dependencies` is absent or not valid. |
 | `problem`  | string or `null` | The `<reason>` of the diagnostic that ignored a `dependencies` that is not valid; `null` when `dependencies` is valid or absent.                                                                                                                                    |
 
@@ -591,8 +575,6 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
 
 - [RFC 8259] The JavaScript Object Notation (JSON) Data Interchange Format (STD 90),
   T. Bray, Ed., 2017: the `plugin.json` syntax of [plugin layout](#plugin-layout) and [plugin manifest](#plugin-manifest).
-- [SemVer] Semantic Versioning 2.0.0, <https://semver.org/spec/v2.0.0.html>: the exact version
-  of [plugin dependencies](#plugin-dependencies).
 
 ## 16. Specification gaps {#gaps}
 
@@ -604,8 +586,6 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
 - A plugin named `skill` registers `/skill:<command>`, which the host runs before it expands
   `/skill:<name>` for a skill of the skill catalog; the shadowing of the host's skill command is
   not specified.
-- Whether a declared package is installed, and what a call of a plugin whose declared packages
-  are not installed reports, are not specified yet ([plugin dependencies](#plugin-dependencies)).
 - A plugin command invoked while the session's compaction is in progress: the host refuses the
   prompt whatever the delivery, and reports the refusal as its own extension error rather than the
   notification of [slash commands](#slash-commands).
