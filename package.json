@@ -30,7 +30,8 @@
     "lint": "oxlint .",
     "fmt": "oxfmt .",
     "fmt:check": "oxfmt --check .",
-    "check": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test"
+    "check": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test",
+    "check:decoration": "node scripts/check-decoration.ts"
   },
   "dependencies": {
     "cheerio": "^1.2.0",
