@@ -115,7 +115,8 @@ program; it reads and reports the declaration ([shape](#shape)).
 
 - Character counts in this section are in UTF-16 code units. The key order of an object is its
   parsed object's own-key order: keys that are array indices (`0` to `4294967294` in canonical
-  decimal form) in ascending numeric order, then the other keys in manifest order.
+  decimal form) in ascending numeric order, then the other keys in order of first appearance in the manifest; a repeated key keeps its first
+  position and takes its last value.
 - An unknown key inside `dependencies`, or inside a `programs` entry, follows the unknown-key rule
   ([config-file.md, format](config-file.md#format)); its diagnostic names the plugin manifest,
   and the object is `dependencies` or `dependencies.programs[<n>]`, `<n>` counting from 1. Such a
