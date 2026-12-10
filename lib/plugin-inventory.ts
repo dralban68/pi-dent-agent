@@ -13,6 +13,7 @@ import {
   resolvePluginScriptPath,
   type PluginCandidate,
 } from "./plugins.ts";
+import type { PluginDependencies } from "./plugin-dependencies.ts";
 import { errorCode, errorMessage, isPlainObject, type Diagnostic } from "./util.ts";
 
 /**
@@ -65,6 +66,8 @@ export interface InventoryPlugin {
   skills: InventoryResource[];
   scripts: InventoryResource[];
   mcpServers: InventoryMcpServer[];
+  /** The plugin dependencies (specs/plugin.md#plugin-dependencies), present on every admitted plugin. */
+  dependencies: PluginDependencies;
 }
 
 /** One plugin candidate, per specs/plugin.md#shape. */
@@ -315,6 +318,20 @@ export function readPluginInventory(cwd: string): PluginInventory {
           auth: server.auth ?? null,
           description: server.description ?? null,
         })),
+        dependencies: {
+          packages: candidate.manifest.dependencies.packages
+            .map((entry) => ({ name: entry.name, version: entry.version }))
+            .toSorted((a, b) => byCodeUnit(a.name, b.name)),
+          programs:
+            candidate.manifest.dependencies.programs === null
+              ? null
+              : candidate.manifest.dependencies.programs.map((program) => ({
+                  name: program.name,
+                  purpose: program.purpose,
+                  url: program.url,
+                })),
+          problem: candidate.manifest.dependencies.problem,
+        },
       },
       diagnostics: candidate.diagnostics.map((diagnostic) => diagnostic.message),
     };
