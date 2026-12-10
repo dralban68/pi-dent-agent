@@ -506,8 +506,9 @@ function spillText(row: TaskRow, resultPath: string): { text: string } | { error
 function taskRead(registry: TaskRegistry, row: TaskRow): ToolResult {
   let text: string;
   if (row.status === "interrupted") {
-    // An interrupted task is resumed, not read: the single resume line, and the
-    // row is never consumed (specs/task-tool.md#read).
+    // An interrupted task is resumed, not read: the single resume line. The read
+    // consumes the row, so it leaves the task tree widget (specs/task-tool.md#read).
+    registry.consume(row);
     return {
       content: [{ type: "text", text: `(interrupted, resume with Agent resume=${row.taskId})` }],
       details: { action: "read", taskId: row.taskId, status: row.status },
