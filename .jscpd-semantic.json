@@ -1,0 +1,20 @@
+{
+  "path": ["lib", "index.ts", "scripts"],
+  "format": ["typescript"],
+  "kind": ["semantic"],
+  "minLines": 5,
+  "minTokens": 50,
+  "mode": "mild",
+  "ignoreIdentifiers": "consistent",
+  "ignoreLiterals": true,
+  "reportName": "jscpd-semantic-report",
+  "reporters": ["console", "json"],
+  "output": ".jscpd",
+  "semantic": {
+    "enabled": true,
+    "provider": "local",
+    "model": "CodeRankEmbed",
+    "scope": "all",
+    "cache": true
+  }
+}
