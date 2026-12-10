@@ -1,0 +1,13 @@
+{
+  "path": ["lib", "index.ts", "scripts"],
+  "format": ["typescript"],
+  "minLines": 5,
+  "minTokens": 50,
+  "mode": "mild",
+  "ignoreIdentifiers": "consistent",
+  "ignoreLiterals": true,
+  "baseline": ".jscpd-baseline.json",
+  "failOnNewClones": 0,
+  "reporters": ["console", "json"],
+  "output": ".jscpd"
+}

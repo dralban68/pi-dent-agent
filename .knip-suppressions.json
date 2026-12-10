@@ -1,0 +1,389 @@
+{
+  "version": 1,
+  "suppressions": {
+    "lib/ask-user-question-panel.ts": {
+      "exports": {
+        "EDITOR_LINES": {},
+        "PANEL_BORDER": {},
+        "PANEL_MAX_WIDTH": {},
+        "PANEL_MIN_HEIGHT": {},
+        "PANEL_MIN_WIDTH": {},
+        "PANEL_SIDE_COLUMNS": {},
+        "PANEL_TITLE": {},
+        "PANEL_TOP_PREFIX": {},
+        "SUBMIT_TAB_LABEL": {},
+        "TAB_MARK": {},
+        "TRUNCATION_MARK": {},
+        "identityPanelTheme": {},
+        "isDirectCall": {},
+        "largestPageHeight": {},
+        "panelHeight": {},
+        "questionBodyHeight": {},
+        "submitBodyHeight": {}
+      }
+    },
+    "lib/ask-user-question-tool.ts": {
+      "exports": {
+        "ASK_BLOCKED_MESSAGE": {},
+        "ASK_FORM_TITLE": {},
+        "ASK_FORM_VERSION": {},
+        "ASK_USER_ANSWERED_TITLE": {},
+        "ASK_USER_PARAMETER_DESCRIPTIONS": {},
+        "answeredResult": {},
+        "askUserQuestionParameterSchema": {},
+        "formPayload": {},
+        "parseFormAnswer": {}
+      },
+      "types": {
+        "AskAnswerDetails": {},
+        "AskOutcome": {},
+        "AskRunMode": {},
+        "FormAnswer": {}
+      }
+    },
+    "lib/bash-tool.ts": {
+      "exports": {
+        "runBash": {}
+      },
+      "types": {
+        "BashRunRequest": {}
+      }
+    },
+    "lib/billing-entry.ts": {
+      "exports": {
+        "gravestSeverity": {}
+      },
+      "types": {
+        "BalanceItem": {},
+        "EntryStatus": {},
+        "PriceSchedule": {},
+        "Unit": {}
+      }
+    },
+    "lib/billing-text.ts": {
+      "exports": {
+        "compareAscii": {}
+      },
+      "types": {
+        "ReportLimit": {},
+        "ReportModel": {},
+        "ReportRecord": {}
+      }
+    },
+    "lib/billing.ts": {
+      "exports": {
+        "CACHED_WAIT_MS": {},
+        "CHANGED_CHANNEL": {},
+        "QUERY_CHANNEL": {},
+        "REPLY_TIMEOUT_MS": {},
+        "REPORT_MAX_WAIT_MS": {},
+        "realTimers": {}
+      }
+    },
+    "lib/catalogs.ts": {
+      "exports": {
+        "agentFromMarkdown": {},
+        "isFileEntry": {},
+        "readMarkdown": {},
+        "skillFromMarkdown": {}
+      },
+      "types": {
+        "PluginResourceEntry": {},
+        "RawMarkdown": {}
+      }
+    },
+    "lib/config.ts": {
+      "exports": {
+        "ABSENT": {}
+      },
+      "types": {
+        "LayerLoad": {},
+        "LayerRead": {},
+        "LivenessDeadlines": {}
+      }
+    },
+    "lib/engine.ts": {
+      "exports": {
+        "AGENT_RECORD_TYPE": {},
+        "emptyUsage": {},
+        "suppliedChildTools": {},
+        "syncExtensionProviders": {}
+      },
+      "types": {
+        "ExecutionFailureCode": {},
+        "InheritedTool": {},
+        "PlanFailureCode": {},
+        "SettledResult": {},
+        "StartupFailureCode": {},
+        "StopReason": {},
+        "TraceEvent": {},
+        "UsageAggregate": {}
+      }
+    },
+    "lib/feeds.ts": {
+      "exports": {
+        "FEEDS_ENV": {}
+      }
+    },
+    "lib/fleet-feed.ts": {
+      "exports": {
+        "systemFleetFeedTimers": {}
+      }
+    },
+    "lib/fleet.ts": {
+      "exports": {
+        "NO_LIVE_SESSION_QUERY_TEXT": {},
+        "bootLockCheckWarning": {},
+        "bootLockHeldWarning": {},
+        "fleetSessionKind": {}
+      },
+      "types": {
+        "FleetAction": {}
+      }
+    },
+    "lib/footer.ts": {
+      "types": {
+        "FooterColor": {},
+        "FooterContextUsage": {},
+        "FooterData": {},
+        "FooterModel": {},
+        "FooterTally": {},
+        "FooterValues": {},
+        "SessionTotals": {}
+      }
+    },
+    "lib/host.ts": {
+      "types": {
+        "NativeProvider": {},
+        "ProviderConfigInput": {}
+      }
+    },
+    "lib/local-links.ts": {
+      "exports": {
+        "LOCAL_LINKS_FILE": {},
+        "linkInPlace": {},
+        "parseLocalLinks": {},
+        "readLocalLinks": {}
+      },
+      "types": {
+        "LocalLink": {}
+      }
+    },
+    "lib/model-guidance.ts": {
+      "types": {
+        "GuidanceRule": {},
+        "ModelEntry": {}
+      }
+    },
+    "lib/model-string.ts": {
+      "exports": {
+        "THINKING_LEVELS": {}
+      }
+    },
+    "lib/plugin-dependencies.ts": {
+      "types": {
+        "PluginDependencyPackage": {},
+        "PluginProgram": {}
+      }
+    },
+    "lib/plugin-inventory.ts": {
+      "types": {
+        "InventoryLayer": {},
+        "InventoryMcpServer": {},
+        "InventoryPluginAuthor": {},
+        "InventoryResource": {}
+      }
+    },
+    "lib/plugin-ui.ts": {
+      "types": {
+        "PluginUiCancelTagPayload": {}
+      }
+    },
+    "lib/plugin-ui/mcp-failure.ts": {
+      "exports": {
+        "MAX_CAUSE_DEPTH": {},
+        "isMcpFailureCode": {}
+      },
+      "types": {
+        "McpFailureCode": {}
+      }
+    },
+    "lib/plugins.ts": {
+      "types": {
+        "PluginCommand": {},
+        "PluginManifest": {},
+        "PluginMcpOAuth": {},
+        "PluginMcpServer": {}
+      }
+    },
+    "lib/recap.ts": {
+      "exports": {
+        "RECAP_PROMPT": {}
+      }
+    },
+    "lib/registry.ts": {
+      "exports": {
+        "RegistryNotLiveError": {}
+      },
+      "types": {
+        "TerminalStatus": {}
+      }
+    },
+    "lib/schedule-tool.ts": {
+      "exports": {
+        "SCHEDULE_CUSTOM_TYPE": {}
+      },
+      "types": {
+        "ScheduleAction": {},
+        "ScheduleSession": {},
+        "ScheduleShutdownReason": {},
+        "ScheduleStartReason": {},
+        "ScheduledOccurrence": {}
+      }
+    },
+    "lib/script-render.ts": {
+      "types": {
+        "TruncatedString": {}
+      }
+    },
+    "lib/script-runner.ts": {
+      "types": {
+        "ScriptExitReason": {},
+        "UiReturnOutcome": {}
+      }
+    },
+    "lib/script-tool-calls.ts": {
+      "types": {
+        "ToolCallContent": {},
+        "ToolCallFailure": {},
+        "ToolCallValue": {}
+      }
+    },
+    "lib/script-tool-log.ts": {
+      "exports": {
+        "toolLogPathFor": {}
+      }
+    },
+    "lib/script-tool.ts": {
+      "exports": {
+        "DEFAULT_TIMEOUT_MS": {},
+        "SCRIPT_WHEN": {}
+      }
+    },
+    "lib/search-eval.ts": {
+      "exports": {
+        "ITEM_LIMIT_MS": {},
+        "RegexEvaluator": {},
+        "SEARCH_TOOL_NAME": {},
+        "asciiLower": {},
+        "compareCallOrder": {},
+        "compareSlots": {},
+        "filterSlot": {},
+        "flattenText": {},
+        "literalPattern": {},
+        "regexTrigrams": {},
+        "slotOfItem": {},
+        "sourcesOf": {}
+      },
+      "types": {
+        "EvalOutcome": {}
+      }
+    },
+    "lib/search-tool.ts": {
+      "exports": {
+        "SEARCH_ACTIONS": {},
+        "SEARCH_DESCRIPTION": {},
+        "SEARCH_ITEM_KINDS": {},
+        "SEARCH_ORDERS": {},
+        "SEARCH_PARAMETER_DESCRIPTIONS": {},
+        "SEARCH_PROMPT_GUIDELINES": {},
+        "SEARCH_PROMPT_SNIPPET": {},
+        "SEARCH_SCOPES": {},
+        "SEARCH_TOOL_NAME": {},
+        "searchParameterSchema": {}
+      },
+      "types": {
+        "SearchInvocation": {},
+        "StepLimits": {}
+      }
+    },
+    "lib/session-index.ts": {
+      "exports": {
+        "STORE_DB_ENV": {},
+        "trigramQuery": {}
+      },
+      "types": {
+        "CatchUpStatus": {},
+        "ContinuationOutcome": {}
+      }
+    },
+    "lib/session-kind.ts": {
+      "exports": {
+        "sessionModeLine": {}
+      }
+    },
+    "lib/session-transcript.ts": {
+      "exports": {
+        "systemPromptText": {}
+      }
+    },
+    "lib/task-browser.ts": {
+      "exports": {
+        "treeCounts": {}
+      },
+      "types": {
+        "TaskBrowserTui": {}
+      }
+    },
+    "lib/task-detail-feed.ts": {
+      "exports": {
+        "taskDetailPayload": {}
+      },
+      "types": {
+        "DetailTicker": {},
+        "TaskDetailEvent": {},
+        "TaskDetailSource": {}
+      }
+    },
+    "lib/task-ledger-usage.ts": {
+      "types": {
+        "LedgerEntryUsage": {}
+      }
+    },
+    "lib/task-ledger.ts": {
+      "exports": {
+        "LEDGER_VERSION": {},
+        "toolCallCount": {}
+      },
+      "types": {
+        "LedgerEntryUsage": {},
+        "LedgerTaskKey": {}
+      }
+    },
+    "lib/task-record.ts": {
+      "types": {
+        "TaskRecordStatus": {}
+      }
+    },
+    "lib/task-widget.ts": {
+      "exports": {
+        "labelText": {},
+        "plainText": {}
+      },
+      "types": {
+        "TaskWidgetTui": {}
+      }
+    },
+    "lib/tools.ts": {
+      "exports": {
+        "AGENT_PROMPT_SNIPPET": {},
+        "continuationLine": {}
+      }
+    },
+    "lib/usage.ts": {
+      "exports": {
+        "addUsageSums": {}
+      }
+    }
+  }
+}
