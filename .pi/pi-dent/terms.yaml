@@ -901,6 +901,16 @@ terms:
     history:
       - date: 2026-11-26
         op: add
+  - id: exact-version
+    label: exact version
+    meaning: "A Semantic Versioning 2.0.0 version without build metadata, as a declared package's version must be; never a range, a tag or a URL."
+    owner: specs/plugin.md
+    group: Plugins
+    key: local
+    status: active
+    history:
+      - date: 2026-12-10
+        op: add
   - id: excerpt
     label: excerpt
     meaning: "The tail of the captured output whose shown lines are the last `S` lines within the line bound and the character budget."
@@ -2051,6 +2061,18 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: plugin-dependencies
+    label: plugin dependencies
+    meaning: "The npm packages at exact versions and the programs a plugin's scripts need beyond the plugin's own files and the host, declared by the manifest key dependencies and reported by the plugin inventory."
+    owner: specs/plugin.md
+    group: Plugins
+    key: shared
+    status: active
+    distinguish:
+      - bundled-package
+    history:
+      - date: 2026-12-10
+        op: add
   - id: plugin-inventory
     label: plugin inventory
     meaning: "The result of plugin discovery for one working directory at one moment: layers, candidates with what they contribute or why they were skipped, and diagnostics"
