@@ -1,0 +1,17 @@
+id: no-catch-return-silently
+language: TypeScript
+severity: warning
+message: A catch block only returns or continues, so the failure is hidden from the caller. Report the error before returning, or rethrow it.
+note: >-
+  dev repo standard, "No silent failure: a catch reports or rethrows, never just carries on."
+  The caught error cannot be used by a bare return or continue, so such a block always hides its failure.
+rule:
+  any:
+    - pattern: { context: "try {} catch { return; }", selector: catch_clause }
+    - pattern: { context: "try {} catch { return undefined; }", selector: catch_clause }
+    - pattern: { context: "try {} catch { return null; }", selector: catch_clause }
+    - pattern: { context: "try {} catch { continue; }", selector: catch_clause }
+    - pattern: { context: "try {} catch ($ERROR) { return; }", selector: catch_clause }
+    - pattern: { context: "try {} catch ($ERROR) { return undefined; }", selector: catch_clause }
+    - pattern: { context: "try {} catch ($ERROR) { return null; }", selector: catch_clause }
+    - pattern: { context: "try {} catch ($ERROR) { continue; }", selector: catch_clause }

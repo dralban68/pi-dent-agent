@@ -1,0 +1,25 @@
+id: no-empty-promise-catch
+valid:
+  - |
+    promise.catch((error) => report(error));
+  - |
+    promise.catch(report);
+  - |
+    promise.catch((error) => {
+      if (error) report(error);
+    });
+  - |
+    promise.catch(async (error) => {
+      throw error;
+    });
+invalid:
+  - |
+    promise.catch(() => {});
+  - |
+    promise.catch((error) => undefined);
+  - |
+    promise.catch((error) => null);
+  - |
+    promise.catch(() => {
+      // Best effort.
+    });

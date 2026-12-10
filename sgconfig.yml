@@ -1,0 +1,7 @@
+# ast-grep root config. The scan scope lives in the `sg` script in package.json
+# (index.ts, lib/, scripts/, with node_modules, test/, perf/ and .pi/ excluded):
+# ast-grep's root config has no file-selection keys.
+ruleDirs:
+  - rules/ast-grep
+testConfigs:
+  - testDir: rules/ast-grep-tests

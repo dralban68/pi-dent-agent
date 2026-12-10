@@ -1,0 +1,58 @@
+id: no-catch-return-silently
+valid:
+  - |
+    try {
+      work();
+    } catch (error) {
+      report(error);
+      return;
+    }
+  - |
+    try {
+      work();
+    } catch {
+      return 1;
+    }
+  - |
+    try {
+      work();
+    } catch (error) {
+      throw error;
+    }
+  - |
+    // Continuing after reporting the error is not a silent continue.
+    for (const item of items) {
+      try {
+        work(item);
+      } catch (error) {
+        report(error);
+        continue;
+      }
+    }
+invalid:
+  - |
+    try {
+      work();
+    } catch {
+      return;
+    }
+  - |
+    try {
+      work();
+    } catch (error) {
+      return undefined;
+    }
+  - |
+    try {
+      work();
+    } catch (error) {
+      return null;
+    }
+  - |
+    for (const item of items) {
+      try {
+        work(item);
+      } catch (error) {
+        continue;
+      }
+    }
