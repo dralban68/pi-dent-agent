@@ -14,6 +14,11 @@
       { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }
     ],
     "no-console": "error",
+    "max-lines": ["error", { "max": 600, "skipBlankLines": true, "skipComments": true }],
+    "max-lines-per-function": [
+      "error",
+      { "max": 120, "skipBlankLines": true, "skipComments": true }
+    ],
     "no-else-return": "error",
     "no-shadow": "error",
     "no-warning-comments": "error",
@@ -23,11 +28,58 @@
   },
   "overrides": [
     {
-      "files": ["test/**"],
+      "files": ["test/**", "perf/**"],
       "rules": {
         "@typescript-eslint/consistent-type-assertions": "off",
-        "unicorn/no-useless-undefined": "off"
+        "unicorn/no-useless-undefined": "off",
+        "max-lines": "off",
+        "max-lines-per-function": "off"
       }
+    },
+    {
+      "files": [
+        "lib/search-tool.ts",
+        "lib/bash-tool.ts",
+        "lib/engine.ts",
+        "lib/config.ts",
+        "lib/script-worker.ts",
+        "lib/search-eval.ts",
+        "lib/task-browser.ts",
+        "lib/session-index.ts",
+        "evals/search-recall/run.ts",
+        "lib/fleet.ts",
+        "lib/plugin-ui.ts",
+        "lib/task-ledger.ts",
+        "lib/schedule-tool.ts",
+        "lib/ask-user-question-panel.ts",
+        "lib/ask-user-question-tool.ts",
+        "index.ts",
+        "lib/session-transcript.ts",
+        "lib/tools.ts",
+        "lib/plugins.ts"
+      ],
+      "rules": { "max-lines": "off" }
+    },
+    {
+      "files": [
+        "lib/search-tool.ts",
+        "lib/bash-tool.ts",
+        "lib/plugin-inventory.ts",
+        "lib/engine.ts",
+        "lib/script-tool.ts",
+        "lib/plugin-ui-proxy.ts",
+        "lib/search-eval.ts",
+        "lib/session-index.ts",
+        "lib/plugin-ui.ts",
+        "lib/schedule-tool.ts",
+        "lib/ask-user-question-tool.ts",
+        "index.ts",
+        "lib/plugin-state.ts",
+        "lib/tools.ts",
+        "lib/plugins.ts",
+        "lib/script-runner.ts"
+      ],
+      "rules": { "max-lines-per-function": "off" }
     }
   ]
 }

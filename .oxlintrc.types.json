@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["./.oxlintrc.json"],
+  "overrides": [
+    {
+      "files": ["test/**", "perf/**"],
+      "rules": {
+        "typescript/no-floating-promises": "off",
+        "typescript/no-misused-promises": "off",
+        "typescript/no-unnecessary-type-assertion": "off",
+        "typescript/switch-exhaustiveness-check": "off",
+        "typescript/no-redundant-type-constituents": "off"
+      }
+    },
+    {
+      "files": [
+        "lib/billing-entry.ts",
+        "lib/billing-text.ts",
+        "lib/session-index.ts",
+        "lib/engine.ts",
+        "lib/plugin-state.ts"
+      ],
+      "rules": {
+        "typescript/switch-exhaustiveness-check": "off",
+        "typescript/no-redundant-type-constituents": "off",
+        "typescript/no-floating-promises": "off"
+      }
+    }
+  ]
+}
