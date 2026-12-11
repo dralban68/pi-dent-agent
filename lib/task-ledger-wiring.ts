@@ -103,6 +103,18 @@ function rowIdOf(row: TaskRow | undefined): string | undefined {
   return typeof ref === "string" ? ref : undefined;
 }
 
+/**
+ * The task row whose ledger row is the parent row of a row registered by `toolCallId`
+ * (specs/task-ledger.md#parent-row): the `Script` run whose nested call it is (rule 1), else the
+ * dispatch whose child session the row runs in (rule 2), else none.
+ */
+export function parentRowOf(
+  scope: LedgerScope,
+  toolCallId: string | undefined,
+): TaskRow | undefined {
+  return scope.calls.scriptOf(toolCallId) ?? scope.parent;
+}
+
 /** The values an amend writes (specs/task-ledger.md#write-rules); a script row keeps the tool log path it was given. */
 function amendValues(row: TaskRow, sessionPath?: string): LedgerTaskAmend {
   if (row instanceof AgentTaskRow) {
@@ -138,7 +150,7 @@ export class LedgerTap implements TaskObserver {
     const cwd = this.scope.cwd();
     // No ledger yet, or no session to file the row under: the row has no ledger row.
     if (ledger === undefined || sessionId === undefined || cwd === undefined) return;
-    const parent = calls.scriptOf(call.toolCallId) ?? this.scope.parent;
+    const parent = parentRowOf(this.scope, call.toolCallId);
     const values = amendValues(row);
     const rowId = ledger.insertTask({
       sessionId,
@@ -154,6 +166,7 @@ export class LedgerTap implements TaskObserver {
       startedAt: row.startedAt,
       sessionPath: values.sessionPath,
       toolCalls: toolCallsOf(row),
+      tags: row.tags,
     });
     if (rowId !== undefined) row.ledger = { ledger, ref: rowId, written: values };
   }
