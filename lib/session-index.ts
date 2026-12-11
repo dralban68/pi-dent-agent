@@ -25,7 +25,6 @@ import {
   unlinkSync,
   type Stats,
 } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import {
@@ -40,6 +39,7 @@ import {
   type TranscriptEntryRef,
   type TranscriptItem,
 } from "./session-transcript.ts";
+import { databaseLocator, type DatabaseLocator } from "./sqlite-helpers.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
 
 // ---------------------------------------------------------------------------
@@ -149,14 +149,7 @@ CREATE VIRTUAL TABLE item_text USING fts5 (
 const USER_LINE_CODE_POINTS = 80;
 
 /** The index file's path: `PI_DENT_SEARCH_DB` when set and non-empty, else `~/.pi/pi-dent/search-v3.sqlite` (specs/session-index.md#location). */
-export function searchIndexPath(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-  home: string = homedir(),
-): string {
-  const configured = env[SEARCH_DB_ENV];
-  if (configured !== undefined && configured.length > 0) return configured;
-  return join(home, ".pi", "pi-dent", INDEX_FILE_NAME);
-}
+export const searchIndexPath: DatabaseLocator = databaseLocator(SEARCH_DB_ENV, INDEX_FILE_NAME);
 
 /**
  * The session store's path, which the index MUST NOT share (specs/session-index.md#location): `PI_DENT_FLEET_DB`
@@ -164,14 +157,7 @@ export function searchIndexPath(
  * The store's module owns this resolution; it is repeated here because specs/session-index.md#location makes
  * the index responsible for not being the store's file.
  */
-export function sessionStorePath(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-  home: string = homedir(),
-): string {
-  const configured = env[STORE_DB_ENV];
-  if (configured !== undefined && configured.length > 0) return configured;
-  return join(home, ".pi", "pi-dent", STORE_FILE_NAME);
-}
+export const sessionStorePath: DatabaseLocator = databaseLocator(STORE_DB_ENV, STORE_FILE_NAME);
 
 /** How the opener treats the file: the index opener creates and repairs, the prune opener does neither (specs/session-index.md#index-prune). */
 type OpenMode = "index" | "prune";

@@ -11,10 +11,10 @@
 
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { searchIndexPath, sessionStorePath } from "./session-index.ts";
+import { databaseLocator, type DatabaseLocator } from "./sqlite-helpers.ts";
 import {
   addUsage,
   failureReason,
@@ -53,14 +53,7 @@ const BUSY_RETRY_DELAY_MS = 10;
 const OWNER_START_TOLERANCE_MS = 1000;
 
 /** The ledger path: `PI_DENT_TASKS_DB` when set and non-empty, else `~/.pi/pi-dent/tasks-v1.sqlite` (specs/task-ledger.md#location). */
-export function taskLedgerPath(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-  home: string = homedir(),
-): string {
-  const configured = env[TASKS_DB_ENV];
-  if (configured !== undefined && configured.length > 0) return configured;
-  return join(home, ".pi", "pi-dent", LEDGER_FILE_NAME);
-}
+export const taskLedgerPath: DatabaseLocator = databaseLocator(TASKS_DB_ENV, LEDGER_FILE_NAME);
 
 // ---------------------------------------------------------------------------
 // The process's ledger order (specs/task-ledger.md#concurrent-access)
