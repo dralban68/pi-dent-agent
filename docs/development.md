@@ -56,26 +56,38 @@ clear on `session_start` / `session_shutdown`.
 ## Anti-slop checks
 
 `pnpm lint` runs the checks that keep machine-written code from rotting. Read this before adding a
-suppression or a baseline entry.
+suppression or a baseline entry. `wt merge` runs `pnpm lint && pnpm fmt:check` first and refuses a
+branch that fails them.
 
-| Check                   | Catches                                                                                                           | Accepted debt                                                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `oxlint --type-aware .` | `any`, `as`, `!`, an unused name, a floating promise, an unhandled `switch` case, a file or function past its cap | `overrides` in `.oxlintrc.json`, and `// oxlint-disable-next-line <rule> -- <reason>` on the finding line |
-| `pnpm check:decoration` | emoji in source and docs                                                                                          | `ALLOWED` in `scripts/check-decoration.ts`                                                                |
-| `pnpm knip:gate`        | an unused file, export or dependency                                                                              | `.knip-suppressions.json`                                                                                 |
-| `pnpm clones`           | a copy-paste clone in `lib/`, `scripts/` or `index.ts`                                                            | `.jscpd-baseline.json`                                                                                    |
-| `pnpm sg`               | a swallowed failure: an empty `catch`, a `catch` that only returns, a rejection dropped by `.catch`               | `// ast-grep-ignore: <rule> -- <reason>` comments                                                         |
-| `pnpm sg:test`          | the ast-grep rules themselves                                                                                     | `rules/ast-grep-tests/`                                                                                   |
+| Check                   | Catches                                                                                                                                         | Accepted debt                                                                                                                                                  |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oxlint --type-aware .` | `any`, `as`, `!`, an unused name, a floating promise, an unhandled `switch` case, a file or function past its cap                               | a per-file `max-lines` cap in `.oxlintrc.json` at the file's current size, and `// oxlint-disable-next-line <rule> -- <reason>` on the line before the finding |
+| `pnpm check:decoration` | emoji in source and docs                                                                                                                        | `ALLOWED` in `scripts/check-decoration.ts`                                                                                                                     |
+| `pnpm knip:gate`        | an unused file, export or dependency                                                                                                            | `.knip-suppressions.json`                                                                                                                                      |
+| `pnpm clones`           | a copy-paste clone in `lib/`, `scripts/` or `index.ts`                                                                                          | `.jscpd-baseline.json`                                                                                                                                         |
+| `pnpm sg`               | a swallowed failure: an empty `catch`, a `catch` whose only statement is a bare or literal `return` or a `continue`, an empty rejection handler | `// ast-grep-ignore: <rule> -- <reason>` comments                                                                                                              |
+| `pnpm sg:test`          | the ast-grep rules themselves                                                                                                                   | `rules/ast-grep-tests/`                                                                                                                                        |
 
 `pnpm clones:semantic` pairs functions that do the same thing written differently. It is advisory,
 outside `pnpm lint`, and fails on nothing.
 
 Accepted debt only shrinks: an entry that no longer matches anything fails the check that holds it
 (`pnpm check:decoration`, `knip --check-suppressions`, `scripts/check-clones.ts`, ast-grep's
-unused-suppression report). An `oxlint-disable-next-line` comment is not checked for staleness, so
-delete it in the commit that removes the code it excused. Accept debt only after reading what it
-would hold: `pnpm exec knip --suppress-all` rewrites `.knip-suppressions.json`,
-`pnpm exec jscpd --config .jscpd.json --update-baseline` rewrites `.jscpd-baseline.json`.
+unused-suppression report, oxlint's unused-directive report). The one exception is a per-file
+`max-lines` cap: a file that shrinks keeps its old cap, so lower it by hand. Accept debt only after
+reading what it would hold: `pnpm exec knip --suppress-all` rewrites `.knip-suppressions.json`,
+`pnpm exec jscpd --config .jscpd.json --update-baseline` rewrites `.jscpd-baseline.json`. A comment
+added inside a baselined clone changes its fingerprint; rebaseline that pair in the same commit.
+
+A suppression reason names the spec section that says outright that no failure is reported, or the
+concrete reason none is needed. `unreported failure: to fix` marks a known silent failure:
+`rg 'unreported failure: to fix' index.ts lib` lists them.
+
+The silent-failure rules do not see: a lone `return void 0`, `return -1` or `return (null)`; a
+non-empty `return [x]` or `return { a: 1 }`; a lone `break`; a silent `return` nested in an `if` or
+`switch` inside the `catch`; `async` handlers, handlers returning other literals, named no-op
+handlers such as `.catch(noop)`, paren-less `.then` handlers and `.finally`. Review catches what
+they miss.
 
 ## Releasing
 
