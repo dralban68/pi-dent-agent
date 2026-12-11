@@ -272,6 +272,42 @@ test("a stale row makes get answer from a direct read", async () => {
   assert.equal(typeof files === "object" && files !== null && "n" in files ? files.n : -1, 0);
 });
 
+// specs/search-tool.md#coverage: a stale neighbour row loses the session's cover, and get answers from a direct read.
+test("a stale neighbour row makes get with context answer from a direct read", async () => {
+  const made = addressed();
+  const seed = await harness({ db: made.db }).call(made.host, { action: "find" });
+  assert.equal(seed.isError, false, seed.text);
+  // Swap `u2` and `b1`, both neighbours of `r1` after it: their rows now name lines that hold
+  // the other entry, while `r1` keeps its line. The last line is unchanged, so the catch-up
+  // does not reset the file.
+  writeSession(
+    made.mainFile,
+    headerLine("main-session-id-0001"),
+    userLine("u1", null, "first message", 1),
+    assistantLine("a1", "u1", [toolCall("c1", "Bash", { command: "ls" })], 2),
+    toolResultLine("r1", "a1", "Bash", "c1", "the result text", false, 3),
+    userLine("u2", "r1", "second message", 5),
+    userLine("b1", "a1", "off branch", 4),
+    assistantLine("a2", "u2", [toolCall("c9", "Read", { path: "x" })], 6),
+  );
+  const outcome = await harness({ db: made.db }).call(made.host, {
+    action: "get",
+    address: "self:r1",
+    context: 2,
+  });
+  assert.equal(outcome.isError, false, outcome.text);
+  // The window is whole: two neighbours on each side, in file order.
+  const before = outcome.lines.indexOf("Before:");
+  const afterIndex = outcome.lines.indexOf("After:");
+  assert.equal(outcome.lines[before + 1]?.startsWith("self:u1 "), true, outcome.text);
+  assert.equal(outcome.lines[before + 2]?.startsWith("self:a1.0 "), true, outcome.text);
+  assert.equal(outcome.lines[afterIndex + 1]?.startsWith("self:u2 "), true, outcome.text);
+  assert.equal(outcome.lines[afterIndex + 2]?.startsWith("self:b1 "), true, outcome.text);
+  const direct = await directRead(made, { action: "get", address: "self:r1", context: 2 });
+  assert.deepEqual(outcome.lines, direct.lines);
+  assert.deepEqual(outcome.details, direct.details);
+});
+
 /** The `file_id` of the fixture's session file in the index. */
 function fileIdOf(db: string, name = "m1.jsonl"): number {
   const handle = new DatabaseSync(db);
