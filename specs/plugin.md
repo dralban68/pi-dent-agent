@@ -40,7 +40,7 @@ which are not plugin resources.
 | `displayName`  | Optional, string: the human label, 1 to 60 code points after trimming, no control character or line terminator.                                               |
 | `icon`         | Optional, string: a text glyph, 1 to 16 code points, no white space or control character.                                                                     |
 | `mcpServers`   | Optional, JSON object mapping a server name to an HTTPS MCP server declaration.                                                                               |
-| `dependencies` | Optional, JSON object: what the plugin's scripts need beyond the plugin's own files and the host ([plugin dependencies](#plugin-dependencies)).               |
+| `dependencies` | Optional, JSON object: what the plugin needs beyond the plugin's own files and the host ([plugin dependencies](#plugin-dependencies)).                        |
 | `permissions`  | Optional, any JSON value: owned by the plugin's UI host, which reads and validates it. pi-dent-agent admits the key without diagnostic and ignores its value. |
 
 - `plugin.json` is parsed as JSON ([RFC 8259]); a comment is a parse failure.
@@ -84,14 +84,20 @@ which are not plugin resources.
 
 ### 2.1 Plugin dependencies {#plugin-dependencies}
 
-The plugin dependencies are what a plugin's scripts need beyond the plugin's own files and the
-host: npm packages at exact versions, and programs they start. The manifest key `dependencies`
-declares them, and nothing else does: no `package.json` or lockfile of the plugin is read for
-them. pi-dent-agent MUST NOT install or download a declared package or look up a declared
-program; it reads and reports the declaration ([shape](#shape)).
+The plugin dependencies are what a plugin needs beyond the plugin's own files and the host: npm
+packages at exact versions, the programs its scripts start, and other plugins. The manifest key
+`dependencies` declares them, and nothing else does: no `package.json` or lockfile of the plugin
+is read for them, and a plugin with a UI uses the same declaration as one without.
 
-- `dependencies`, when present, is valid when it is a plain JSON object whose `packages` and
-  `programs`, each optional, are valid as below.
+The declaration is data, not a resolution step: pi-dent-agent MUST NOT act on it beyond reading
+it and reporting it ([shape](#shape)). It MUST NOT install, download, enable, or upgrade a
+declared package or plugin, look up a declared program, or start an app for a declaration; it MUST
+NOT check whether a declared plugin is admitted, recurse through declarations, diagnose a cycle
+between namespaces, or change admission or registration order because of one. A declaration gives
+neither capabilities nor permission.
+
+- `dependencies`, when present, is valid when it is a plain JSON object whose `packages`,
+  `programs` and `plugins`, each optional, are valid as below.
 - `packages` is a plain JSON object of at most 200 entries mapping a package name to an exact
   version.
   - A package name is a string of at most 214 characters matching
@@ -114,6 +120,15 @@ program; it reads and reports the declaration ([shape](#shape)).
   the same `name`. An empty `programs` is valid and is not an absent one: it states that the
   scripts start no program beyond the plugin's own files and what the host provides.
 
+- `plugins` is a plain JSON object of at most 200 entries mapping a plugin namespace to the
+  version the plugin requires: the string `"*"`, which declares no version constraint, or an exact
+  version as `packages` defines it. A range, tag, path, or URL is not accepted.
+  - A namespace is a plugin namespace as the manifest `name` defines it: non-empty, with no
+    whitespace, `:`, or `/` ([plugin manifest](#plugin-manifest)). A key MUST NOT equal the
+    declaring plugin's `name`. Every comparison uses the parsed strings, without normalization or
+    case folding.
+  - An empty `plugins` is valid and declares no plugin.
+
 - Character counts in this section are in UTF-16 code units. The key order of an object is its
   parsed object's own-key order: keys that are array indices (`0` to `4294967294` in canonical
   decimal form) in ascending numeric order, then the other keys in order of first appearance in the manifest; a repeated key keeps its first
@@ -122,28 +137,35 @@ program; it reads and reports the declaration ([shape](#shape)).
   ([config-file.md, format](config-file.md#format)); its diagnostic names the plugin manifest,
   and the object is `dependencies` or `dependencies.programs[<n>]`, `<n>` counting from 1. Such a
   key does not make the declaration invalid. The unknown keys of one object are listed in its key
-  order.
+  order. A key of `plugins` is a namespace, so it is never an unknown key.
 - A `dependencies` that is not valid MUST be ignored whole, as if absent, with one diagnostic
   `plugins: <manifest>: invalid dependencies ignored: <reason>`, `<manifest>` the plugin
   manifest's absolute path; the plugin still loads. The checks run in the order below, `packages`
-  entries in key order and `programs` entries in array order, and `<reason>` is
-  the text of the first that fails:
+  entries in key order, `programs` entries in array order and `plugins` entries in key order, and
+  `<reason>` is the text of the first that fails:
 
-  | Check fails                                  | `<reason>`                                                                                           |
-  | -------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-  | `dependencies` is not a plain object         | `not an object`                                                                                      |
-  | `packages` is present and not a plain object | `packages is not an object`                                                                          |
-  | `packages` has more than 200 entries         | `packages has more than 200 entries`                                                                 |
-  | an entry's key is not a package name         | `packages: <name> is not a package name`, `<name>` the key as a JSON string                          |
-  | an entry's value is not an exact version     | `packages: <name> has the version <version>, which is not an exact version`, both in their JSON form |
-  | `programs` is present and not an array       | `programs is not an array`                                                                           |
-  | `programs` has more than 50 entries          | `programs has more than 50 entries`                                                                  |
-  | an entry is not valid                        | `programs: entry <n> is not valid`, `<n>` counting from 1                                            |
-  | a `name` repeats an earlier entry's          | `programs names <name> twice`, `<name>` as a JSON string                                             |
+  | Check fails                                            | `<reason>`                                                                                                           |
+  | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+  | `dependencies` is not a plain object                   | `not an object`                                                                                                      |
+  | `packages` is present and not a plain object           | `packages is not an object`                                                                                          |
+  | `packages` has more than 200 entries                   | `packages has more than 200 entries`                                                                                 |
+  | an entry's key is not a package name                   | `packages: <name> is not a package name`, `<name>` the key as a JSON string                                          |
+  | an entry's value is not an exact version               | `packages: <name> has the version <version>, which is not an exact version`, both in their JSON form                 |
+  | `programs` is present and not an array                 | `programs is not an array`                                                                                           |
+  | `programs` has more than 50 entries                    | `programs has more than 50 entries`                                                                                  |
+  | an entry is not valid                                  | `programs: entry <n> is not valid`, `<n>` counting from 1                                                            |
+  | a `name` repeats an earlier entry's                    | `programs names <name> twice`, `<name>` as a JSON string                                                             |
+  | `plugins` is present and not a plain object            | `plugins is not an object`                                                                                           |
+  | `plugins` has more than 200 entries                    | `plugins has more than 200 entries`                                                                                  |
+  | an entry's key is not a plugin namespace               | `plugins: <namespace> is not a plugin namespace`, `<namespace>` the key as a JSON string                             |
+  | an entry's key is the declaring plugin's `name`        | `plugins: <namespace> names this plugin`, `<namespace>` the key as a JSON string                                     |
+  | an entry's value is neither `"*"` nor an exact version | `plugins: <namespace> has the version <version>, which is neither an exact version nor "*"`, both in their JSON form |
 
   The `packages` entries are checked one at a time, in key order, each its name
   before its version. Every `programs` entry is checked for validity, in array order, before any
-  `name` is checked for repeats. The unknown-key diagnostics of a declaration that is not valid
+  `name` is checked for repeats. The `plugins` entries are checked one at a time, in key order,
+  each its namespace before the comparison with the plugin's `name`, and then its version. The
+  unknown-key diagnostics of a declaration that is not valid
   are not produced; those of a valid one come in this order: that of `dependencies`, then those of the `programs`
   entries in array order.
 
@@ -476,11 +498,12 @@ A resource is an object:
 
 The dependencies object:
 
-| Field      | Type             | Value                                                                                                                                                                                                                                                               |
-| ---------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages` | array            | `{ name, version }` per entry of a valid `packages`, in ascending UTF-16 code-unit order of `name`; empty when `packages` is absent or `dependencies` is absent or not valid.                                                                                       |
-| `programs` | array or `null`  | `{ name, purpose, url }` per entry of a valid `programs`, in array order: `purpose` trimmed, or `null` when absent; `url` verbatim, or `null` when absent. `[]` for an empty `programs`. `null` when `programs` is absent or `dependencies` is absent or not valid. |
-| `problem`  | string or `null` | The `<reason>` of the diagnostic that ignored a `dependencies` that is not valid; `null` when `dependencies` is valid or absent.                                                                                                                                    |
+| Field      | Type             | Value                                                                                                                                                                                                                                                                                                             |
+| ---------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages` | array            | `{ name, version }` per entry of a valid `packages`, in ascending UTF-16 code-unit order of `name`; empty when `packages` is absent or `dependencies` is absent or not valid.                                                                                                                                     |
+| `programs` | array or `null`  | `{ name, purpose, url }` per entry of a valid `programs`, in array order: `purpose` trimmed, or `null` when absent; `url` verbatim, or `null` when absent. `[]` for an empty `programs`. `null` when `programs` is absent or `dependencies` is absent or not valid.                                               |
+| `plugins`  | array            | `{ namespace, version }` per entry of a valid `plugins`, in ascending UTF-16 code-unit order of `namespace`, both fields verbatim; empty when `plugins` is absent or `dependencies` is absent or not valid. Always present, so `[]` tells a plugin with no declared plugin from one whose declaration is ignored. |
+| `problem`  | string or `null` | The `<reason>` of the diagnostic that ignored a `dependencies` that is not valid; `null` when `dependencies` is valid or absent.                                                                                                                                                                                  |
 
 An MCP server is an object:
 
@@ -610,8 +633,9 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
 - A plugin named `skill` registers `/skill:<command>`, which the host runs before it expands
   `/skill:<name>` for a skill of the skill catalog; the shadowing of the host's skill command is
   not specified.
-- Whether a declared package is installed, and what a call of a plugin whose declared packages
-  are not installed reports, are not specified yet ([plugin dependencies](#plugin-dependencies)).
+- Whether a declared package is installed, whether a declared plugin is admitted, and what a
+  call of a plugin whose declared packages are not installed or whose declared plugins are not
+  admitted reports, are not specified yet ([plugin dependencies](#plugin-dependencies)).
 - Two declared package names that differ only in letter case are both accepted, though on a
   case-insensitive file system they name one `node_modules` directory.
 - A plugin command invoked while the session's compaction is in progress: the host refuses the
