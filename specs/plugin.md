@@ -31,17 +31,17 @@ which are not plugin resources.
 
 ## 2. Plugin manifest {#plugin-manifest}
 
-| Field          | Contract                                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`         | Required, string. The plugin's namespace: non-empty, no whitespace, `:`, or `/`.                                                                              |
-| `description`  | Optional, string; a non-string value is ignored.                                                                                                              |
-| `version`      | Optional, string; a non-string value is ignored.                                                                                                              |
-| `author`       | Optional, string or `{ "name"?: string, "email"?: string }`; other values are ignored.                                                                        |
-| `displayName`  | Optional, string: the human label, 1 to 60 code points after trimming, no control character or line terminator.                                               |
-| `icon`         | Optional, string: a text glyph, 1 to 16 code points, no white space or control character.                                                                     |
-| `mcpServers`   | Optional, JSON object mapping a server name to an HTTPS MCP server declaration.                                                                               |
-| `dependencies` | Optional, JSON object: what the plugin needs beyond the plugin's own files and the host ([plugin dependencies](#plugin-dependencies)).                        |
-| `permissions`  | Optional, any JSON value: owned by the plugin's UI host, which reads and validates it. pi-dent-agent admits the key without diagnostic and ignores its value. |
+| Field          | Contract                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`         | Required, string. The plugin's namespace: non-empty, no whitespace, `:`, or `/`.                                                                                         |
+| `description`  | Optional, string; a non-string value is ignored.                                                                                                                         |
+| `version`      | Optional, string; a non-string value is ignored.                                                                                                                         |
+| `author`       | Optional, string or `{ "name"?: string, "email"?: string }`; other values are ignored.                                                                                   |
+| `displayName`  | Optional, string: the human label, 1 to 60 code points after trimming, no control character or line terminator.                                                          |
+| `icon`         | Optional, string: a text glyph, 1 to 16 code points, no white space or control character.                                                                                |
+| `mcpServers`   | Optional, JSON object mapping a server name to an HTTPS MCP server declaration.                                                                                          |
+| `dependencies` | Optional, JSON object: what the plugin needs beyond the plugin's own files and the host ([plugin dependencies](#plugin-dependencies)).                                   |
+| `permissions`  | Optional, any JSON-compatible value: owned by the plugin's UI host, which reads and validates it. pi-dent-agent admits the key without diagnostic and ignores its value. |
 
 - `plugin.json` is parsed as JSON ([RFC 8259]); a comment is a parse failure.
 - A plugin manifest that fails to parse, or lacks a valid `name`, MUST cause the plugin to
