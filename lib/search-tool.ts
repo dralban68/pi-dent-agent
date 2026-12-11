@@ -85,7 +85,7 @@ import {
 } from "./search-eval.ts";
 
 /** The invoking session as the host sees it (specs/search-tool.md#reach), re-exported for callers. */
-export type { SearchHost, SearchProgress, StepLimits, LoweredStepLimits } from "./search-eval.ts";
+export type { SearchHost, SearchProgress, LoweredStepLimits } from "./search-eval.ts";
 export { STEP_LIMITS } from "./search-eval.ts";
 
 // ---------------------------------------------------------------------------
@@ -93,7 +93,7 @@ export { STEP_LIMITS } from "./search-eval.ts";
 // ---------------------------------------------------------------------------
 
 /** The tool name (specs/search-tool.md#registration). */
-export const SEARCH_TOOL_NAME = "Search";
+const SEARCH_TOOL_NAME = "Search";
 
 /** The covering deadline after the call started, in milliseconds (specs/search-tool.md#coverage). */
 const COVERING_MS = 3000;
@@ -120,16 +120,16 @@ const PREVIEW_LINES = 50;
 const AGE = /^([0-9]{1,9})([smhd])$/;
 
 /** The `action` values (specs/search-tool.md#parameter-schema). */
-export const SEARCH_ACTIONS = ["find", "get", "sessions"] as const;
+const SEARCH_ACTIONS = ["find", "get", "sessions"] as const;
 
 /** The `scope` values (specs/search-tool.md#parameter-schema). */
-export const SEARCH_SCOPES = ["session", "tree", "project", "project-trees"] as const;
+const SEARCH_SCOPES = ["session", "tree", "project", "project-trees"] as const;
 
 /** The `order` values (specs/search-tool.md#parameter-schema). */
-export const SEARCH_ORDERS = ["newest", "oldest"] as const;
+const SEARCH_ORDERS = ["newest", "oldest"] as const;
 
 /** The item kinds, in the order of specs/session-transcript.md#transcript-items. */
-export const SEARCH_ITEM_KINDS = [
+const SEARCH_ITEM_KINDS = [
   "user",
   "system",
   "assistant",
@@ -146,22 +146,22 @@ export const SEARCH_ITEM_KINDS = [
 // ---------------------------------------------------------------------------
 
 /** The tool's `description` (specs/search-tool.md#model-texts). */
-export const SEARCH_DESCRIPTION =
+const SEARCH_DESCRIPTION =
   "Look back into session transcripts: this session, the agents it dispatched, and the project's earlier sessions. Use it before asking the user, guessing, or redoing work whenever the answer may already be in a transcript: what was decided, tried, run, or returned, in this session or an earlier one. find searches messages, tool calls, and tool results and returns compact hits, each starting with an address; get returns one item's full text by its address; sessions lists sessions. find searches this session only unless scope widens it: scope project reaches the project's earlier sessions, from a main session only.";
 
 /** The tool's `promptSnippet` (specs/search-tool.md#model-texts). */
-export const SEARCH_PROMPT_SNIPPET =
+const SEARCH_PROMPT_SNIPPET =
   "Look back into transcripts: this session, the agents it dispatched, and with scope project the project's earlier sessions";
 
 /** The tool's `promptGuidelines` (specs/search-tool.md#model-texts). */
-export const SEARCH_PROMPT_GUIDELINES: readonly string[] = [
+const SEARCH_PROMPT_GUIDELINES: readonly string[] = [
   'When the user refers to earlier work ("last time", "as before", "again", "we decided") or asks why something is the way it is and neither the files nor the Git history say, look in the project\'s earlier sessions before asking or guessing: `Search` `find` with `scope: "project"` and one distinctive word or value per query, trying another before concluding that nothing is recorded, then `get` the hit by its address; `Search` `sessions` with `scope: "project"` lists them.',
   "Before re-running a command or asking again for something this session already produced, and after a summary replaced earlier turns, look it up with a bare `Search` `find`.",
   "Read session transcripts with `Search`, never with shell or file tools.",
 ];
 
 /** The `description` of each parameter, verbatim from specs/search-tool.md#model-texts. */
-export const SEARCH_PARAMETER_DESCRIPTIONS = {
+const SEARCH_PARAMETER_DESCRIPTIONS = {
   action:
     "find: search and return hits with addresses. get: return one item's text by its address. sessions: list sessions.",
   query:
@@ -200,7 +200,7 @@ const DESCRIPTIONS = SEARCH_PARAMETER_DESCRIPTIONS;
 // specs/search-tool.md#parameter-schema: parameter schema
 // ---------------------------------------------------------------------------
 
-export const searchParameterSchema = Type.Object(
+const searchParameterSchema = Type.Object(
   {
     action: StringEnum(SEARCH_ACTIONS, { description: DESCRIPTIONS.action }),
     query: Type.Optional(
@@ -263,7 +263,7 @@ export const searchParameterSchema = Type.Object(
 export type SearchToolParams = Static<typeof searchParameterSchema>;
 
 /** One call of the tool: the invoking session, the parameters, and the abort signal. */
-export interface SearchInvocation extends SearchHost {
+interface SearchInvocation extends SearchHost {
   params: SearchToolParams;
   signal: AbortSignal | undefined;
 }

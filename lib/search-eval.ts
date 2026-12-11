@@ -47,7 +47,7 @@ import { typeStrippingOptions } from "./worker-options.ts";
 // ---------------------------------------------------------------------------
 
 /** The tool name (specs/search-tool.md#registration); the own-calls rule of specs/search-tool.md#candidates names it exactly. */
-export const SEARCH_TOOL_NAME = "Search";
+const SEARCH_TOOL_NAME = "Search";
 
 /** The default `find` limit (specs/search-tool.md#parameter-schema). */
 const FIND_LIMIT = 20;
@@ -156,7 +156,7 @@ const WINDOW_SLOTS = 32;
 const YIELD_MS = 40;
 
 /** The milliseconds one item's evaluation may run before the limit ends it (specs/search-tool.md#evaluation). */
-export const ITEM_LIMIT_MS = 1000;
+const ITEM_LIMIT_MS = 1000;
 
 /** How often a wait for a regular-expression result re-checks abort and the deadline. */
 const REGEX_POLL_MS = 5;
@@ -863,12 +863,12 @@ function isItemKind(value: string): value is ItemKind {
 }
 
 /** The letters `A–Z` of a string converted to lowercase and no other character (specs/search-tool.md#candidates). */
-export function asciiLower(text: string): string {
+function asciiLower(text: string): string {
   return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 /** Transcript order of two slots (specs/session-transcript.md#transcript-order). */
-export function compareSlots(one: Slot, other: Slot): number {
+function compareSlots(one: Slot, other: Slot): number {
   if (one.time !== other.time) return one.time - other.time;
   if (one.sessionKey !== other.sessionKey) return compareStrings(one.sessionKey, other.sessionKey);
   if (one.sessionPath !== other.sessionPath) {
@@ -879,7 +879,7 @@ export function compareSlots(one: Slot, other: Slot): number {
 }
 
 /** The call's order of two slots: transcript order, reversed for `newest` (specs/search-tool.md#evaluation). */
-export function compareCallOrder(one: Slot, other: Slot, newest: boolean): number {
+function compareCallOrder(one: Slot, other: Slot, newest: boolean): number {
   const base = compareSlots(one, other);
   return newest ? -base : base;
 }
@@ -911,7 +911,7 @@ function slotOfRow(
 }
 
 /** The slot of one item of a direct read. */
-export function slotOfItem(cover: Cover, item: TranscriptItem): Slot {
+function slotOfItem(cover: Cover, item: TranscriptItem): Slot {
   let toolName: string | null = null;
   if (item.kind === "tool_call" || item.kind === "tool_result") {
     toolName = item.label === undefined ? null : asciiLower(item.label);
@@ -1874,7 +1874,7 @@ async function checkAllCoversOnce(call: Call): Promise<void> {
 }
 
 /** The sources of a call: catch-up sessions loaded or scanned, and every directly read session. */
-export async function sourcesOf(call: Call): Promise<Source[]> {
+async function sourcesOf(call: Call): Promise<Source[]> {
   const newest = call.settings.order === "newest";
   // A source whose bounds are unknown must always be loaded: the bound that cannot
   // exclude it is the one beyond every item time in the call's order.
@@ -1915,7 +1915,7 @@ export async function sourcesOf(call: Call): Promise<Source[]> {
 // ---------------------------------------------------------------------------
 
 /** The literal pattern of a query: each of `\ ^ $ . * + ? ( ) [ ] { } |` preceded by `\` (specs/search-tool.md#matching). */
-export function literalPattern(query: string): string {
+function literalPattern(query: string): string {
   const parts: string[] = [];
   for (const character of query) {
     parts.push(LITERAL_SPECIALS.has(character) ? `\\${character}` : character);
@@ -1942,7 +1942,7 @@ export interface PatternEvaluator {
  * evaluated carries the positions it reached, so that the items they decide stay
  * decided (specs/search-tool.md#evaluation).
  */
-export type EvalOutcome =
+type EvalOutcome =
   | { kind: "done"; positions: Array<number | undefined> }
   | { kind: "stopped"; positions: Array<number | undefined> }
   | { kind: "failed"; message: string };
@@ -1953,7 +1953,7 @@ export type EvalOutcome =
  * signal, or one item's 1000 ms limit ends it (specs/search-tool.md#abort and specs/search-tool.md#evaluation). Texts are
  * sent in batches, and a fresh worker takes over after a termination.
  */
-export class RegexEvaluator implements PatternEvaluator {
+class RegexEvaluator implements PatternEvaluator {
   private readonly pattern: string;
   private readonly flags: string;
   private worker: Worker | undefined;
@@ -2112,7 +2112,7 @@ const WHITE_RUN = /[\s\x00-\x1f\x7f-\x9f]+/g;
  * U+007F–U+009F replaced by one space, and one leading and one trailing space
  * removed (specs/search-tool.md#result).
  */
-export function flattenText(text: string): string {
+function flattenText(text: string): string {
   const collapsed = text.replace(WHITE_RUN, " ");
   return collapsed.replace(/^ /, "").replace(/ $/, "");
 }
@@ -2221,7 +2221,7 @@ function itemOf(call: Call, slot: Slot): { item: TranscriptItem } | { stale: tru
  * `tool`, `isError`, `since`, and `until`. Both the indexed path and the
  * direct-read path use it.
  */
-export function filterSlot(call: Call, slot: Slot): boolean {
+function filterSlot(call: Call, slot: Slot): boolean {
   const settings = call.settings;
   if (!settings.branches && !slot.onLineage) return false;
   const kinds = settings.kinds;
@@ -2795,7 +2795,7 @@ const ESCAPE_PAYLOAD = /[A-Za-z0-9{}<>,_]/;
  * out, and a top-level `|` gives no trigram at all. Every run is a substring of
  * every match, so every printable trigram of a run is one of every match.
  */
-export function regexTrigrams(pattern: string): string[] {
+function regexTrigrams(pattern: string): string[] {
   const runs: string[] = [];
   let run = "";
   const end = (): void => {

@@ -72,43 +72,6 @@
       "types": {
         "TerminalStatus": {}
       }
-    },
-    "lib/search-eval.ts": {
-      "exports": {
-        "ITEM_LIMIT_MS": {},
-        "RegexEvaluator": {},
-        "SEARCH_TOOL_NAME": {},
-        "asciiLower": {},
-        "compareCallOrder": {},
-        "compareSlots": {},
-        "filterSlot": {},
-        "flattenText": {},
-        "literalPattern": {},
-        "regexTrigrams": {},
-        "slotOfItem": {},
-        "sourcesOf": {}
-      },
-      "types": {
-        "EvalOutcome": {}
-      }
-    },
-    "lib/search-tool.ts": {
-      "exports": {
-        "SEARCH_ACTIONS": {},
-        "SEARCH_DESCRIPTION": {},
-        "SEARCH_ITEM_KINDS": {},
-        "SEARCH_ORDERS": {},
-        "SEARCH_PARAMETER_DESCRIPTIONS": {},
-        "SEARCH_PROMPT_GUIDELINES": {},
-        "SEARCH_PROMPT_SNIPPET": {},
-        "SEARCH_SCOPES": {},
-        "SEARCH_TOOL_NAME": {},
-        "searchParameterSchema": {}
-      },
-      "types": {
-        "SearchInvocation": {},
-        "StepLimits": {}
-      }
     }
   }
 }
