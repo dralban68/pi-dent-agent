@@ -26,3 +26,9 @@ test("messageText: text parts are joined by newlines, other parts contribute not
 test("messageText: filterEmptyParts drops the empty parts (the Fleet turn text)", () => {
   assert.equal(messageText(parts, true), "a\nb");
 });
+
+test("messageText: a text part without string text contributes nothing in either variant", () => {
+  const odd = [{ type: "text", text: "a" }, { type: "text" }, { type: "text", text: "b" }];
+  assert.equal(messageText(odd), "a\nb");
+  assert.equal(messageText(odd, true), "a\nb");
+});
