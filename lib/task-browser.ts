@@ -968,12 +968,7 @@ export class TaskBrowserState {
     if (!entry) return;
     this.page = "details";
     this.detail = entry.row;
-    this.events = [];
-    this.expanded = new Map();
-    this.selectedEvent = undefined;
-    this.tail = true;
-    this.bodyScroll = 0;
-    this.stick = true;
+    this.resetDetailsView();
     this.settledRead = false;
     this.armed = false;
     this.resetSession();
@@ -981,6 +976,16 @@ export class TaskBrowserState {
       this.readEvents(entry.row.status !== "running");
       this.settledRead = entry.row.status !== "running";
     }
+  }
+
+  /** Drop the details page's events and body position, keeping neither a selection nor a scroll (specs/task-browser.md#agent-details). */
+  private resetDetailsView(): void {
+    this.events = [];
+    this.expanded = new Map();
+    this.selectedEvent = undefined;
+    this.tail = true;
+    this.bodyScroll = 0;
+    this.stick = true;
   }
 
   /** Read once when the open details row settles; every other registry change is a sync only. */
@@ -1042,12 +1047,7 @@ export class TaskBrowserState {
   private back(): void {
     this.page = "list";
     this.detail = undefined;
-    this.events = [];
-    this.expanded = new Map();
-    this.selectedEvent = undefined;
-    this.tail = true;
-    this.bodyScroll = 0;
-    this.stick = true;
+    this.resetDetailsView();
     this.armed = false;
     this.syncList();
   }
