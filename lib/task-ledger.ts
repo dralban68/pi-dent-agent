@@ -24,7 +24,6 @@ import {
   type DatabaseLocator,
 } from "./sqlite-helpers.ts";
 import {
-  addUsage,
   failureReason,
   FIGURE_COLUMNS,
   figureRowOf,
@@ -35,7 +34,7 @@ import {
 } from "./task-ledger-sqlite.ts";
 import type { TaskKind, TaskStatus, TerminalStatus } from "./task-row.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
-import { zeroUsageSum, type UsageSum } from "./usage.ts";
+import { addUsage, zeroUsageSum, type UsageSum } from "./usage.ts";
 
 export { sessionRowToolCalls, sessionRowUsage } from "./task-ledger-usage.ts";
 export type { LedgerSessionEntry, LedgerSessionHeader } from "./task-ledger-usage.ts";
