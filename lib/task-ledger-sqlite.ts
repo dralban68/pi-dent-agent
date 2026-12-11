@@ -5,6 +5,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import type { TaskKind, TaskStatus } from "./task-row.ts";
+import { isCorruptError, numberOf, stringOf } from "./sqlite-helpers.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
 import { zeroUsageSum, type UsageSum } from "./usage.ts";
 
@@ -60,59 +61,16 @@ CREATE INDEX tasks_session_path ON tasks (session_path) WHERE session_path IS NO
 CREATE INDEX tasks_running ON tasks (status) WHERE status = 'running';
 `;
 
-const SQLITE_BUSY = 5;
-const SQLITE_CORRUPT = 11;
-const SQLITE_NOTADB = 26;
-
-function sqliteCode(error: unknown): number | undefined {
-  if (!isPlainObject(error)) return;
-  const code = error.errcode;
-  return typeof code === "number" ? code & 0xff : undefined;
-}
-
-/** A transaction that cannot begin now: attempted again, never a failure (specs/task-ledger.md#concurrent-access). */
-export function isBusyError(error: unknown): boolean {
-  const code = sqliteCode(error);
-  if (code !== undefined) return code === SQLITE_BUSY;
-  return errorMessage(error).toLowerCase().includes("database is locked");
-}
-
-/** SQLite reports the file is not a database or is malformed (specs/task-ledger.md#failures). */
-export function isCorruptError(error: unknown): boolean {
-  const code = sqliteCode(error);
-  if (code !== undefined) return code === SQLITE_CORRUPT || code === SQLITE_NOTADB;
-  const message = errorMessage(error).toLowerCase();
-  return message.includes("not a database") || message.includes("malformed");
-}
-
 /** The unusable reason of a failure that is not a busy database (specs/task-ledger.md#failures). */
 export function failureReason(error: unknown): string {
   const message = errorMessage(error);
   return isCorruptError(error) ? `task ledger file is corrupt: ${message}` : message;
 }
 
-export function userVersion(db: DatabaseSync): number {
-  const row = db.prepare("PRAGMA user_version").get();
-  return isPlainObject(row) ? (numberOf(row.user_version) ?? 0) : 0;
-}
-
-export function tableCount(db: DatabaseSync): number {
-  const row = db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'").get();
-  return isPlainObject(row) ? (numberOf(row.n) ?? 0) : 0;
-}
-
 /** Roll back after a failed statement; SQLite may already have rolled it back itself. */
 export function rollbackQuietly(db: DatabaseSync): void {
   if (!db.isTransaction) return;
   db.exec("ROLLBACK");
-}
-
-export function numberOf(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function stringOf(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
 }
 
 /** The columns of a `tasks` row that the derived figures read (specs/task-ledger.md#derived-figures). */
