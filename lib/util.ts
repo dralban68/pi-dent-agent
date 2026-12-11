@@ -129,6 +129,26 @@ export function errorCode(error: unknown): string | undefined {
   return isPlainObject(error) && typeof error.code === "string" ? error.code : undefined;
 }
 
+/**
+ * The text of a message's `content`: a string as it is; the `text` of the content parts whose
+ * `type` is `"text"` of an array joined by newlines; anything else empty. Empty parts are kept,
+ * unless `filterEmptyParts` drops them: the guidance renderer counts the joined lines
+ * (specs/model-guidance.md#guidance-message); the Fleet turn text drops them
+ * (specs/fleet-tool.md#list).
+ */
+export function messageText(content: unknown, filterEmptyParts?: boolean): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  const parts: string[] = [];
+  for (const part of content) {
+    if (!isPlainObject(part) || part.type !== "text") continue;
+    const text = typeof part.text === "string" ? part.text : "";
+    if (text === "" && filterEmptyParts === true) continue;
+    parts.push(text);
+  }
+  return parts.join("\n");
+}
+
 export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return (
     typeof value === "object" &&
