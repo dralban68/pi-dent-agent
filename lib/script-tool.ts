@@ -10,24 +10,22 @@ import { resolveCwdParam } from "./cwd-param.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { type LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
 import { runScript, type ScriptRunHandle, type ScriptRunResult } from "./script-runner.ts";
-import {
-  type BackgroundToolDeps,
-  settledResult,
-  settleInBackground,
-  settleRunRow,
-} from "./background.ts";
 import { callBoundTool } from "./script-tool-calls.ts";
-import { lookupPlugin } from "./lookup.ts";
+import { lookupPlugin } from "./plugin-catalog.ts";
 import { ScriptToolLog } from "./script-tool-log.ts";
 import { DEFAULT_TOOLS_ALLOW, selectTools, toolDeclarations } from "./script-tool-types.ts";
 import { type ReturnValueRender } from "./script-render.ts";
 import { renderCardCall } from "./tool-card.ts";
 import {
-  ProgressLines,
+  type BackgroundToolDeps,
   failureReporter,
   labelFallback,
+  ProgressLines,
   rejectCall,
   renderToolCardResult,
+  settledResult,
+  settleInBackground,
+  settleRunRow,
   textError,
 } from "./tool-common.ts";
 import { errorCode, errorMessage } from "./util.ts";
