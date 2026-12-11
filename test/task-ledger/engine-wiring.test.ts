@@ -17,6 +17,8 @@ import type { TaskLedger } from "../../lib/task-ledger.ts";
 import { LedgerHolder, NestedCalls, type LedgerScope } from "../../lib/task-ledger-wiring.ts";
 import { rebuildInterruptedTasks } from "../../lib/task-rebuild.ts";
 import { engineDeps } from "../support/engine-deps.ts";
+import { hostTagsOf, withHostTags } from "../../lib/task-tags.ts";
+import { readRecord } from "../../lib/task-record.ts";
 import { must } from "../support/must.ts";
 import { makeBashTool } from "../../lib/bash-tool.ts";
 import { FleetCoordinator } from "../../lib/fleet.ts";
@@ -600,5 +602,80 @@ test("a resume by path links its row to the latest row of that session file", as
   const second = must(main.engine.registry.rows[1]);
   await ledger.flushed();
   assert.equal(ledgerRowOf(path, second).resumes_id, rowIdOf(path, first));
+  ledger.close();
+});
+
+/** The tag rows of a ledger row, as `key=value` in key order. */
+function tagRowsOf(path: string, rowId: string): string[] {
+  const db = raw(path);
+  try {
+    return db
+      .prepare("SELECT key, value FROM task_tags WHERE row_id = ? ORDER BY key")
+      .all(rowId)
+      .map((row) => `${String(row.key)}=${String(row.value)}`);
+  } finally {
+    db.close();
+  }
+}
+
+test("a dispatch inside a plugin UI call writes its host tags and a nested task inherits them", async () => {
+  script({
+    HOSTED: [
+      () =>
+        fauxAssistantMessage([fauxToolCall("Agent", { prompt: "I", task: "NESTED-INNER" })], {
+          stopReason: "toolUse",
+        }),
+      () => fauxAssistantMessage("outer done"),
+    ],
+    "NESTED-INNER": [() => fauxAssistantMessage("inner done")],
+  });
+  const { ledger, path } = openLedger();
+  const main = mainSession(ledger);
+  const tags = hostTagsOf({
+    id: "ui-9",
+    namespace: "demo",
+    path: "scripts/app.ts",
+    root: "/p/demo",
+  });
+  const result = await withHostTags(tags, () => dispatch(main, { task: "HOSTED" }));
+  assert.equal(textOf(result), "outer done");
+  const outer = must(main.engine.registry.rows[0]);
+  await ledger.flushed();
+  const rows = ledgerRows(path);
+  const inner = must([...rows.values()].find((row) => row.task_id !== outer.taskId));
+  const expected = [
+    "dent.plugin=demo",
+    "dent.root=/p/demo",
+    "dent.script=scripts/app.ts",
+    "dent.ui=ui-9",
+  ];
+  assert.deepEqual(tagRowsOf(path, String(rowIdOf(path, outer))), expected);
+  assert.deepEqual(
+    tagRowsOf(path, String(inner.row_id)),
+    expected,
+    "the nested task inherits them",
+  );
+  ledger.close();
+});
+
+test("a background task's record carries the tags of the plugin UI call it runs in", async () => {
+  script({ BACKGROUND: [() => fauxAssistantMessage("bg done")] });
+  const { ledger } = openLedger();
+  const main = mainSession(ledger);
+  const tags = hostTagsOf({
+    id: "ui-7",
+    namespace: "demo",
+    path: "scripts/bg.ts",
+    root: "/p/demo",
+  });
+  const started = await withHostTags(tags, () =>
+    dispatch(main, { task: "BACKGROUND", background: true }),
+  );
+  assert.match(textOf(started), /started in background/);
+  const outer = must(main.engine.registry.rows[0]);
+  await settled(main.engine.registry, outer);
+  assert.ok(outer instanceof AgentTaskRow);
+  const record = readRecord(must(outer.recordPath));
+  assert.deepEqual(record?.tags, tags);
   ledger.close();
 });

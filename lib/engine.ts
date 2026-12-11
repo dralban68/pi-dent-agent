@@ -96,7 +96,13 @@ import type { LedgerResume } from "./task-ledger.ts";
 import { toolCallCount } from "./task-ledger-usage.ts";
 import { addMessage, UsageTally } from "./usage.ts";
 import type { ContextOccupancy } from "./task-row.ts";
-import { childScope, ledgerDispatched, LedgerTap, type LedgerScope } from "./task-ledger-wiring.ts";
+import {
+  childScope,
+  ledgerDispatched,
+  LedgerTap,
+  parentRowOf,
+  type LedgerScope,
+} from "./task-ledger-wiring.ts";
 import {
   makeAgentTool,
   makeFleetTool,
@@ -1633,6 +1639,11 @@ export class DispatchEngine {
       undefined,
       this.deps.reportNotification,
       scope === undefined ? undefined : new LedgerTap(scope),
+      // A row's tags come from its parent row, whether or not the ledger is usable
+      // (specs/task-registry.md#tags).
+      scope === undefined
+        ? undefined
+        : { parentRow: (toolCallId) => parentRowOf(scope, toolCallId) },
     );
   }
 
@@ -2581,6 +2592,7 @@ export class DispatchEngine {
             cohort: registryRow.cohort,
             startedAt: registryRow.startedAt,
             sessionPath,
+            tags: registryRow.tags,
           });
           // ast-grep-ignore: no-empty-catch -- specs/task-record.md#lifecycle
         } catch {

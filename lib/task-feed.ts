@@ -1,6 +1,7 @@
 import type { TaskRegistry } from "./registry.ts";
 import { collectAllTasks, flattenTree, TASK_WIDGET_ID } from "./task-widget.ts";
 import { AgentTaskRow, shownLabel, toolCallsOf } from "./task-row.ts";
+import { sortedTags } from "./task-tags.ts";
 import type { UsageSum } from "./usage.ts";
 
 /**
@@ -24,6 +25,8 @@ export interface TaskFeedTask {
   usage?: UsageSum;
   /** Absent for a `bash` row and a rebuilt row, which has none; never 0 in their place. */
   toolCalls?: number;
+  /** The row's tags, keys in ascending code-unit order; absent when the row has none. */
+  tags?: Record<string, string>;
 }
 
 /** The task feed's `<task>` objects, one per member of the task tree (specs/task.md#task-feed). */
@@ -45,6 +48,7 @@ export function taskFeedTasks(registry: TaskRegistry): TaskFeedTask[] {
         ? { usage: { ...row.usage } }
         : {}),
       ...(toolCalls === undefined ? {} : { toolCalls }),
+      ...(Object.keys(row.tags).length === 0 ? {} : { tags: sortedTags(row.tags) }),
     };
   });
 }

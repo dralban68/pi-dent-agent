@@ -34,6 +34,8 @@ export function rebuildInterruptedTasks(
       label: record.label,
       background: true,
       startedAt: record.startedAt,
+      // A rebuilt row takes the tags of its task record (specs/task-registry.md#tags).
+      tags: record.tags,
     });
     row.agent = record.agent;
     row.model = record.model;

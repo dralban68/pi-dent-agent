@@ -19,6 +19,7 @@ import {
   toolCallsOf,
   type TaskRow,
 } from "./task-row.ts";
+import { sortedTags } from "./task-tags.ts";
 import type { UsageSum } from "./usage.ts";
 import { shortenSessionDir } from "./util.ts";
 
@@ -59,6 +60,8 @@ export interface TaskDetailPayload {
   label?: string;
   usage?: UsageSum;
   toolCalls?: number;
+  /** The task feed's `tags`, exempt from the removal of control characters (specs/task.md#task-detail-feed). */
+  tags?: Record<string, string>;
   killable?: boolean;
   fields?: Array<{ name: string; value: string }>;
   error?: string;
@@ -117,6 +120,7 @@ function taskDetailPayload(source: TaskDetailSource): TaskDetailPayload {
     ...(row.settledAt === undefined ? {} : { settledAt: row.settledAt }),
     label: shownLabel(row.label),
     ...(toolCalls === undefined ? {} : { toolCalls }),
+    ...(Object.keys(row.tags).length === 0 ? {} : { tags: sortedTags(row.tags) }),
     killable: source.killable,
   };
   if (row instanceof AgentTaskRow) {
