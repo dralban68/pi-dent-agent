@@ -82,6 +82,7 @@ function validates(schema: unknown, value: unknown): boolean {
   if (typeof schema !== "boolean" && (typeof schema !== "object" || schema === null)) return false;
   try {
     return Value.Check(schema, value);
+    // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#calling-tool, step 3: a schema the validator cannot evaluate makes the call reject
   } catch {
     // The mismatch rejection reports it to the script (specs/script-tool.md#calling-tool, step 3).
     return false;

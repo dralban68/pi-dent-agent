@@ -4,8 +4,8 @@ severity: error
 message: A catch block only returns a standing value or continues, so the failure is hidden from the caller. Report the error before returning, or rethrow it.
 note: >-
   dev repo standard, "No silent failure: a catch reports or rethrows, never just carries on."
-  The caught error reaches nothing: a bare return, a returned empty value or a continue hides the
-  failure. A comment is not a report, so it changes nothing.
+  The caught error reaches nothing: a bare return, a returned literal, empty array, empty object
+  or a continue hides the failure. A comment is not a report.
 rule:
   kind: catch_clause
   has:
@@ -19,11 +19,19 @@ rule:
                 - kind: return_statement
                 - any:
                     - pattern: return;
-                    - has:
-                        stopBy: neighbor
-                        any:
-                          - kind: undefined
-                          - kind: "null"
+                    - any:
+                        - pattern: "return [];"
+                        - pattern: "return {};"
+                        - has:
+                            stopBy: neighbor
+                            any:
+                              - kind: undefined
+                              - kind: "null"
+                              - kind: "true"
+                              - kind: "false"
+                              - kind: number
+                              - kind: string
+                              - kind: template_string
         # Nothing else in the block: the statement is its first and last non-comment child.
         - nthChild:
             position: 1

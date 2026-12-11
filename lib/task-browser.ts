@@ -183,6 +183,7 @@ function entryEvents(line: string, entryIndex: number): SessionEvent[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
+    // ast-grep-ignore: no-catch-return-silently -- specs/task-browser.md#session-events: a line that is no session entry yields no session event, and no failure is reported
   } catch {
     return [];
   }

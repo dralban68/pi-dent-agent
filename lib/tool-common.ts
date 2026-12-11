@@ -45,6 +45,7 @@ export function signalGroup(pid: number, signal: NodeJS.Signals): boolean {
   try {
     process.kill(-pid, signal);
     return true;
+    // ast-grep-ignore: no-catch-return-silently -- probe whose miss is the answer: the boolean says whether the signal reached a process
   } catch {
     return false;
   }

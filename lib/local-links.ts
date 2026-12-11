@@ -17,6 +17,7 @@ function namesPackage(path: string, name: string): boolean {
   let manifest: unknown;
   try {
     manifest = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
+    // ast-grep-ignore: no-catch-return-silently -- specs/package.md#local-links: the caller throws the "not a directory whose package.json names <name>" error for this line
   } catch {
     // Missing, unreadable or not JSON: the caller reports the line as invalid.
     return false;

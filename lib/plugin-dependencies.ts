@@ -67,6 +67,7 @@ function isHttpsUrl(value: unknown): value is string {
   try {
     const parsed = new URL(value);
     return parsed.protocol === "https:" && parsed.hostname !== "";
+    // ast-grep-ignore: no-catch-return-silently -- specs/plugin.md#plugin-dependencies: a url that is no https URL makes the declaration invalid, which the caller reports as one diagnostic
   } catch {
     return false;
   }

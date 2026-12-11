@@ -49,6 +49,7 @@ function isFleetMember(fleet: FeedFleet, sessionId: string): boolean {
   if (sessionId === "") return false;
   try {
     return fleet.classifyCaller(sessionId) === "endpoint";
+    // ast-grep-ignore: no-catch-return-silently -- specs/fleet-tool.md#fleet-feed: a feed whose membership cannot be classified starts nothing, and a feed failure is not reported
   } catch {
     return false;
   }
