@@ -150,10 +150,9 @@ export function messageText(content: unknown, filterEmptyParts?: boolean): strin
   if (!Array.isArray(content)) return "";
   const parts: string[] = [];
   for (const part of content) {
-    if (!isPlainObject(part) || part.type !== "text") continue;
-    const text = typeof part.text === "string" ? part.text : "";
-    if (text === "" && filterEmptyParts === true) continue;
-    parts.push(text);
+    if (!isPlainObject(part) || part.type !== "text" || typeof part.text !== "string") continue;
+    if (part.text === "" && filterEmptyParts === true) continue;
+    parts.push(part.text);
   }
   return parts.join("\n");
 }
