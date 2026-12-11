@@ -388,7 +388,7 @@ test("the persisted model is appended once per dispatch, not per recovery attemp
       [`${modelB}:high`, "call"],
       [`${modelB}:high`, "call"],
     ],
-    "every attempt runs the plan resolved once for the dispatch (specs/agent-tool.md#dispatch-plan)",
+    "every attempt runs the plan frozen for the dispatch (specs/agent-tool.md#dispatch-plan)",
   );
 
   assert.equal(
