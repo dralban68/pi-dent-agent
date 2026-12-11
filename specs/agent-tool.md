@@ -127,10 +127,12 @@ the `agents` configuration override — is owned by [agent.md](agent.md).
 
 ## 3. Dispatch plan {#dispatch-plan}
 
-One dispatch plan MUST be resolved once per invocation, before the child starts, and then frozen;
-every attempt uses the same plan. The plan carries: agent identity, resolved cwd, effective tool
-cap, skill catalog, resolved model and thinking, system prompt, session policy, the dispatching
-session's identity, and its agent directory ([child session](#child-session)).
+One dispatch plan MUST be frozen once per invocation, before the child starts; every attempt uses
+the plan frozen then. A `resume` dispatch can resolve the plan more than once before that freeze,
+and the resolution it starts with is the one frozen ([continuation (`resume`)](#resume)). The plan
+carries: agent identity, resolved cwd, effective tool cap, skill catalog, resolved model and
+thinking, system prompt, session policy, the dispatching session's identity, and its agent
+directory ([child session](#child-session)).
 
 The agent source of the plan is, first match winning: the call's `agent` (static dispatch); the
 call's `prompt`; for a `resume` dispatch, the recorded agent source of the source session file
@@ -365,7 +367,10 @@ call  >  agent model (static only)  >  persisted (resume source)  >  dispatching
   empty filtered catalogue does not establish that credentials are missing, so it is never rejected. If the check
   fails, the tool MUST report `Could not check credentials for <provider>: <error>` to the
   dispatching session and proceed without a credential rejection. The tool MUST NOT report a
-  credential-check warning when the check was aborted.
+  credential-check warning when the check was aborted. A `resume` dispatch whose check awaited MUST
+  take the check again only when the plan resolution that follows selects a model other than the one
+  already checked; a model that did not change is not checked twice, and a changed one is checked by
+  the rules of this bullet ([continuation (`resume`)](#resume)).
 - The `model` value MUST be the canonical serialization ([model-string.md, canonical serialization](model-string.md#serialization)) of the resolved model with, on a `resume` dispatch, its run level and, on a fresh dispatch, its effective thinking level. The result MUST record
   `model`, `modelSource` (`call|agent|persisted|inherited`, where `inherited` is the
   dispatching-session tier), and `previousModel`, as `<provider>/<modelId>` with no thinking
@@ -794,6 +799,16 @@ rejection ([invocation lifecycle](#invocation-lifecycle)), consumes no row, in e
 ([task-registry.md, registry end and adoption](task-registry.md#registry-end)) matches as any other; a row of an attached
 `children` task registry ([task-registry.md, nesting](task-registry.md#nesting)) matches only after
 adoption has moved it into that registry.
+
+A `resume` dispatch whose credential check ([model and thinking](#model-thinking)) awaited MUST take
+the parameter checks of [parameter schema](#parameter-schema), the persisted facts of the source file
+as it then stands, and plan resolution ([dispatch plan](#dispatch-plan)) again when that check
+returns, so that a source file another continuation claimed or continued during the wait is seen as
+it then is. A later plan can select another model, and [model and thinking](#model-thinking) states
+which models are checked. A repeated pass rejects as a first pass does
+([invocation lifecycle](#invocation-lifecycle)) and consumes no row; the rejection carries
+`invalid-plan` from a parameter check, else the failure code plan resolution gives it, else
+`provider-not-configured` from the credential check ([result contract](#result-contract)).
 
 The source session file records, as lines of JSON objects, the facts a continuation reads:
 

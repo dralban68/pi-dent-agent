@@ -299,8 +299,9 @@ export class TaskRegistry {
    * result, so `end` names them once, through the same sink as a refused notification. A main
    * session's own row with a task record is left out: the next start of the session rebuilds it
    * from that record; a child session's record, adopted or not, is never read
-   * (specs/task-record.md#rebuild). A main session's registry is the one never attached as
-   * `children`: a child session's always is, at its creation.
+   * (specs/task-record.md#rebuild). A registry with no adopter is a main session's, or a Fleet
+   * query's, which holds no recorded row: a child session's registry always is adopted, at its
+   * creation.
    */
   private reportUndeliveredResults(): void {
     const rebuilt = (row: TaskRow): boolean =>
