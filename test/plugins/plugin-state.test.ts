@@ -736,6 +736,42 @@ test("writes a dent.state.onChange listener failure to the script's stderr", asy
   }
 });
 
+// specs/plugin-state.md#dent-state: the line is appended as is, after a partial stderr line too,
+// and a reporter that throws leaves the same line on stderr.
+for (const reporter of [
+  undefined,
+  () => {
+    throw new Error("reporter boom");
+  },
+]) {
+  test(`writes the onChange failure line as is after partial stderr (${reporter ? "throwing reporter" : "no reporter"})`, async () => {
+    const fx = makeTempWorkspace();
+    try {
+      const handle = runScript({
+        code: `
+          process.stderr.write("partial");
+          dent.state.onChange(() => {
+            throw new Error("boom");
+          });
+          await dent.state.set("k", 1);
+        `,
+        filename: join(fx.dir, "scripts", "onchange.ts"),
+        cwd: fx.dir,
+        input: undefined,
+        aliases: {},
+        pluginNamespace: "demo",
+        stateWorkspaceRoot: fx.dir,
+        ...(reporter ? { reportStateWatchFailure: reporter } : {}),
+      });
+      const res = await handle.promise;
+      assert.equal(res.exitReason, "ok");
+      assert.equal(res.stderr, "partialpi-dent: state.onChange failed: boom\n");
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
 // specs/plugin-state.md#watching: a run of failed watch reads is reported once, and again after a successful read.
 test("reports a corrupt store's failed watch reads once per run of failures", async () => {
   const fx = makeTempWorkspace();

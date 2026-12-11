@@ -53,7 +53,8 @@ script execution and termination by [script-tool.md](script-tool.md).
     session's warning channel,
   - a `dent.state.onChange` watch failure ([plugin-state.md, the `dent.state` binding](plugin-state.md#dent-state))
     reported as one `warning` diagnostic `plugin-ui: <namespace>: state.onChange failed: <message>`
-    instead of on the call's `stderr`, `<message>` the error's message,
+    instead of on the call's `stderr`, `<message>` the error's message; when that report fails, the
+    call's `stderr` carries the line [plugin-state.md, the `dent.state` binding](plugin-state.md#dent-state) gives a `Script` call,
   - no time limit,
   - tool functions per [tool functions](#tool-functions), or the `tools` supplied by a run override ([extension event seam](#extension-event-seam)),
   - `dent.state` per [plugin-state.md, the `dent.state` binding](plugin-state.md#dent-state) (using the override's
