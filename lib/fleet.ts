@@ -505,12 +505,7 @@ export class FleetCoordinator {
     if (this.closed) return false;
     const claimed = this.claimRecord(() => {
       const existing = this.getSession(endpoint.sessionId);
-      if (
-        existing &&
-        existing.ownerBoot !== undefined &&
-        existing.ownerBoot !== this.bootId &&
-        !this.ownerIsGone(existing)
-      ) {
+      if (this.ownedElsewhere(existing)) {
         return false;
       }
       if (initialState === "idle") {
@@ -559,8 +554,20 @@ export class FleetCoordinator {
   }
 
   /**
-   * Register a child session this boot window runs — one `Agent` dispatch —
-   * before its first prompt, and report `refused` when the record belongs to
+   * True when a boot window other than this live one claims the session record and is
+   * still there (specs/session-store.md#membership-lifecycle: one live owner).
+   */
+  private ownedElsewhere(existing: FleetSessionRecord | undefined): boolean {
+    return (
+      existing !== undefined &&
+      existing.ownerBoot !== undefined &&
+      existing.ownerBoot !== this.bootId &&
+      !this.ownerIsGone(existing)
+    );
+  }
+
+  /**
+   * Register a child session this boot window runs — one `Agent` dispatch —   * before its first prompt, and report `refused` when the record belongs to
    * another live boot window, `closed` when this window's store is gone
    * (specs/session-store.md#membership-lifecycle). The record carries the dispatch's task
    * as its one turn, keeps `running` for its life, gives the child an address and
@@ -577,12 +584,7 @@ export class FleetCoordinator {
     }
     const claimed = this.claimRecord(() => {
       const existing = this.getSessionIncludingHidden(endpoint.sessionId);
-      if (
-        existing &&
-        existing.ownerBoot !== undefined &&
-        existing.ownerBoot !== this.bootId &&
-        !this.ownerIsGone(existing)
-      ) {
+      if (this.ownedElsewhere(existing)) {
         return false;
       }
       // One turn record, always this dispatch's task — a recovery attempt
