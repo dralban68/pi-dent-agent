@@ -1,20 +1,20 @@
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { ModelRef } from "../billing-text.ts";
-import type { BootSnapshot } from "../engine.ts";
+import type { ModelRef } from "../../billing-text.ts";
+import type { BootSnapshot } from "../../engine.ts";
 import {
   type ModelGuidance,
   guidanceActive,
   guidedModels,
   modelCatalog,
-} from "../model-guidance.ts";
+} from "../../model-guidance.ts";
 import {
   ModelStringError,
   resolveContextFromConfig,
   resolveModelString,
   serializeDescriptor,
-} from "../model-string.ts";
-import { VIRTUAL_MODEL_API, checkProviderCredentials } from "../credentials.ts";
+} from "../../model-string.ts";
+import { VIRTUAL_MODEL_API, checkProviderCredentials } from "../../credentials.ts";
 
 interface ReachableModels {
   boot: BootSnapshot;

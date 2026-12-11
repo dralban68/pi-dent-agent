@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
-import { makeSessionTool } from "../../lib/tools.ts";
-import { must } from "../support/must.ts";
+import type { BootSnapshot, ToolResult } from "../../../lib/engine.ts";
+import { makeSessionTool } from "../../../lib/tools.ts";
+import { must } from "../../support/must.ts";
 
 async function sessionFixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-session-models-"));

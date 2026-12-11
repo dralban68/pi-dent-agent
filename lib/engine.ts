@@ -62,8 +62,8 @@ import {
   extensionProvidersOf,
 } from "./host.ts";
 import { VIRTUAL_MODEL_API } from "./credentials.ts";
-import { checkDispatchCredentials } from "./agent-tool/credentials.ts";
-import { sharedModelRuntime, syncExtensionProviders } from "./agent-tool/runtime.ts";
+import { checkDispatchCredentials } from "./agent/tool/credentials.ts";
+import { sharedModelRuntime, syncExtensionProviders } from "./agent/tool/runtime.ts";
 import { appendSessionMode, sessionKindForMain } from "./session-kind.ts";
 import type { BillingService } from "./billing.ts";
 import {

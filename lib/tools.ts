@@ -8,7 +8,7 @@ import type { HostSession } from "./host.ts";
 import { type SessionKind, sessionKindForMain } from "./session-kind.ts";
 import type { BillingService } from "./billing.ts";
 import { billingReportText } from "./billing-text.ts";
-import { reportSessionModels } from "./session-tool/models.ts";
+import { reportSessionModels } from "./session/tool/models.ts";
 import { killTask, type TaskKind, type TaskRegistry, type TaskRow } from "./registry.ts";
 import { formatElapsed, labelText } from "./task-row.ts";
 import type { TaskLedger } from "./task-ledger.ts";

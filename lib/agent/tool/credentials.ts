@@ -1,9 +1,9 @@
 import { ModelRegistry, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { type HostSession, emitWarning } from "../host.ts";
-import { checkProviderCredentials } from "../credentials.ts";
-import type { TaskRegistry } from "../registry.ts";
-import type { AgentTaskRow } from "../task-row.ts";
+import { type HostSession, emitWarning } from "../../host.ts";
+import { checkProviderCredentials } from "../../credentials.ts";
+import type { TaskRegistry } from "../../registry.ts";
+import type { AgentTaskRow } from "../../task-row.ts";
 
 // specs/agent-tool.md#model-thinking
 async function missingCredentials(

@@ -1,6 +1,6 @@
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { HostExtensionProvider } from "../host.ts";
-import { errorMessage } from "../util.ts";
+import type { HostExtensionProvider } from "../../host.ts";
+import { errorMessage } from "../../util.ts";
 
 let modelRuntimePromise: Promise<ModelRuntime> | undefined;
 
