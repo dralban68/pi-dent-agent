@@ -709,3 +709,29 @@ test("writes a failing onError to stderr and keeps the watcher running", async (
     fx.cleanup();
   }
 });
+
+// specs/plugin-state.md#dent-state: an onChange listener's exception is written to the call's stderr.
+test("writes a dent.state.onChange listener failure to the script's stderr", async () => {
+  const fx = makeTempWorkspace();
+  try {
+    const handle = runScript({
+      code: `
+        dent.state.onChange(() => {
+          throw new Error("listener boom");
+        });
+        await dent.state.set("k", 1);
+      `,
+      filename: join(fx.dir, "scripts", "onchange.ts"),
+      cwd: fx.dir,
+      input: undefined,
+      aliases: {},
+      pluginNamespace: "demo",
+      stateWorkspaceRoot: fx.dir,
+    });
+    const res = await handle.promise;
+    assert.equal(res.exitReason, "ok");
+    assert.equal(res.stderr, "pi-dent: state.onChange failed: listener boom\n");
+  } finally {
+    fx.cleanup();
+  }
+});
