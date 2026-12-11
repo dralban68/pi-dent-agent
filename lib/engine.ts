@@ -1800,79 +1800,79 @@ export class DispatchEngine {
       resumeSource = params.resume;
       ledgerResume = { by: "path" };
     }
-    if (resumeSource !== undefined) {
-      // Real paths are compared, so a symbolic link or a `..` segment does not
-      // hide the row a continuation by another name would leave behind.
-      const sourcePath = realPath(resumeSource);
-      for (const candidate of registry.list()) {
-        if (
-          candidate instanceof AgentTaskRow &&
-          candidate.status !== "running" &&
-          !candidate.consumed &&
-          candidate.sessionPath !== undefined &&
-          realPath(candidate.sessionPath) === sourcePath &&
-          !consumeResumed.includes(candidate)
-        ) {
-          consumeResumed.push(candidate);
+    // Validation, plan and credential check repeat after a credential wait on a `resume`: another
+    // continuation may have claimed or appended to the source meanwhile, so the in-flight check
+    // and the persisted facts are taken again (specs/agent-tool.md#resume). A pass whose plan names
+    // the model already checked does not wait again, and ends the loop.
+    const callParams = params;
+    let plan: DispatchPlan;
+    let snapshot: ExecutionSnapshot | undefined;
+    let checkedModel: string | undefined;
+    for (;;) {
+      params = callParams;
+      agentIdentity = params.agent ?? "dynamic";
+      const validation = this.validateParams(params, host);
+      if ("inherited" in validation && validation.inherited !== undefined) {
+        // A `resume` with neither agent nor prompt continues as its recorded agent source
+        // (specs/agent-tool.md#dispatch-plan); the default prompt needs no rewrite.
+        const inherited = validation.inherited;
+        if ("agent" in inherited) {
+          agentIdentity = inherited.agent;
+          params = { ...params, agent: inherited.agent };
+        } else if ("prompt" in inherited) {
+          params = { ...params, prompt: inherited.prompt };
         }
       }
-    }
+      if ("error" in validation) return rejection(validation.error);
 
-    const validation = this.validateParams(params, host);
-    if ("inherited" in validation && validation.inherited !== undefined) {
-      // A `resume` with neither agent nor prompt continues as its recorded agent source
-      // (specs/agent-tool.md#dispatch-plan); the default prompt needs no rewrite.
-      const inherited = validation.inherited;
-      if ("agent" in inherited) {
-        agentIdentity = inherited.agent;
-        params = { ...params, agent: inherited.agent };
-      } else if ("prompt" in inherited) {
-        params = { ...params, prompt: inherited.prompt };
+      // A dispatch with no live main session has no tool cap and fails the
+      // plan the same way as a tool cap without Agent (specs/agent-tool.md#tools).
+      if (!host) {
+        return rejection(
+          "no live main session for the dispatch: there is no tool cap, so Agent authority cannot be established",
+          "missing-tool-authority",
+        );
       }
-    }
-    if ("error" in validation) return rejection(validation.error);
 
-    // A dispatch with no live main session has no tool cap and fails the
-    // plan the same way as a tool cap without Agent (specs/agent-tool.md#tools).
-    if (!host) {
-      return rejection(
-        "no live main session for the dispatch: there is no tool cap, so Agent authority cannot be established",
-        "missing-tool-authority",
-      );
-    }
+      try {
+        plan = this.resolvePlan(
+          params,
+          host,
+          call.planToolCap,
+          validation.cwd,
+          validation.persisted,
+        );
+      } catch (error) {
+        if (error instanceof ModelStringError) return rejection(error.message, error.code);
+        if (error instanceof PlanError) return rejection(error.message, error.code);
+        // Unexpected engine bugs still reject the launch, as invalid-plan.
+        return rejection(errorMessage(error), "invalid-plan");
+      }
 
-    let plan: DispatchPlan;
-    try {
-      plan = this.resolvePlan(params, host, call.planToolCap, validation.cwd, validation.persisted);
-    } catch (error) {
-      if (error instanceof ModelStringError) return rejection(error.message, error.code);
-      if (error instanceof PlanError) return rejection(error.message, error.code);
-      // Unexpected engine bugs still reject the launch, as invalid-plan.
-      return rejection(errorMessage(error), "invalid-plan");
-    }
+      plan.skills = Object.freeze([...plan.skills]);
+      plan.tools = Object.freeze([...plan.tools]);
+      Object.freeze(plan);
 
-    plan.skills = Object.freeze([...plan.skills]);
-    plan.tools = Object.freeze([...plan.tools]);
-    Object.freeze(plan);
+      if (snapshot === undefined) {
+        try {
+          const sessionId = host.sessionId();
+          const sessionFile = host.sessionFile();
+          const compaction = host.compaction();
+          const agentsDir = agentsDirFor(sessionFile, sessionId);
+          // The extension sources the child loads are frozen with the snapshot, before
+          // any asynchronous dispatch starts (specs/agent-tool.md#tools). A Fleet query child loads none
+          // and does not read the inventory (specs/agent-tool.md#tools, specs/fleet-tool.md#query).
+          const extensions =
+            call.fleetQuery === true ? { sources: [], tools: [] } : inheritedExtensions(host);
+          snapshot = { sessionId, sessionFile, agentsDir, compaction, extensions };
+        } catch (error) {
+          return rejection(`snapshot failed: ${errorMessage(error)}`, "invalid-plan");
+        }
+      }
 
-    let snapshot: ExecutionSnapshot;
-    try {
-      const sessionId = host.sessionId();
-      const sessionFile = host.sessionFile();
-      const compaction = host.compaction();
-      const agentsDir = agentsDirFor(sessionFile, sessionId);
-      // The extension sources the child loads are frozen with the snapshot, before
-      // any asynchronous dispatch starts (specs/agent-tool.md#tools). A Fleet query child loads none
-      // and does not read the inventory (specs/agent-tool.md#tools, specs/fleet-tool.md#query).
-      const extensions =
-        call.fleetQuery === true ? { sources: [], tools: [] } : inheritedExtensions(host);
-      snapshot = { sessionId, sessionFile, agentsDir, compaction, extensions };
-    } catch (error) {
-      return rejection(`snapshot failed: ${errorMessage(error)}`, "invalid-plan");
-    }
-
-    // specs/agent-tool.md#model-thinking
-    if (host.modelRegistry) {
+      // specs/agent-tool.md#model-thinking
+      const modelKey = `${plan.model.provider}/${plan.model.id}`;
+      if (!host.modelRegistry || checkedModel === modelKey) break;
       const credentials = await checkDispatchCredentials(
         registry,
         row,
@@ -1882,18 +1882,12 @@ export class DispatchEngine {
         params.background ? undefined : call.signal,
       );
       if (credentials.cancellation) {
-        const record: AttemptRecord = {
-          ...cancelledOutcome,
-          agent: plan.agent,
-          usage: emptyUsage(),
-          trace: [],
-        };
         return this.settleAndFormat(
           registry,
           row,
           plan,
           cancelledOutcome,
-          [record],
+          [{ ...cancelledOutcome, agent: plan.agent, usage: emptyUsage(), trace: [] }],
           undefined,
           undefined,
           credentials.cancellation === "ended",
@@ -1905,11 +1899,8 @@ export class DispatchEngine {
           "provider-not-configured",
         );
       }
-      // Another continuation may have claimed the resume source while we awaited Pi.
-      if (params.resume !== undefined) {
-        const invalid = this.validateParamValues(params);
-        if (invalid !== undefined) return rejection(invalid);
-      }
+      if (params.resume === undefined) break;
+      checkedModel = modelKey;
     }
     try {
       mkdirSync(snapshot.agentsDir, { recursive: true });
@@ -1931,6 +1922,22 @@ export class DispatchEngine {
       return rejection(`agent directory failed: ${errorMessage(error)}`, "invalid-plan");
     }
 
+    // Gathered only now, after any credential wait, so a row settled meanwhile is consumed too. Real
+    // paths are compared, so a symbolic link or a `..` segment does not hide the row a
+    // continuation by another name would leave behind.
+    for (const candidate of registry.list()) {
+      if (
+        resumeSource !== undefined &&
+        candidate instanceof AgentTaskRow &&
+        candidate.status !== "running" &&
+        !candidate.consumed &&
+        candidate.sessionPath !== undefined &&
+        realPath(candidate.sessionPath) === realPath(resumeSource) &&
+        !consumeResumed.includes(candidate)
+      ) {
+        consumeResumed.push(candidate);
+      }
+    }
     // Consuming a settled resumed row deletes its record; a rejected resume keeps it.
     for (const resumed of consumeResumed) registry.consume(resumed);
 

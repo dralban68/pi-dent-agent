@@ -123,10 +123,13 @@ first committed outcome is preserved.
   that registry's attaching task registry, and so on, keeping `taskId`, `cohort`, and
   `consumed`, marked `orphan`, appended after the adopting registry's existing rows. An adopted row
   counts as registered at adoption. With no live task registry among them, `end` MUST `cancelAll`
-  instead. A row that has a task record ([task-record.md, lifecycle](task-record.md#lifecycle)) is
-  left out of what follows: the next start of the session rebuilds it from that record, a running
-  one as `interrupted` and resumable ([task-record.md, rebuild](task-record.md#rebuild)), so no
-  result of it is lost. Every other row running or settled and unconsumed at that moment has its
+  instead. A row of a main session's task registry that has a task record
+  ([task-record.md, lifecycle](task-record.md#lifecycle)) and was not adopted into it is left out of
+  what follows: the next start of the session rebuilds it from that record, a running one as
+  `interrupted` and resumable ([task-record.md, rebuild](task-record.md#rebuild)), so no result of
+  it is lost. The record of a row of a child session's task registry, or of a row adopted from one,
+  lies in a child session's agent directory, which the rebuild never reads, so such a row is not
+  left out. Every other row running or settled and unconsumed at that moment has its
   result delivered to no one: when at least one such row exists, `end` MUST report one `warning`
   through the reporter [cohorts and completion notification](#cohorts) gives the task registry,
   with the text `pi-dent: task results were not delivered: no live session to take over ` followed

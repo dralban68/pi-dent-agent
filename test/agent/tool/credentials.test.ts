@@ -329,6 +329,78 @@ test("a waiting credential check revalidates a resume source another call claime
   assert.equal(textOf(await fast)?.split("\n")[0], "continued");
 });
 
+// specs/agent-tool.md#resume
+test("a waiting credential check consumes and continues from a resume another call settled meanwhile", async (t) => {
+  setEnvironment(t, keyName, "fixture-key");
+  const { host, engine, registry } = await hostFixture(t, "env-config");
+  stream.setResponses([() => fauxAssistantMessage("original")]);
+  await engine.dispatch({
+    host,
+    params: { task: "original" },
+    toolCallId: "original",
+    cohortId: "original",
+  });
+  const original = engine.registry.rows[0];
+  assert.ok(original instanceof AgentTaskRow);
+  const resume = must(original.sessionPath);
+  const awaitCredential = deferred<void>();
+  const checkStarted = deferred<void>();
+  const live = registry.getAvailableOfType.bind(registry);
+  let first = true;
+  t.mock.method(
+    registry,
+    "getAvailableOfType",
+    async (type: "chat", id: string, options?: { signal?: AbortSignal }) => {
+      if (first) {
+        first = false;
+        checkStarted.resolve();
+        await awaitCredential.promise;
+      }
+      return live(type, id, options);
+    },
+  );
+  let otherConsumedAtStart: boolean | undefined;
+  let systemPromptAtStart: string | undefined;
+  stream.setResponses([
+    () => fauxAssistantMessage("other"),
+    (context) => {
+      otherConsumedAtStart = must(engine.registry.rows[2]).consumed;
+      systemPromptAtStart = context.messages
+        .filter((message) => message.role === "system")
+        .map((message) => JSON.stringify(message))
+        .join("\n");
+      return fauxAssistantMessage("continued");
+    },
+  ]);
+  // Parallel calls of one turn share a cohort, so the settled call is not yet notified.
+  const waiting = engine.dispatch({
+    host,
+    params: { task: "continue", resume },
+    toolCallId: "waiting",
+    cohortId: "turn",
+  });
+  await checkStarted.promise;
+  const settled = deferred<void>();
+  const unsubscribe = engine.registry.subscribe(() => {
+    const other = engine.registry.rows[2];
+    if (other !== undefined && other.status !== "running") settled.resolve();
+  });
+  t.after(unsubscribe);
+  await engine.dispatch({
+    host,
+    params: { task: "other", resume, prompt: "OTHER AGENT PROMPT", background: true },
+    toolCallId: "other",
+    cohortId: "turn",
+  });
+  await settled.promise;
+  assert.equal(must(engine.registry.rows[2]).status, "completed");
+  awaitCredential.resolve();
+  assert.equal(textOf(await waiting)?.split("\n")[0], "continued");
+  assert.equal(otherConsumedAtStart, true);
+  // The waiting call continues as the agent source the settled call recorded.
+  assert.match(systemPromptAtStart ?? "", /OTHER AGENT PROMPT/);
+});
+
 for (const cause of ["kill", "registry end"]) {
   // specs/agent-tool.md#cancellation
   test(`${cause} during a background credential check cancels before any child starts`, async (t) => {
