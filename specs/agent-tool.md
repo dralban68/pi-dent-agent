@@ -887,6 +887,9 @@ Cancellation is cooperative, not an OS hard kill:
   session, end the attempt's task registry, release its resources, and settle the dispatch
   `cancelled` unless the task row has already settled; a request after settlement MUST NOT
   rewrite the outcome.
+- If cancellation is requested while checking credentials, the tool MUST cancel the check,
+  return the cancellation outcome in either delivery mode, and settle the row as `cancelled`
+  without starting a child.
 
 ## 12. Observation {#observation}
 
