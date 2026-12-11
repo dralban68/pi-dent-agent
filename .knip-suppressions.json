@@ -1,14 +1,6 @@
 {
   "version": 1,
   "suppressions": {
-    "lib/bash-tool.ts": {
-      "exports": {
-        "runBash": {}
-      },
-      "types": {
-        "BashRunRequest": {}
-      }
-    },
     "lib/engine.ts": {
       "exports": {
         "AGENT_RECORD_TYPE": {},
