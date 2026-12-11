@@ -7,11 +7,12 @@ import { fileURLToPath } from "node:url";
 const ROOTS = ["index.ts", "lib", "scripts"];
 const SKIP_DIRS = new Set(["node_modules", "test", "perf", ".pi"]);
 const SOURCE = /\.[cm]?[jt]sx?$/;
-// A suppression comment, then its form: `: <id>[, <id>…] -- <reason>`.
-const SUPPRESSION = /\/\/\s*ast-grep-ignore\b(.*)$/;
+// A suppression comment, then its form: `: <id>[, <id>…] -- <reason>`. ast-grep honours a line
+// comment and a one-line block comment alike.
+const SUPPRESSION = /(?:\/\/|\/\*)\s*ast-grep-ignore\b(.*)$/;
 const FORM = /^:\s*([\w-]+(?:\s*,\s*[\w-]+)*)\s+--\s+\S/;
 // A comment that names the marker with a misspelling: `ast-grep-<word>:` other than `ast-grep-ignore`.
-const MISSPELLED = /\/\/\s*ast-grep-(?!ignore\b)[\w-]*\s*:/;
+const MISSPELLED = /(?:\/\/|\/\*)\s*ast-grep-(?!ignore\b)[\w-]*\s*:/;
 
 /** The problems in one file's text: one `file:line: message` per offending comment. */
 export function suppressionProblems(file: string, text: string): string[] {
@@ -26,7 +27,8 @@ export function suppressionProblems(file: string, text: string): string[] {
       }
       return;
     }
-    if (FORM.test(match[1] ?? "")) return;
+    // A one-line block comment closes with `*/`; strip it, or its `*` counts as the reason.
+    if (FORM.test((match[1] ?? "").replace(/\s*\*\/$/, ""))) return;
     problems.push(
       `${file}:${index + 1}: ast-grep-ignore needs the form "<rule-id> -- <reason>": state why the failure needs no report`,
     );
