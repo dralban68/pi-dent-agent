@@ -499,6 +499,51 @@ export function unknownKeysMessage(
   return `${object}: unknown keys ${pairs.map((pair) => `${pair.key} (${pair.file})`).join(", ")} ignored`;
 }
 
+/**
+ * The one diagnostic of an object with a key outside `known`, each key attributed to its own layer
+ * (specs/config-file.md#format, specs/config-file.md#attribution); `undefined` when every key is known.
+ */
+function unknownKeysDiagnostic(
+  config: BootConfig,
+  path: string[],
+  known: readonly string[],
+  object: Record<string, unknown>,
+): string | undefined {
+  const unknownKeys = Object.keys(object).filter((key) => !known.includes(key));
+  if (unknownKeys.length === 0) return undefined;
+  return `config: ${unknownKeysMessage(path.join("."), unknownKeys, (key) =>
+    attributePath(config.layers, config.projectRoot, [...path, key]),
+  )}`;
+}
+
+/**
+ * One field of a root configuration object (specs/config-file.md#format) with the diagnostics of the
+ * object's shape: a non-object value and every unknown key, each attributed to its own layer
+ * (specs/config-file.md#attribution). `declared` is whether the object names the field.
+ */
+function readRootField(
+  config: BootConfig,
+  key: string,
+  field: string,
+): { declared: boolean; value: unknown; diagnostics: string[] } {
+  const raw = config.merged[key];
+  if (raw === undefined) return { declared: false, value: undefined, diagnostics: [] };
+  if (!isPlainObject(raw)) {
+    const at = attributePath(config.layers, config.projectRoot, [key]);
+    return {
+      declared: false,
+      value: undefined,
+      diagnostics: [`config: ${at}: ${key} must be an object; ignored`],
+    };
+  }
+  const unknownKeys = unknownKeysDiagnostic(config, [key], [field], raw);
+  return {
+    declared: Object.hasOwn(raw, field),
+    value: raw[field],
+    diagnostics: unknownKeys === undefined ? [] : [unknownKeys],
+  };
+}
+
 /** The merged value of a supported root key, when it is a plain object. */
 export function mergedObject(
   config: BootConfig,
@@ -602,39 +647,19 @@ export function parseTaskBrowser(config: BootConfig): {
   shortcut: KeyId;
   diagnostics: string[];
 } {
-  const raw = config.merged.taskBrowser;
-  const out: { shortcut: KeyId; diagnostics: string[] } = {
-    shortcut: DEFAULT_TASK_BROWSER_SHORTCUT,
-    diagnostics: [],
-  };
-  if (raw === undefined) return out;
-  const where = attributePath(config.layers, config.projectRoot, ["taskBrowser"]);
-  if (!isPlainObject(raw)) {
-    out.diagnostics.push(`config: ${where}: taskBrowser must be an object; ignored`);
-    return out;
-  }
-  const unknownKeys = Object.keys(raw).filter((key) => key !== "shortcut");
-  if (unknownKeys.length > 0) {
-    // Exactly one diagnostic per object, each key attributed to its own layer.
-    out.diagnostics.push(
-      `config: ${unknownKeysMessage("taskBrowser", unknownKeys, (key) => attributePath(config.layers, config.projectRoot, ["taskBrowser", key]))}`,
-    );
-  }
-  if (Object.hasOwn(raw, "shortcut")) {
-    const value = raw.shortcut;
+  const { declared, value, diagnostics } = readRootField(config, "taskBrowser", "shortcut");
+  let shortcut: KeyId = DEFAULT_TASK_BROWSER_SHORTCUT;
+  if (declared) {
     const at = attributePath(config.layers, config.projectRoot, ["taskBrowser", "shortcut"]);
-    if (typeof value === "string" && value !== "") {
-      if (isKeyId(value)) out.shortcut = value;
-      else
-        out.diagnostics.push(
-          `config: ${at}: taskBrowser.shortcut must be a host key identifier; ignored`,
-        );
-    } else
-      out.diagnostics.push(
-        `config: ${at}: taskBrowser.shortcut must be a non-empty string; ignored`,
+    if (typeof value !== "string" || value === "")
+      diagnostics.push(`config: ${at}: taskBrowser.shortcut must be a non-empty string; ignored`);
+    else if (isKeyId(value)) shortcut = value;
+    else
+      diagnostics.push(
+        `config: ${at}: taskBrowser.shortcut must be a host key identifier; ignored`,
       );
   }
-  return out;
+  return { shortcut, diagnostics };
 }
 
 /**
@@ -664,12 +689,8 @@ export function parseScript(config: BootConfig): {
       out.diagnostics.push(`config: ${at(path)}: ${name} must be an object; ignored`);
       return undefined;
     }
-    const unknownKeys = Object.keys(value).filter((key) => !known.includes(key));
-    if (unknownKeys.length > 0) {
-      out.diagnostics.push(
-        `config: ${unknownKeysMessage(name, unknownKeys, (key) => at([...path, key]))}`,
-      );
-    }
+    const diagnostic = unknownKeysDiagnostic(config, path, known, value);
+    if (diagnostic !== undefined) out.diagnostics.push(diagnostic);
     return value;
   };
   const allow = (
@@ -697,28 +718,10 @@ export function parseScript(config: BootConfig): {
 
 /** The footer configuration (specs/footer.md#configuration) with its diagnostics. */
 export function parseFooter(config: BootConfig): { enabled: boolean; diagnostics: string[] } {
-  const raw = config.merged.footer;
-  const out: { enabled: boolean; diagnostics: string[] } = { enabled: true, diagnostics: [] };
-  if (raw === undefined) return out;
-  if (!isPlainObject(raw)) {
-    out.diagnostics.push(
-      `config: ${attributePath(config.layers, config.projectRoot, ["footer"])}: footer must be an object; ignored`,
+  const { declared, value, diagnostics } = readRootField(config, "footer", "enabled");
+  if (declared && typeof value !== "boolean")
+    diagnostics.push(
+      `config: ${attributePath(config.layers, config.projectRoot, ["footer", "enabled"])}: footer.enabled must be a boolean; ignored`,
     );
-    return out;
-  }
-  const unknownKeys = Object.keys(raw).filter((key) => key !== "enabled");
-  if (unknownKeys.length > 0) {
-    out.diagnostics.push(
-      `config: ${unknownKeysMessage("footer", unknownKeys, (key) => attributePath(config.layers, config.projectRoot, ["footer", key]))}`,
-    );
-  }
-  if (Object.hasOwn(raw, "enabled")) {
-    const value = raw.enabled;
-    if (typeof value === "boolean") out.enabled = value;
-    else
-      out.diagnostics.push(
-        `config: ${attributePath(config.layers, config.projectRoot, ["footer", "enabled"])}: footer.enabled must be a boolean; ignored`,
-      );
-  }
-  return out;
+  return { enabled: declared && typeof value === "boolean" ? value : true, diagnostics };
 }
