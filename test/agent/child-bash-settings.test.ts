@@ -134,8 +134,11 @@ test("a child session's Bash reports a settings file it cannot read, once per bo
   const settingsPath = brokenProject("child-project");
   const reported: string[] = [];
   const warned = new Set<string>();
+  // The project is trusted, so its own settings file is read (specs/bash-tool.md#execution-model).
   const engine = new DispatchEngine(boot(), () => undefined, undefined, undefined, undefined, {
-    bashSettings: (path) => readBashSettings(path, (message) => reported.push(message), warned),
+    bashSettings: (path) =>
+      readBashSettings(path, (message) => reported.push(message), warned, true),
+    projectTrusted: () => true,
   });
 
   scriptBash();

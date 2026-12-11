@@ -116,6 +116,7 @@ import { makeScriptTool } from "./script-tool.ts";
 import { DEFAULT_TOOLS_ALLOW } from "./script-tool-types.ts";
 import { registerReadErrorHint } from "./output-file.ts";
 import { makeBashTool, type BashSettings } from "./bash-tool.ts";
+import { readMainCompaction, settingsFor } from "./settings.ts";
 import { makeSearchTool, searchRuntime } from "./search-tool.ts";
 import { makeMarkdownTool, markdownRuntime } from "pi-dent-markdown";
 import { readLocalZone } from "./billing-text.ts";
@@ -1299,28 +1300,6 @@ function childCompaction(inherited: CompactionSettings | undefined): Required<Co
   };
 }
 
-/**
- * The main session's compaction settings (specs/agent-tool.md#compaction): the settings
- * files of its working directory, and one warning text per file that cannot be read.
- */
-function readMainCompaction(
-  cwd: string,
-  projectTrusted: boolean,
-): {
-  compaction: CompactionSettings | undefined;
-  errors: string[];
-} {
-  const manager = SettingsManager.create(cwd, getAgentDir(), { projectTrusted });
-  const errors = manager
-    .drainErrors()
-    .map((failure) =>
-      failure.path === undefined
-        ? `pi-dent: ${failure.scope} settings: ${failure.error.message}`
-        : `pi-dent: ${failure.path}: ${failure.error.message}`,
-    );
-  return { compaction: manager.getSettings().compaction, errors };
-}
-
 export interface TerminalCandidate {
   text: string;
   stopReason: string;
@@ -2288,11 +2267,7 @@ export class DispatchEngine {
     // child's settings (specs/agent-tool.md#model-thinking). A fresh dispatch leaves it to the host.
     const runLevel =
       sessionPolicy.kind === "resume"
-        ? resumeRunLevel(
-            thinking,
-            SettingsManager.create(cwd, getAgentDir(), { projectTrusted: this.projectTrusted() }),
-            selected.model,
-          )
+        ? resumeRunLevel(thinking, settingsFor(cwd, this.projectTrusted()), selected.model)
         : thinking;
 
     return {
@@ -2617,9 +2592,7 @@ export class DispatchEngine {
         }
       }
 
-      const settingsManager = SettingsManager.create(plan.cwd, getAgentDir(), {
-        projectTrusted: this.projectTrusted(),
-      });
+      const settingsManager = settingsFor(plan.cwd, this.projectTrusted());
       // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers): the child loads the
       // host's MCP extension even when no server connected in the parent yet, and registers
       // nothing when settings disable it. A Fleet query child registers none, so it plans no
