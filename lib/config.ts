@@ -35,13 +35,13 @@ export const SUPPORTED_ROOT_KEYS = [
 ] as const;
 export type SupportedRootKey = (typeof SUPPORTED_ROOT_KEYS)[number];
 
-export interface LayerRead {
+interface LayerRead {
   path: string;
   /** Post-substitution values, restricted to supported root keys. */
   values: Record<string, unknown>;
 }
 
-export interface LivenessDeadlines {
+interface LivenessDeadlines {
   idleTimeoutMs: number;
   absoluteTimeoutMs: number;
 }
@@ -60,7 +60,7 @@ export interface BootConfig {
   liveness: LivenessDeadlines;
 }
 
-export const ABSENT = Symbol("pi-dent-absent");
+const ABSENT = Symbol("pi-dent-absent");
 
 function report(diagnostics: Diagnostic[], message: string) {
   diagnostics.push({ level: "warning", message });
@@ -179,7 +179,7 @@ function substituteValue(
 }
 
 /** The read outcome of one layer: its state, its values when read, and its own diagnostics. */
-export interface LayerLoad {
+interface LayerLoad {
   /** `missing` (no file, no layer), `dropped` (one diagnostic, no values), or `read`. */
   state: "missing" | "dropped" | "read";
   /** The layer's post-substitution values; present only when `state` is `read`. */
