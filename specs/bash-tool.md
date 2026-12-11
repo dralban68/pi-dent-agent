@@ -267,7 +267,8 @@ checked in this order, the first failure reported:
   later than 300 ms after it, a signal to a group with no process left being no failure; on
   Windows, forced termination of the shell process and all its descendants at once. A failure to
   start the termination process MUST be reported as one `warning` through the host `notify` API
-  ([config-file.md, diagnostics](config-file.md#diagnostics)). The first
+  ([config-file.md, diagnostics](config-file.md#diagnostics)); a failure already reported for the
+  run's output events does not suppress it. The first
   signal MUST be sent within 100 ms of timeout expiry, and before the cancellation handler
   returns. The run then ends per [execution model](#execution-model). An expiry, abort, or cancellation that does not set
   `exitReason` terminates nothing.

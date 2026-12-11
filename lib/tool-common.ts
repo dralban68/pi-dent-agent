@@ -116,11 +116,27 @@ export function killTreeWindows(pid: number, report?: (message: string) => void)
 }
 
 /**
- * A one-shot reporter of a call's internal failures (specs/bash-tool.md#output-capture): the
- * first failure is reported as one warning through the host's warning channel (`warn`, else
- * `notify`, else stderr); later failures are dropped, and the call's work never stops for a report.
+ * A call's internal-failure reporters (specs/bash-tool.md#output-capture and
+ * specs/bash-tool.md#timeout-delivery): each kind reports its first failure as the one warning
+ * through the host's warning channel (`warn`, else `notify`, else stderr); a later failure of
+ * the same kind is dropped, and the call's work never stops for a report.
  */
+interface FailureReporter {
+  /** A host callback or excerpt failure of the captured output (specs/bash-tool.md#output-capture). */
+  outputEvent(message: string): void;
+  /** A failure to start process termination (specs/bash-tool.md#timeout-delivery). */
+  termination(message: string): void;
+}
+
 export function failureReporter(
+  host: { notify(message: string): void; warn?(message: string): void },
+  prefix: string,
+): FailureReporter {
+  return { outputEvent: warnOnce(host, prefix), termination: warnOnce(host, prefix) };
+}
+
+/** The first `message` only, as `${prefix}${message}`; a channel that throws still reaches stderr. */
+function warnOnce(
   host: { notify(message: string): void; warn?(message: string): void },
   prefix: string,
 ): (message: string) => void {

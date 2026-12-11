@@ -11,15 +11,16 @@ import { call, makeFixture } from "./support.ts";
  * reported once through the warning channel and never interrupt capture or settlement.
  */
 
-/** A `runBash` request over a temp dir; `reports` collects the run's report calls. */
+/** A `runBash` request over a temp dir; `reports` and `terminations` collect its report calls. */
 function runReq(
   command: string,
   overrides: Partial<BashRunRequest> = {},
-): { req: BashRunRequest; reports: string[]; root: string } {
+): { req: BashRunRequest; reports: string[]; terminations: string[]; root: string } {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-cb-report-"));
   const outputPath = join(root, "out.log");
   writeFileSync(outputPath, "");
   const reports: string[] = [];
+  const terminations: string[] = [];
   const req: BashRunRequest = {
     shell: "/bin/sh",
     command,
@@ -30,9 +31,12 @@ function runReq(
     report: (message) => {
       reports.push(message);
     },
+    reportTermination: (message) => {
+      terminations.push(message);
+    },
     ...overrides,
   };
-  return { req, reports, root };
+  return { req, reports, terminations, root };
 }
 
 test("runBash: a progress entry failure is reported once and capture continues", async () => {
