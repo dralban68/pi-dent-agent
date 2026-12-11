@@ -107,14 +107,20 @@ function parsePlugins(
   return { plugins };
 }
 
-/** Whether `value` is a string of at most 2048 characters parsing as an `https:` URL. */
-function isHttpsUrl(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > URL_MAX) return false;
+/**
+ * Whether `value` is a string containing no white space that parses as an `https:` URL with a
+ * non-empty host, and, when `maxLength` is given, of at most `maxLength` characters: a program
+ * entry's `url` (specs/plugin.md#plugin-dependencies) or a plugin MCP server's `url`
+ * (specs/plugin.md#plugin-manifest), whose caller reports the miss as its own diagnostic.
+ */
+export function isHttpsUrl(value: unknown, maxLength?: number): value is string {
+  if (typeof value !== "string" || value.length === 0) return false;
+  if (maxLength !== undefined && value.length > maxLength) return false;
   if (/\s/.test(value)) return false;
   try {
     const parsed = new URL(value);
     return parsed.protocol === "https:" && parsed.hostname !== "";
-    // ast-grep-ignore: no-catch-return-silently -- specs/plugin.md#plugin-dependencies: a url that is no https URL makes the declaration invalid, which the caller reports as one diagnostic
+    // ast-grep-ignore: no-catch-return-silently -- probe whose miss is the answer: a url that does not parse is invalid, and each caller reports the entry as invalid or skipped
   } catch {
     return false;
   }
@@ -136,7 +142,7 @@ function parseProgram(value: unknown): PluginProgram | undefined {
   }
   let url: string | null = null;
   if (value.url !== undefined) {
-    if (!isHttpsUrl(value.url)) return undefined;
+    if (!isHttpsUrl(value.url, URL_MAX)) return undefined;
     url = value.url;
   }
   return { name, purpose, url };
