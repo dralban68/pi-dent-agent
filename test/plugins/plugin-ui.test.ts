@@ -2068,3 +2068,59 @@ test("reports a host-package problem a later call produces anew", async () => {
     fx.cleanup();
   }
 });
+
+// specs/plugin-ui.md#run: a malformed `run` payload starts no script, sends no reply, and reports one warning.
+test("reports a malformed /dent-ui run payload as one warning and starts nothing", () => {
+  const reported: Diagnostic[] = [];
+  const ctrl = new PluginUiController(
+    new Map(),
+    undefined,
+    undefined,
+    livePluginCatalog({ reportDiagnostic: (diagnostic) => reported.push(diagnostic) }),
+  );
+  const widgets: WidgetEvent[] = [];
+  const ctx = {
+    cwd: "",
+    setWidget: (key: string, lines: string[] | undefined) => widgets.push({ key, lines }),
+  };
+  ctrl.handleCommand("run {not json", ctx);
+  ctrl.handleCommand(`run ${JSON.stringify({ namespace: "demo" })}`, ctx);
+  assert.deepEqual(reported, [
+    {
+      level: "warning",
+      message: "plugin-ui: /dent-ui run payload is not valid JSON; no effect",
+    },
+    {
+      level: "warning",
+      message: "plugin-ui: /dent-ui run payload needs a non-empty string id; no effect",
+    },
+  ]);
+  assert.deepEqual(widgets, []);
+  assert.equal(ctrl.activeCount(), 0);
+});
+
+// specs/plugin-ui.md#cancel: a malformed `cancel` payload changes nothing and reports one warning.
+test("reports a malformed /dent-ui cancel payload as one warning and cancels nothing", () => {
+  const reported: Diagnostic[] = [];
+  const ctrl = new PluginUiController(
+    new Map(),
+    undefined,
+    undefined,
+    livePluginCatalog({ reportDiagnostic: (diagnostic) => reported.push(diagnostic) }),
+  );
+  ctrl.handleCommand("cancel {not json", { cwd: "", setWidget: () => {} });
+  ctrl.handleCommand(`cancel ${JSON.stringify({ ids: ["a", 1] })}`, {
+    cwd: "",
+    setWidget: () => {},
+  });
+  assert.deepEqual(reported, [
+    {
+      level: "warning",
+      message: "plugin-ui: /dent-ui cancel payload is not valid JSON; no effect",
+    },
+    {
+      level: "warning",
+      message: "plugin-ui: /dent-ui cancel payload needs an ids array of strings; no effect",
+    },
+  ]);
+});
