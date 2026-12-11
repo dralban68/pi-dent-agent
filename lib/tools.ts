@@ -793,12 +793,13 @@ export function makeSessionTool(deps: SessionToolDeps) {
           })
         : null;
       const registry = ctx ? ctx.modelRegistry : host?.modelRegistry?.();
+      const modelClasses = serializeModelClasses(mergedObject(deps.boot.config, "modelClasses"));
       const { models, catalog, report, refs, credentials } = await reportSessionModels(
         registry,
         guidance,
+        { boot: deps.boot, active, modelClasses },
         signal,
       );
-      const modelClasses = serializeModelClasses(mergedObject(deps.boot.config, "modelClasses"));
       const billingReport = deps.billing ? await deps.billing.report(refs, signal) : null;
       const usage = await usageRead;
       const text = [
