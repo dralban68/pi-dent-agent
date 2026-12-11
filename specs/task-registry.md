@@ -179,7 +179,11 @@ A registry change is any `register`, `insert`, `settle`, `progress`, `amend`, `a
 changes `consumed`, or adoption, and any registry change in an attached `children` task
 registry, recursively. Each listener MUST
 be called synchronously once per registry change, after the change is applied. A throwing
-listener MUST NOT affect the operation or other listeners.
+listener MUST NOT affect the operation or other listeners. Its exception MUST be reported as one
+`warning` through the reporter [cohorts and completion notification](#cohorts) gives the task
+registry that holds the listener, with the text `task registry listener failed: <error>`, `<error>`
+the exception's message, or its string form when it is not an `Error`; a task registry with no
+reporter reports it nowhere.
 
 A surface that renders task rows MUST reflect every registry change and advance the shown
 duration within 1000 ms, and MUST NOT run a refresh timer while no row of its content is
