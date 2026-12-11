@@ -1,5 +1,93 @@
 id: no-catch-return-silently
 snapshots:
+  "// A comment before the continue does not hide it from this rule.\nfor (const item of items) {\n  try {\n    work(item);\n  } catch (error) {\n    // Best effort.\n    continue;\n  }\n}\n":
+    labels:
+      - source: |-
+          catch (error) {
+              // Best effort.
+              continue;
+            }
+        style: primary
+        start: 122
+        end: 175
+      - source: continue;
+        style: secondary
+        start: 162
+        end: 171
+      - source: |-
+          {
+              // Best effort.
+              continue;
+            }
+        style: secondary
+        start: 136
+        end: 175
+  "// A comment before the continue is not a report.\nfor (const item of items) {\n  try {\n    work(item);\n  } catch (error) {\n    // Best effort.\n    continue;\n  }\n}\n":
+    labels:
+      - source: |-
+          catch (error) {
+              // Best effort.
+              continue;
+            }
+        style: primary
+        start: 106
+        end: 159
+      - source: continue;
+        style: secondary
+        start: 146
+        end: 155
+      - source: |-
+          {
+              // Best effort.
+              continue;
+            }
+        style: secondary
+        start: 120
+        end: 159
+  "// A comment before the return does not hide it from this rule.\ntry {\n  work();\n} catch (error) {\n  // Already closed.\n  return;\n}\n":
+    labels:
+      - source: |-
+          catch (error) {
+            // Already closed.
+            return;
+          }
+        style: primary
+        start: 82
+        end: 130
+      - source: return;
+        style: secondary
+        start: 121
+        end: 128
+      - source: |-
+          {
+            // Already closed.
+            return;
+          }
+        style: secondary
+        start: 96
+        end: 130
+  "// A comment before the return is not a report.\ntry {\n  work();\n} catch (error) {\n  // Already closed.\n  return;\n}\n":
+    labels:
+      - source: |-
+          catch (error) {
+            // Already closed.
+            return;
+          }
+        style: primary
+        start: 66
+        end: 114
+      - source: return;
+        style: secondary
+        start: 105
+        end: 112
+      - source: |-
+          {
+            // Already closed.
+            return;
+          }
+        style: secondary
+        start: 80
+        end: 114
   "for (const item of items) {\n  try {\n    work(item);\n  } catch (error) {\n    continue;\n  }\n}\n":
     labels:
       - source: |-
@@ -8,6 +96,17 @@ snapshots:
             }
         style: primary
         start: 56
+        end: 89
+      - source: continue;
+        style: secondary
+        start: 76
+        end: 85
+      - source: |-
+          {
+              continue;
+            }
+        style: secondary
+        start: 70
         end: 89
   "try {\n  work();\n} catch (error) {\n  return null;\n}\n":
     labels:
@@ -18,6 +117,21 @@ snapshots:
         style: primary
         start: 18
         end: 50
+      - source: "null"
+        style: secondary
+        start: 43
+        end: 47
+      - source: return null;
+        style: secondary
+        start: 36
+        end: 48
+      - source: |-
+          {
+            return null;
+          }
+        style: secondary
+        start: 32
+        end: 50
   "try {\n  work();\n} catch (error) {\n  return undefined;\n}\n":
     labels:
       - source: |-
@@ -27,6 +141,157 @@ snapshots:
         style: primary
         start: 18
         end: 55
+      - source: undefined
+        style: secondary
+        start: 43
+        end: 52
+      - source: return undefined;
+        style: secondary
+        start: 36
+        end: 53
+      - source: |-
+          {
+            return undefined;
+          }
+        style: secondary
+        start: 32
+        end: 55
+  "try {\n  work();\n} catch {\n  return \"kept\";\n}\n":
+    labels:
+      - source: |-
+          catch {
+            return "kept";
+          }
+        style: primary
+        start: 18
+        end: 44
+      - source: '"kept"'
+        style: secondary
+        start: 35
+        end: 41
+      - source: return "kept";
+        style: secondary
+        start: 28
+        end: 42
+      - source: |-
+          {
+            return "kept";
+          }
+        style: secondary
+        start: 24
+        end: 44
+  "try {\n  work();\n} catch {\n  return 0;\n}\n":
+    labels:
+      - source: |-
+          catch {
+            return 0;
+          }
+        style: primary
+        start: 18
+        end: 39
+      - source: "0"
+        style: secondary
+        start: 35
+        end: 36
+      - source: return 0;
+        style: secondary
+        start: 28
+        end: 37
+      - source: |-
+          {
+            return 0;
+          }
+        style: secondary
+        start: 24
+        end: 39
+  "try {\n  work();\n} catch {\n  return [];\n}\n":
+    labels:
+      - source: |-
+          catch {
+            return [];
+          }
+        style: primary
+        start: 18
+        end: 40
+      - source: return [];
+        style: secondary
+        start: 28
+        end: 38
+      - source: |-
+          {
+            return [];
+          }
+        style: secondary
+        start: 24
+        end: 40
+  "try {\n  work();\n} catch {\n  return false;\n}\n":
+    labels:
+      - source: |-
+          catch {
+            return false;
+          }
+        style: primary
+        start: 18
+        end: 43
+      - source: "false"
+        style: secondary
+        start: 35
+        end: 40
+      - source: return false;
+        style: secondary
+        start: 28
+        end: 41
+      - source: |-
+          {
+            return false;
+          }
+        style: secondary
+        start: 24
+        end: 43
+  "try {\n  work();\n} catch {\n  return true;\n}\n":
+    labels:
+      - source: |-
+          catch {
+            return true;
+          }
+        style: primary
+        start: 18
+        end: 42
+      - source: "true"
+        style: secondary
+        start: 35
+        end: 39
+      - source: return true;
+        style: secondary
+        start: 28
+        end: 40
+      - source: |-
+          {
+            return true;
+          }
+        style: secondary
+        start: 24
+        end: 42
+  "try {\n  work();\n} catch {\n  return {};\n}\n":
+    labels:
+      - source: |-
+          catch {
+            return {};
+          }
+        style: primary
+        start: 18
+        end: 40
+      - source: return {};
+        style: secondary
+        start: 28
+        end: 38
+      - source: |-
+          {
+            return {};
+          }
+        style: secondary
+        start: 24
+        end: 40
   "try {\n  work();\n} catch {\n  return;\n}\n":
     labels:
       - source: |-
@@ -35,4 +300,15 @@ snapshots:
           }
         style: primary
         start: 18
+        end: 37
+      - source: return;
+        style: secondary
+        start: 28
+        end: 35
+      - source: |-
+          {
+            return;
+          }
+        style: secondary
+        start: 24
         end: 37

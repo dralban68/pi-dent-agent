@@ -8,10 +8,19 @@ valid:
       return;
     }
   - |
+    // A comment is not a report, but this block still reports.
+    try {
+      work();
+    } catch (error) {
+      // Closed already.
+      report(error);
+      return;
+    }
+  - |
     try {
       work();
     } catch {
-      return 1;
+      return whatever;
     }
   - |
     try {
@@ -29,11 +38,26 @@ valid:
         continue;
       }
     }
+  - |
+    // A return nested in another statement is not the whole catch block.
+    try {
+      work();
+    } catch (error) {
+      if (!optional) return;
+    }
 invalid:
   - |
     try {
       work();
     } catch {
+      return;
+    }
+  - |
+    // A comment before the return does not hide it from this rule.
+    try {
+      work();
+    } catch (error) {
+      // Already closed.
       return;
     }
   - |
@@ -53,6 +77,16 @@ invalid:
       try {
         work(item);
       } catch (error) {
+        continue;
+      }
+    }
+  - |
+    // A comment before the continue does not hide it from this rule.
+    for (const item of items) {
+      try {
+        work(item);
+      } catch (error) {
+        // Best effort.
         continue;
       }
     }

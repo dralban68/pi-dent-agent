@@ -1,17 +1,38 @@
 id: no-catch-return-silently
 language: TypeScript
 severity: error
-message: A catch block only returns or continues, so the failure is hidden from the caller. Report the error before returning, or rethrow it.
+message: A catch block only returns a standing value or continues, so the failure is hidden from the caller. Report the error before returning, or rethrow it.
 note: >-
   dev repo standard, "No silent failure: a catch reports or rethrows, never just carries on."
-  The caught error cannot be used by a bare return or continue, so such a block always hides its failure.
+  The caught error reaches nothing: a bare return, a returned empty value or a continue hides the
+  failure. A comment is not a report, so it changes nothing.
 rule:
-  any:
-    - pattern: { context: "try {} catch { return; }", selector: catch_clause }
-    - pattern: { context: "try {} catch { return undefined; }", selector: catch_clause }
-    - pattern: { context: "try {} catch { return null; }", selector: catch_clause }
-    - pattern: { context: "try {} catch { continue; }", selector: catch_clause }
-    - pattern: { context: "try {} catch ($ERROR) { return; }", selector: catch_clause }
-    - pattern: { context: "try {} catch ($ERROR) { return undefined; }", selector: catch_clause }
-    - pattern: { context: "try {} catch ($ERROR) { return null; }", selector: catch_clause }
-    - pattern: { context: "try {} catch ($ERROR) { continue; }", selector: catch_clause }
+  kind: catch_clause
+  has:
+    field: body
+    kind: statement_block
+    has:
+      all:
+        - any:
+            - kind: continue_statement
+            - all:
+                - kind: return_statement
+                - any:
+                    - pattern: return;
+                    - has:
+                        stopBy: neighbor
+                        any:
+                          - kind: undefined
+                          - kind: "null"
+        # Nothing else in the block: the statement is its first and last non-comment child.
+        - nthChild:
+            position: 1
+            ofRule:
+              not:
+                kind: comment
+        - nthChild:
+            position: 1
+            reverse: true
+            ofRule:
+              not:
+                kind: comment

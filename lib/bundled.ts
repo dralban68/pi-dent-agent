@@ -241,6 +241,7 @@ export function bundledAliases(): Record<string, string> {
     let entry: string;
     try {
       entry = require.resolve(name);
+      // ast-grep-ignore: no-catch-return-silently -- a bundled package missing from this install adds no alias, which is the empty answer
     } catch {
       // A bundled package missing from this install is simply not importable.
       continue;
