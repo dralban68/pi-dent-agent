@@ -196,7 +196,10 @@ checked in this order, the first failure reported:
 - Apart from the output file, state retained for the excerpt and pending line MUST be O(1) in
   the captured output's size. Processing a chunk MUST take O(chunk size) time, without
   rescanning previously captured text; producing a partial result MUST take O(1) time in the
-  captured output's size. Host callback failures MUST NOT escape output-event handlers.
+  captured output's size. Host callback failures MUST NOT escape output-event handlers. The
+  first such failure MUST be reported as one `warning` through the host `notify` API
+  ([config-file.md, diagnostics](config-file.md#diagnostics)), naming the failure and its error;
+  a later failure is dropped, and output capture and settlement continue.
 
 > Note (non-normative): the tail is kept because the end of a run usually carries the result; the
 > header names the file that holds the rest.
@@ -262,7 +265,9 @@ checked in this order, the first failure reported:
   the tool MUST terminate the shell's process tree: on a platform other than Windows, `SIGTERM`
   to the shell's process group, then `SIGKILL` to the same group no sooner than 200 ms and no
   later than 300 ms after it, a signal to a group with no process left being no failure; on
-  Windows, forced termination of the shell process and all its descendants at once. The first
+  Windows, forced termination of the shell process and all its descendants at once. A failure to
+  start the termination process MUST be reported as one `warning` through the host `notify` API
+  ([config-file.md, diagnostics](config-file.md#diagnostics)). The first
   signal MUST be sent within 100 ms of timeout expiry, and before the cancellation handler
   returns. The run then ends per [execution model](#execution-model). An expiry, abort, or cancellation that does not set
   `exitReason` terminates nothing.

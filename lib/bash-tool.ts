@@ -14,11 +14,13 @@ import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { renderCardCall } from "./tool-card.ts";
 import {
   LINE_CHARACTERS,
+  isFileRedirected,
   killTreeWindows,
   labelFallback,
   omissionNote,
   pointCount,
   prefixPoints,
+  failureReporter,
   rejectCall,
   renderToolCardResult,
   settleBackgroundFailure,
@@ -261,78 +263,6 @@ function suffixPoints(text: string, limit: number): string {
   return points.join("");
 }
 
-/** Whether a top-level trailing redirection sends output to a file (specs/bash-tool.md#result-contract). */
-function isFileRedirected(command: string): boolean {
-  const text = command.trimEnd();
-  let quote: "'" | '"' | undefined;
-  const operators: { start: number; end: number; target: string }[] = [];
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text.charAt(i);
-    if (quote === "'") {
-      if (c === "'") quote = undefined;
-      continue;
-    }
-    // Outside single quotes a backslash escapes the character after it.
-    if (c === "\\") {
-      i += 1;
-      continue;
-    }
-    if (quote === '"') {
-      if (c === '"') quote = undefined;
-      continue;
-    }
-    if (c === "'" || c === '"') {
-      quote = c;
-      continue;
-    }
-    const redirectStart = i;
-    let start = i;
-    if (/\d/.test(c) && (text.charAt(i + 1) === ">" || text.charAt(i + 1) === "&")) start += 1;
-    if (
-      text.charAt(start) === ">" &&
-      text.charAt(start + 1) === "&" &&
-      /\d/.test(text.charAt(start + 2))
-    ) {
-      const end = start + 3;
-      operators.push({
-        start: redirectStart,
-        end,
-        target: `&${text.charAt(start + 2)}`,
-      });
-      i = end - 1;
-      continue;
-    }
-    const suffix = text.slice(start);
-    const op = ["&>>", ">>", ">|", "&>", ">"].find((candidate) => suffix.startsWith(candidate));
-    if (op === undefined) continue;
-    let targetStart = start + op.length;
-    while (/\s/.test(text.charAt(targetStart))) targetStart += 1;
-    let end = targetStart;
-    const q = text.charAt(targetStart);
-    let target: string;
-    if (q === "'" || q === '"') {
-      end += 1;
-      while (end < text.length && text.charAt(end) !== q) end += 1;
-      target = text.slice(targetStart + 1, end);
-      if (text.charAt(end) === q) end += 1;
-    } else {
-      while (end < text.length && !/[\s;&|]/.test(text.charAt(end))) end += 1;
-      target = text.slice(targetStart, end);
-    }
-    if (target !== "") operators.push({ start: redirectStart, end, target });
-    i = Math.max(i, end - 1);
-  }
-  let end = text.length;
-  const trailing: typeof operators = [];
-  for (let index = operators.length - 1; index >= 0; index -= 1) {
-    const redirect = operators[index];
-    if (redirect === undefined || text.slice(redirect.end, end).trim() !== "") break;
-    trailing.unshift(redirect);
-    end = redirect.start;
-  }
-  return trailing.some(({ target }) => target !== "/dev/null" && !/^&\d+$/.test(target));
-}
-
 /** A progress entry: the first code points of the line's display text (specs/bash-tool.md#output-capture). */
 function progressLine(line: ShownLine): string {
   const count = line.endsCR ? line.count - 1 : line.count;
@@ -494,6 +424,12 @@ export interface BashRunRequest {
   outputPath: string;
   timeoutMs?: number | undefined;
   signal?: AbortSignal | undefined;
+  /**
+   * Reports the run's internal failures once (specs/bash-tool.md#output-capture):
+   * a failed progress entry, partial result, or excerpt.
+   */
+  report: (message: string) => void;
+  /** The progress entry projection (specs/bash-tool.md#output-capture). */
   onLine?: (line: string) => void;
   onPartial?: (text: string) => void;
 }
@@ -548,24 +484,28 @@ export function runBash(
   let partialTimer: NodeJS.Timeout | undefined;
   let child: ChildProcess | undefined;
 
+  // The progress projection (specs/bash-tool.md#output-capture): one entry per line of the
+  // captured output. A host projection failure is reported once through the run's report
+  // and never interrupts capture.
   const emit = (lines: readonly string[]): void => {
     if (req.onLine === undefined) return;
     for (const line of lines) {
       try {
         req.onLine(line);
-        // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
-      } catch {
-        // Host projection failures must not interrupt capture.
+      } catch (error) {
+        req.report(`progress entry failed: ${errorMessage(error)}`);
       }
     }
   };
 
+  // The partial-result report (specs/bash-tool.md#output-capture): the excerpt as it stands,
+  // without its header. A host callback failure is reported once through the run's report
+  // and never breaks output capture or settlement.
   const reportPartial = (): void => {
     try {
       req.onPartial?.(output.excerpt().text);
-      // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
-    } catch {
-      // A host callback cannot break output capture or settlement.
+    } catch (error) {
+      req.report(`partial result failed: ${errorMessage(error)}`);
     }
   };
 
@@ -601,7 +541,7 @@ export function runBash(
     const pid = child?.pid;
     if (pid === undefined) return;
     if (process.platform === "win32") {
-      killTreeWindows(pid);
+      killTreeWindows(pid, req.report);
       return;
     }
     signalGroup(pid, "SIGTERM");
@@ -643,12 +583,14 @@ export function runBash(
     } catch {
       // A file failure never fails the call (specs/bash-tool.md#output-capture).
     }
+    // The raw saved output is kept even if presentation fails (specs/bash-tool.md#output-capture):
+    // the file holds every chunk, and a pipe event never throws. A failure of the excerpt or
+    // the presentation is reported once through the run's report.
     try {
       emit(output.append(decoders[stream].write(chunk), chunk.length));
       schedulePartial();
-      // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
-    } catch {
-      // Keep the raw saved output even if presentation fails; never throw from a pipe event.
+    } catch (error) {
+      req.report(`output display failed: ${errorMessage(error)}`);
     }
   };
 
@@ -882,6 +824,10 @@ export function makeBashTool(deps: BashToolDeps) {
         // Creating the output file never fails the call (specs/bash-tool.md#output-capture).
       }
 
+      // A host callback failure is reported once, through the session's warning
+      // channel (specs/bash-tool.md#output-capture): a UI notification where the
+      // session has one, stderr where it has none; capture never stops for it.
+      const reportFailure = failureReporter(host, `pi-dent: Bash ${row.taskId}: `);
       const request: BashRunRequest = {
         shell: shell.path,
         command: `${prefix}${params.command}`,
@@ -890,6 +836,7 @@ export function makeBashTool(deps: BashToolDeps) {
         output,
         outputPath,
         timeoutMs,
+        report: reportFailure,
         onLine: (line) => {
           registry.progress(row, line);
         },

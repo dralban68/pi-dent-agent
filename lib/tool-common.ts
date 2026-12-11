@@ -8,11 +8,84 @@ import { errorMessage, firstLine } from "./util.ts";
 /**
  * Task-tool helpers (specs/bash-tool.md and specs/script-tool.md): tool errors,
  * process-tree termination, UTF-8 prefix bounds, progress entries, Script's
- * progress line splitter, and pre-start rejections.
+ * progress line splitter, the file-redirection lexical rule, and pre-start
+ * rejections.
  */
 
 /** Code points a line's progress entry keeps, and an excerpt line cuts at (specs/bash-tool.md#output-capture). */
 export const LINE_CHARACTERS = 500;
+
+/** Whether a top-level trailing redirection sends output to a file (specs/bash-tool.md#result-contract). */
+export function isFileRedirected(command: string): boolean {
+  const text = command.trimEnd();
+  let quote: "'" | '"' | undefined;
+  const operators: { start: number; end: number; target: string }[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charAt(i);
+    if (quote === "'") {
+      if (c === "'") quote = undefined;
+      continue;
+    }
+    // Outside single quotes a backslash escapes the character after it.
+    if (c === "\\") {
+      i += 1;
+      continue;
+    }
+    if (quote === '"') {
+      if (c === '"') quote = undefined;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      continue;
+    }
+    const redirectStart = i;
+    let start = i;
+    if (/\d/.test(c) && (text.charAt(i + 1) === ">" || text.charAt(i + 1) === "&")) start += 1;
+    if (
+      text.charAt(start) === ">" &&
+      text.charAt(start + 1) === "&" &&
+      /\d/.test(text.charAt(start + 2))
+    ) {
+      const end = start + 3;
+      operators.push({
+        start: redirectStart,
+        end,
+        target: `&${text.charAt(start + 2)}`,
+      });
+      i = end - 1;
+      continue;
+    }
+    const suffix = text.slice(start);
+    const op = ["&>>", ">>", ">|", "&>", ">"].find((candidate) => suffix.startsWith(candidate));
+    if (op === undefined) continue;
+    let targetStart = start + op.length;
+    while (/\s/.test(text.charAt(targetStart))) targetStart += 1;
+    let end = targetStart;
+    const q = text.charAt(targetStart);
+    let target: string;
+    if (q === "'" || q === '"') {
+      end += 1;
+      while (end < text.length && text.charAt(end) !== q) end += 1;
+      target = text.slice(targetStart + 1, end);
+      if (text.charAt(end) === q) end += 1;
+    } else {
+      while (end < text.length && !/[\s;&|]/.test(text.charAt(end))) end += 1;
+      target = text.slice(targetStart, end);
+    }
+    if (target !== "") operators.push({ start: redirectStart, end, target });
+    i = Math.max(i, end - 1);
+  }
+  let end = text.length;
+  const trailing: typeof operators = [];
+  for (let index = operators.length - 1; index >= 0; index -= 1) {
+    const redirect = operators[index];
+    if (redirect === undefined || text.slice(redirect.end, end).trim() !== "") break;
+    trailing.unshift(redirect);
+    end = redirect.start;
+  }
+  return trailing.some(({ target }) => target !== "/dev/null" && !/^&\d+$/.test(target));
+}
 
 /** A tool error result: the message as content, no details. */
 export function textError(message: string): ToolResult {
@@ -21,20 +94,48 @@ export function textError(message: string): ToolResult {
 
 /**
  * Windows forced termination of a process and its descendants (taskkill /T /F).
- * `taskkill` may be missing or fail to start: the error listener keeps that
- * asynchronous failure from escaping as an uncaught exception.
+ * `taskkill` may be missing or fail to start: the failure is reported through
+ * `report`, or to stderr when the caller names no channel
+ * (specs/bash-tool.md#timeout-delivery), and never escapes as an uncaught exception.
  */
-export function killTreeWindows(pid: number): void {
+export function killTreeWindows(pid: number, report?: (message: string) => void): void {
+  const fail = (error: unknown): void => {
+    const message = `process termination failed: ${errorMessage(error)}`;
+    if (report === undefined) process.stderr.write(`${message}\n`);
+    else report(message);
+  };
   try {
     const killer = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
       stdio: "ignore",
       windowsHide: true,
     });
-    killer.on("error", () => {});
-    // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
-  } catch {
-    // Best effort.
+    killer.on("error", fail);
+  } catch (error) {
+    fail(error);
   }
+}
+
+/**
+ * A one-shot reporter of a call's internal failures (specs/bash-tool.md#output-capture): the
+ * first failure is reported as one warning through the host's warning channel (`warn`, else
+ * `notify`, else stderr); later failures are dropped, and the call's work never stops for a report.
+ */
+export function failureReporter(
+  host: { notify(message: string): void; warn?(message: string): void },
+  prefix: string,
+): (message: string) => void {
+  let reported = false;
+  return (message: string): void => {
+    if (reported) return;
+    reported = true;
+    const text = `${prefix}${message}`;
+    try {
+      const warn = host.warn ?? host.notify;
+      warn(text);
+    } catch (error) {
+      process.stderr.write(`${text} (warning failed: ${errorMessage(error)})\n`);
+    }
+  };
 }
 
 /**
