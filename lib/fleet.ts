@@ -553,6 +553,24 @@ export class FleetCoordinator {
     return claimed;
   }
 
+  /** Run `write` in one immediate write transaction and return what it returns; a failure rolls it back and is rethrown. */
+  private writeTransaction<T>(write: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = write();
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      try {
+        this.db.exec("ROLLBACK");
+        // ast-grep-ignore: no-empty-catch -- rollback of a failed transaction whose error is rethrown
+      } catch {
+        // Transaction already gone.
+      }
+      throw error;
+    }
+  }
+
   /**
    * True when a boot window other than this live one claims the session record and is
    * still there (specs/session-store.md#membership-lifecycle: one live owner).
@@ -1130,14 +1148,11 @@ export class FleetCoordinator {
     const deliverText = input.body.startsWith("/")
       ? null
       : this.formatEnvelope(input.senderSessionId, input.subject, input.body);
-    let pending = false;
-    let messageId: number;
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      // The target's record can be deleted between resolution and this write
-      // (specs/session-store.md#membership-lifecycle): read and insert in one immediate
-      // transaction, so the row never waits for a session that is gone.
-      pending = this.hasSessionRecord(input.target.sessionId);
+    // The target's record can be deleted between resolution and this write
+    // (specs/session-store.md#membership-lifecycle): read and insert in one immediate
+    // transaction, so the row never waits for a session that is gone.
+    const { messageId, pending } = this.writeTransaction(() => {
+      const stillThere = this.hasSessionRecord(input.target.sessionId);
       const result = this.db
         .prepare(
           `INSERT INTO fleet_messages
@@ -1152,22 +1167,13 @@ export class FleetCoordinator {
           input.body,
           input.deliver,
           input.abort ? 1 : 0,
-          pending ? "pending" : "rejected",
-          pending ? null : "target session ended before delivery",
+          stillThere ? "pending" : "rejected",
+          stillThere ? null : "target session ended before delivery",
           Date.now(),
           deliverText,
         );
-      messageId = Number(result.lastInsertRowid);
-      this.db.exec("COMMIT");
-    } catch (error) {
-      try {
-        this.db.exec("ROLLBACK");
-        // ast-grep-ignore: no-empty-catch -- rollback of a failed transaction whose error is rethrown
-      } catch {
-        // Transaction already gone.
-      }
-      throw error;
-    }
+      return { messageId: Number(result.lastInsertRowid), pending: stillThere };
+    });
     if (pending) this.drainForTarget(input.target.sessionId);
     const current = this.getMessageById(messageId);
     return {
@@ -1190,13 +1196,8 @@ export class FleetCoordinator {
   }): QueuedQuery {
     const state = this.targetStateOf(input.target);
     const correlationId = input.correlationId ?? `q-${shortUuid()}`;
-    let pending = false;
-    let messageId: number;
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      // As for a send: a target whose record is gone cannot run the query
-      // (specs/session-store.md#membership-lifecycle).
-      pending = this.hasSessionRecord(input.target.sessionId);
+    const { messageId, pending } = this.writeTransaction(() => {
+      const stillThere = this.hasSessionRecord(input.target.sessionId);
       const result = this.db
         .prepare(
           `INSERT INTO fleet_messages
@@ -1210,21 +1211,12 @@ export class FleetCoordinator {
           input.subject ?? null,
           input.body,
           correlationId,
-          pending ? "pending" : "rejected",
-          pending ? null : "target session ended before delivery",
+          stillThere ? "pending" : "rejected",
+          stillThere ? null : "target session ended before delivery",
           Date.now(),
         );
-      messageId = Number(result.lastInsertRowid);
-      this.db.exec("COMMIT");
-    } catch (error) {
-      try {
-        this.db.exec("ROLLBACK");
-        // ast-grep-ignore: no-empty-catch -- rollback of a failed transaction whose error is rethrown
-      } catch {
-        // Transaction already gone.
-      }
-      throw error;
-    }
+      return { messageId: Number(result.lastInsertRowid), pending: stillThere };
+    });
     if (pending) this.drainForTarget(input.target.sessionId);
     return {
       messageId,
@@ -1880,21 +1872,11 @@ export class FleetCoordinator {
     sessionId: string,
   ): boolean {
     if (this.closed) return false;
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    return this.writeTransaction(() => {
       const deleted = Number(this.db.prepare(sql).run(...params).changes) > 0;
       if (deleted) this.deadLetterPending(sessionId, "target session ended before delivery");
-      this.db.exec("COMMIT");
       return deleted;
-    } catch (error) {
-      try {
-        this.db.exec("ROLLBACK");
-        // ast-grep-ignore: no-empty-catch -- rollback of a failed transaction whose error is rethrown
-      } catch {
-        // Transaction already gone.
-      }
-      throw error;
-    }
+    });
   }
 
   /** Terminally reject every message still queued for a session that can no longer consume them. */
