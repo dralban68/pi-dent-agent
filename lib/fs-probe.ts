@@ -2,7 +2,11 @@ import { type Stats, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { errorCode } from "./util.ts";
 
-/** A path's real path, or the resolved path when it cannot be resolved. */
+/**
+ * A file's real path, symbolic links and `..` segments resolved (specs/agent-tool.md#resume); a
+ * path that cannot be resolved compares as resolved. Two rows name one session file when this
+ * yields one value for both.
+ */
 export function realPath(path: string): string {
   try {
     return realpathSync(path);
