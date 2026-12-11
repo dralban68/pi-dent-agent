@@ -315,7 +315,6 @@ export interface AskPanelTheme {
   bg(color: string, text: string): string;
 }
 
-
 /** The slice of the host editor component the panel drives (specs/ask-user-question-tool.md#text-entry). */
 export interface AskEditorLike {
   handleInput(data: string): void;
