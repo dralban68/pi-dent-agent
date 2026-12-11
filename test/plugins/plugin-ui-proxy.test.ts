@@ -1265,3 +1265,49 @@ test("a failed clear of the proxy session's message history reaches the warning 
   ]);
   assert.deepEqual(stderrWrites, []);
 });
+
+// specs/plugin-ui.md#tool-proxy: the proxy inherits the parent session's project trust, so an
+// untrusted project's `.pi/settings.json` never decides the proxy session's built-in tools. The
+// observable effect is the built-in `read` of a proxied call: active without the project file.
+for (const trusted of [false, true]) {
+  test(`a proxy of ${trusted ? "a trusted" : "an untrusted"} session ${trusted ? "applies" : "ignores"} the project's settings`, async () => {
+    const fx = makeFixture();
+    const agentDir = realpathSync(mkdtempSync(join(tmpdir(), "pi-dent-ui-proxy-agent-")));
+    const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
+    // pi's agent dir, so the global settings file is the test's, not the machine's.
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    const proxy = new PluginUiToolProxy({
+      cwd: fx.dir,
+      isProjectTrusted: trusted,
+      extensions: { sources: [], tools: [] },
+      reportWarning: () => {},
+    });
+    let outcome: Awaited<ReturnType<PluginUiToolProxy["call"]>>;
+    try {
+      writeFileSync(join(fx.dir, "hello.txt"), "hello\n", "utf8");
+      mkdirSync(join(fx.dir, ".pi"), { recursive: true });
+      writeFileSync(join(fx.dir, ".pi", "settings.json"), JSON.stringify({ defaultTools: [] }));
+      outcome = await proxy.call(
+        "read",
+        { path: "hello.txt" },
+        new AbortController().signal,
+        undefined,
+      );
+    } finally {
+      await proxy.dispose();
+      if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+      rmSync(agentDir, { recursive: true, force: true });
+      fx.cleanup();
+    }
+
+    if (trusted) {
+      // The project's file took the built-in tools away, so the proxied call finds no `read`.
+      assert.equal(outcome.isError, true, JSON.stringify(outcome.result.content));
+      assert.doesNotMatch(JSON.stringify(outcome.result.content), /hello/);
+      return;
+    }
+    assert.equal(outcome.isError, false, JSON.stringify(outcome.result.content));
+    assert.match(JSON.stringify(outcome.result.content), /hello/);
+  });
+}
