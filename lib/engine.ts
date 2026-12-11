@@ -25,6 +25,7 @@ import {
   type InlineExtension,
   type ToolDefinition,
   DefaultResourceLoader,
+  ModelRegistry,
   ModelRuntime,
   SessionManager,
   SettingsManager,
@@ -56,10 +57,12 @@ import { planPluginMcpSession, pluginMcpExtensionFactory } from "./plugin-mcp.ts
 import { type BootConfig, parseScript, parseTaskBrowser, readConfig } from "./config.ts";
 import {
   type CompactionSettings,
-  type HostExtensionProvider,
   type HostSession,
+  emitWarning,
   extensionProvidersOf,
 } from "./host.ts";
+import { VIRTUAL_MODEL_API, checkProviderCredentials } from "./providers/credentials.ts";
+import { syncExtensionProviders } from "./providers/inheritance.ts";
 import { appendSessionMode, sessionKindForMain } from "./session-kind.ts";
 import type { BillingService } from "./billing.ts";
 import {
@@ -137,6 +140,7 @@ type PlanFailureCode =
   | "ambiguous-model"
   | "unsupported-thinking"
   | "unguided-model"
+  | "provider-not-configured"
   | "invalid-plan";
 type StartupFailureCode = "missing-runtime" | "missing-model";
 type ExecutionFailureCode = "invalid-turn" | "timeout" | "aborted" | "execution-error";
@@ -1155,6 +1159,7 @@ export function hostFromContext(
     activeTools: () => pi.getActiveTools(),
     allTools: () => pi.getAllTools?.() ?? [],
     extensionProviders: () => extensionProvidersOf(ctx.modelRegistry),
+    modelRegistry: () => ctx.modelRegistry,
     inventory: () => ctx.modelRegistry.getAll(),
     configuredModels: () => ctx.modelRegistry.getAvailable() ?? [],
     contextWindow: () => ctx.model?.contextWindow,
@@ -1217,6 +1222,10 @@ export function hostFromSessionBox(
       const current = session();
       return current ? extensionProvidersOf(current.modelRuntime) : [];
     },
+    modelRegistry: () => {
+      const runtime = session()?.modelRuntime;
+      return runtime ? new ModelRegistry(runtime) : undefined;
+    },
     inventory: () => session()?.modelRuntime.getModels() ?? [],
     configuredModels: () => session()?.modelRuntime.getAvailableSnapshot() ?? [],
     // The session's own model, a virtual selection's routed model included, without building the
@@ -1278,59 +1287,23 @@ function sharedModelRuntime(): Promise<ModelRuntime> {
   return modelRuntimePromise;
 }
 
-/**
- * The extension providers dispatches copied into the shared runtime, by provider ID:
- * the dispatching session's value and what the runtime stored for it.
- */
-const copiedProviders = new Map<string, { source: unknown; installed: unknown }>();
-
-/** What `runtime` holds for provider `id` as an extension provider. */
-function installedProvider(runtime: ModelRuntime, id: string): unknown {
-  return runtime.getRegisteredNativeProvider(id) ?? runtime.getRegisteredProviderConfig(id);
-}
-
-/**
- * Make the child's runtime hold the dispatching session's extension providers as
- * it holds them now, and drop the copies it no longer holds (specs/agent-tool.md#child-session).
- */
-function syncExtensionProviders(
-  runtime: ModelRuntime,
-  providers: readonly HostExtensionProvider[],
-  warn: (message: string) => void,
-): void {
-  const current = new Set<string>();
-  for (const provider of providers) {
-    const { id } = provider;
-    current.add(id);
-    const source = provider.kind === "native" ? provider.provider : provider.config;
-    const installed = installedProvider(runtime, id);
-    // A nested dispatch reads the shared runtime itself.
-    if (installed === source) continue;
-    const copied = copiedProviders.get(id);
-    if (copied?.source === source && copied.installed === installed) continue;
-    try {
-      if (provider.kind === "native") runtime.registerNativeProvider(provider.provider);
-      else {
-        // A registration merges over the previous one; the copy replaces it whole.
-        if (runtime.getRegisteredProviderConfig(id) !== undefined) runtime.unregisterProvider(id);
-        runtime.registerProvider(id, provider.config);
-      }
-      copiedProviders.set(id, { source, installed: installedProvider(runtime, id) });
-    } catch (error) {
-      copiedProviders.delete(id);
-      warn(`provider ${id} could not be registered for the child: ${errorMessage(error)}`);
-    }
+// specs/agent-tool.md#model-thinking: a negative in the dispatching session is not enough
+// if the child's separate runtime can still run the provider.
+async function dispatchMissingCredentials(
+  host: HostSession,
+  model: Model<Api>,
+  signal?: AbortSignal,
+) {
+  for (const getRegistry of [
+    () => host.modelRegistry?.(),
+    async () => new ModelRegistry(await sharedModelRuntime()),
+  ]) {
+    const result = await checkProviderCredentials(getRegistry, model, signal);
+    if (result.warning) emitWarning(host.warn ?? host.notify, result.warning);
+    if (!result.missing) return false;
   }
-  for (const [id, copied] of copiedProviders) {
-    if (current.has(id)) continue;
-    copiedProviders.delete(id);
-    // An inherited extension that registered the provider since keeps it.
-    if (installedProvider(runtime, id) === copied.installed) runtime.unregisterProvider(id);
-  }
+  return true;
 }
-
-/** API id of pi's virtual models (pi's virtual-models module, not exported). */
-const VIRTUAL_MODEL_API = "pi-virtual";
 
 /** The compaction defaults of specs/agent-tool.md#compaction (pi's own defaults). */
 const COMPACTION_DEFAULTS: Required<CompactionSettings> = {
@@ -1926,8 +1899,27 @@ export class DispatchEngine {
       // and does not read the inventory (specs/agent-tool.md#tools, specs/fleet-tool.md#query).
       const extensions =
         call.fleetQuery === true ? { sources: [], tools: [] } : inheritedExtensions(host);
-      mkdirSync(agentsDir, { recursive: true });
       snapshot = { sessionId, sessionFile, agentsDir, compaction, extensions };
+    } catch (error) {
+      return rejection(`snapshot failed: ${errorMessage(error)}`, "invalid-plan");
+    }
+
+    // specs/agent-tool.md#model-thinking
+    if (host.modelRegistry) {
+      if (await dispatchMissingCredentials(host, plan.model, call.signal)) {
+        return rejection(
+          `provider-not-configured: no credentials for ${plan.model.provider}; sign in with /login or set its API key`,
+          "provider-not-configured",
+        );
+      }
+      // Another continuation may have claimed the resume source while we awaited Pi.
+      if (params.resume !== undefined) {
+        const invalid = this.validateParamValues(params);
+        if (invalid !== undefined) return rejection(invalid);
+      }
+    }
+    try {
+      mkdirSync(snapshot.agentsDir, { recursive: true });
     } catch (error) {
       return rejection(`snapshot failed: ${errorMessage(error)}`, "invalid-plan");
     }
@@ -2377,13 +2369,6 @@ export class DispatchEngine {
     // The dispatching session's warning channel: its UI where it has one, a displayed
     // message where it is a child, and never a triggered model turn (specs/agent-tool.md#tools).
     const warningChannel = host.warn ?? host.notify;
-    const emitWarning = (channel: (text: string) => void, text: string): void => {
-      try {
-        channel(text);
-      } catch (error) {
-        process.stderr.write(`${text} (warning failed: ${errorMessage(error)})\n`);
-      }
-    };
     const notifyWarning = (message: string): void => {
       emitWarning(warningChannel, `pi-dent: ${message}`);
     };

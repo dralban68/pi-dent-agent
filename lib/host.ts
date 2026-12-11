@@ -1,8 +1,17 @@
 import type { Api } from "@earendil-works/pi-ai";
 import type { Model } from "@earendil-works/pi-ai/compat";
-import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { ThinkingLevel } from "./model-string.ts";
 import type { SessionKind } from "./session-kind.ts";
+import { errorMessage } from "./util.ts";
+
+export function emitWarning(channel: (text: string) => void, text: string): void {
+  try {
+    channel(text);
+  } catch (error) {
+    process.stderr.write(`${text} (warning failed: ${errorMessage(error)})\n`);
+  }
+}
 
 /** A provider configuration as a model runtime registers it. */
 type ProviderConfigInput = Parameters<ModelRuntime["registerProvider"]>[1];
@@ -78,6 +87,8 @@ export interface HostSession {
    * them now (specs/agent-tool.md#child-session); absent when the host exposes none.
    */
   extensionProviders?(): readonly HostExtensionProvider[];
+  /** The live host registry, when exposed, for credential checks. */
+  modelRegistry?(): ModelRegistry | undefined;
   /** The host pi runtime's registered model list. */
   inventory(): readonly Model<Api>[];
   /**

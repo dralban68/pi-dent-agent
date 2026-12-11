@@ -7,7 +7,8 @@ import type { BootSnapshot, DispatchFn, ToolResult, UpdateCallback } from "./eng
 import type { HostSession } from "./host.ts";
 import { type SessionKind, sessionKindForMain } from "./session-kind.ts";
 import type { BillingService } from "./billing.ts";
-import { type ModelRef, billingReportText } from "./billing-text.ts";
+import { billingReportText } from "./billing-text.ts";
+import { reportSessionModels } from "./session/models.ts";
 import { killTask, type TaskKind, type TaskRegistry, type TaskRow } from "./registry.ts";
 import { formatElapsed, labelText } from "./task-row.ts";
 import type { TaskLedger } from "./task-ledger.ts";
@@ -29,12 +30,7 @@ import {
   substituteArgs,
 } from "./plugins.ts";
 import { isThinkingLevel, serializeDescriptor, serializeModelClasses } from "./model-string.ts";
-import {
-  guidanceActive,
-  guidedModels,
-  modelCatalog,
-  parsedModelGuidance,
-} from "./model-guidance.ts";
+import { parsedModelGuidance } from "./model-guidance.ts";
 import { mergedObject } from "./config.ts";
 import { lookupPlugin } from "./plugin-catalog.ts";
 import {
@@ -796,31 +792,13 @@ export function makeSessionTool(deps: SessionToolDeps) {
             thinking: level !== undefined && isThinkingLevel(level) ? level : undefined,
           })
         : null;
-      // The inventory is always a list; a missing one matches nothing (specs/model-string.md#resolution).
-      const available = ctx?.modelRegistry?.getAvailable() ?? [];
-      const isActive = guidanceActive(guidance, available);
-      const guided = isActive ? guidedModels(guidance, available) : [];
-      const catalog = modelCatalog(guidance, available);
-      // Guided models keep the order of specs/model-guidance.md#guided-models: re-sorting
-      // provider/id would reorder them (`-` sorts before `:`).
-      const models = isActive
-        ? [...new Set(guided.map((g) => `${g.provider}/${g.id}`))]
-        : [
-            ...new Set(
-              available.map((entry) =>
-                serializeDescriptor({ provider: entry.provider, id: entry.id }),
-              ),
-            ),
-          ].toSorted();
+      const registry = ctx ? ctx.modelRegistry : host?.modelRegistry?.();
+      const { models, catalog, report, refs, credentials } = await reportSessionModels(
+        registry,
+        guidance,
+        signal,
+      );
       const modelClasses = serializeModelClasses(mergedObject(deps.boot.config, "modelClasses"));
-      // specs/session-tool.md#registration: `details.modelGuidance` carries `model` and `when` only.
-      const report = isActive
-        ? guided.map((item) => ({ model: item.model, when: item.when }))
-        : null;
-      // Provider and id of each listed model, for the billing report (specs/billing.md#billing-report).
-      const refs: ModelRef[] = isActive
-        ? guided.map((g) => ({ provider: g.provider, id: g.id }))
-        : available.map((entry) => ({ provider: entry.provider, id: entry.id }));
       const billingReport = deps.billing ? await deps.billing.report(refs, signal) : null;
       const usage = await usageRead;
       const text = [
@@ -833,6 +811,7 @@ export function makeSessionTool(deps: SessionToolDeps) {
         `ledger: ${usage.ledger}`,
         "models:",
         ...models,
+        ...credentials.lines,
         "modelClasses:",
         // Sorted explicitly: integer-like keys enumerate numerically in a plain object.
         ...Object.keys(modelClasses)
@@ -854,6 +833,7 @@ export function makeSessionTool(deps: SessionToolDeps) {
           cwd,
           model,
           models,
+          unconfiguredProviders: credentials.missing,
           modelClasses,
           modelGuidance: report,
           billing: billingReport,
