@@ -65,6 +65,7 @@ export function readLocalLinks(root: string): LocalLink[] | undefined {
 function resolved(path: string): string | undefined {
   try {
     return realpathSync(path);
+    // ast-grep-ignore: no-catch-return-silently -- probe whose miss is the answer: a path that does not resolve is no link in place
   } catch {
     // Absent or dangling: resolves to nothing, so the link is not in place.
     return undefined;

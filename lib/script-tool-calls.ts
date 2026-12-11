@@ -69,6 +69,7 @@ function jsonDetails(details: unknown): unknown {
   let json: string | undefined;
   try {
     json = JSON.stringify(details);
+    // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#calling-tool: details that JSON.stringify throws on are undefined in the result
   } catch {
     // specs/script-tool.md#calling-tool: details that JSON.stringify rejects become undefined.
     return undefined;

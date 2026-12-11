@@ -1895,6 +1895,7 @@ function selectTitleRows(db: DatabaseSync, paths: readonly string[]): Map<string
 function resolvedTitlePath(path: string): string | undefined {
   try {
     return realpathSync(resolve(path));
+    // ast-grep-ignore: no-catch-return-silently -- specs/session-index.md#session-titles: a path that cannot be resolved has no key in the map, and that is not a failure
   } catch {
     // specs/session-index.md#session-titles: an unresolvable path has no key in the map, which is how the caller learns of it.
     return;
