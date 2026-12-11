@@ -21,7 +21,7 @@ import { at, must } from "../support/must.ts";
  * to the engine, so a child session's call reports it too.
  */
 
-const root = mkdtempSync(join(tmpdir(), "pi-dent-child-bash-settings-"));
+const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dent-child-bash-settings-")));
 process.env.TMPDIR = join(root, "tmp");
 mkdirSync(process.env.TMPDIR, { recursive: true });
 after(() => rmSync(root, { recursive: true, force: true }));

@@ -116,6 +116,7 @@ import { DEFAULT_TOOLS_ALLOW } from "./script-tool-types.ts";
 import { registerReadErrorHint } from "./output-file.ts";
 import { makeBashTool, type BashSettings } from "./bash-tool.ts";
 import {
+  childCwd,
   childProjectTrust,
   contextTrusted,
   readMainCompaction,
@@ -2133,8 +2134,6 @@ export class DispatchEngine {
         ? {}
         : { prompt: params.prompt };
 
-    let cwd = resolvedCwd;
-
     let sessionPolicy: DispatchPlan["sessionPolicy"];
     if (params.resume === undefined) {
       sessionPolicy = { kind: "persistent" };
@@ -2148,9 +2147,8 @@ export class DispatchEngine {
         persistedAgent: persisted?.agent,
       };
     }
-    if (cwd === undefined) {
-      cwd = sessionPolicy.kind === "resume" ? (persisted?.cwd ?? host.cwd()) : host.cwd();
-    }
+    // One canonical directory, frozen here: trust is decided for the one it runs in (specs/agent-tool.md#child-session).
+    const cwd = childCwd(resolvedCwd ?? persisted?.cwd ?? host.cwd());
 
     // Model precedence: call > agent model (static only) > persisted (resume source) > main session.
     // The inventory is the registered model list (possibly empty); exact matching always applies.

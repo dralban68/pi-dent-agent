@@ -4,6 +4,9 @@ import {
   getAgentDir,
   hasTrustRequiringProjectResources,
 } from "@earendil-works/pi-coding-agent";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { resolvedPath } from "./fs-probe.ts";
 import { clampThinkingLevel, type Api } from "@earendil-works/pi-ai";
 import type { Model } from "@earendil-works/pi-ai/compat";
@@ -27,6 +30,39 @@ export function contextTrusted(ctx: {
   readonly isProjectTrusted?: (() => boolean) | undefined;
 }): boolean {
   return typeof ctx.isProjectTrusted === "function" ? ctx.isProjectTrusted() : false;
+}
+
+/**
+ * A path as the host's session manager resolves a session cwd (pi-coding-agent `resolvePath`,
+ * not exported): a Windows shell drive path made native, a leading `~` expanded to the home
+ * directory, a `file://` URL converted, and the result resolved against `process.cwd()`.
+ */
+function hostResolvedPath(path: string): string {
+  const win32 = process.platform === "win32";
+  const native = (value: string): string => {
+    if (!win32 || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
+      return value;
+    }
+    const match = /^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i.exec(value);
+    const drive = match?.[1];
+    if (drive === undefined) return value;
+    return `${drive.toUpperCase()}:\\${match?.[2]?.replaceAll("/", "\\") ?? ""}`;
+  };
+  let normalized = native(path);
+  if (normalized === "~") normalized = homedir();
+  else if (normalized.startsWith("~/") || (win32 && normalized.startsWith("~\\"))) {
+    normalized = join(homedir(), normalized.slice(2));
+  } else if (normalized.startsWith("file://")) normalized = fileURLToPath(normalized);
+  return isAbsolute(normalized) ? resolve(normalized) : resolve(native(process.cwd()), normalized);
+}
+
+/**
+ * A child's working directory, frozen once at plan time (specs/agent-tool.md#child-session): `cwd`
+ * resolved as the host resolves a session cwd, then its real path, so the directory its trust is
+ * decided for is the one it runs in. A real path that cannot be read throws.
+ */
+export function childCwd(cwd: string): string {
+  return resolvedPath(hostResolvedPath(cwd));
 }
 
 /**

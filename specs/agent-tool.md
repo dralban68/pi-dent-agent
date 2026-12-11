@@ -462,6 +462,21 @@ The child MUST run in-process on the pi SDK:
   continues under the source session's ID). Every attempt is one prompt of that session,
   followed by its notification model turns (below); a model turn is one request to the model
   and the tool calls it leads to, as the host counts turns.
+- The child's working directory is one canonical path, computed once when the plan is resolved
+  and frozen with it ([dispatch plan](#dispatch-plan)): the `cwd` parameter, else the recorded
+  working directory of a `resume` source ([continuation (`resume`)](#resume)), else the
+  dispatching session's, resolved as the host resolves a session's working directory (a leading
+  `~` or `~/` expanded to the home directory, a `file://` URL converted to its path, a relative
+  path resolved against the process working directory), then with every symbolic link resolved.
+  A path whose last components cannot be found keeps them, appended to the real path of its
+  nearest ancestor that can. That canonical path MUST be the one project trust is decided for
+  (below), the child session's working directory, the default working directory of its `Bash`
+  and the one `Bash` reads settings for there, the dispatching session's working directory of the
+  child's own dispatches, the `cwd` of the [child-tools event](#child-tools-event) payload, and
+  the working directory recorded for the task-ledger rows of the child's calls; a symbolic link
+  retargeted after the plan is resolved changes none of them. A path that is found but whose real
+  path cannot be read MUST reject the dispatch with `failureCode: "invalid-plan"` and
+  `failurePhase: "plan-resolution"`, before any child starts.
 - Project trust decides whether the host's settings manager applies the project settings file of
   a session's working directory (`.pi/settings.json`) when pi-dent reads that session's settings:
   the child session's own settings, the default level of a `resume` dispatch's run level
@@ -882,8 +897,10 @@ thinking the session last ran with. The
 continuation appends to the source session file in place
 under its existing session ID: history is never copied and never rewritten, and later `resume`
 calls on the same path continue the same lineage. A concurrent `resume` check MUST follow [parameter schema](#parameter-schema). The child session's
-working directory is the plan's resolved cwd, whether given or recorded; a `cwd` parameter
-rebinds execution without rewriting source history.
+working directory is the plan's canonical working directory ([child session](#child-session)),
+whether given or recorded: a recorded `~/x` runs in `x` under the home directory, and a
+symbolic link in its real target; a `cwd` parameter rebinds execution without rewriting source
+history.
 
 ## 10. Retention sweep {#retention-sweep}
 
