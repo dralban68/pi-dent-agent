@@ -324,8 +324,8 @@ call  >  agent model (static only)  >  persisted (resume source)  >  dispatching
   resolution MUST fail with `missing-model`.
 - A model string is parsed and resolved against the inventory per
   [model-string.md](model-string.md): concrete selectors and class references are both valid,
-  class references resolving through the active `modelClasses` mapping. Every inventory model
-  is dispatchable, not only the configured models, except as bounded by model guidance below.
+  class references resolving through the active `modelClasses` mapping. Resolution does not
+  exclude inventory models outside the configured models.
 - Thinking precedence: the selected tier's resolved descriptor thinking
   ([model-string.md, thinking precedence](model-string.md#thinking-precedence)) > the persisted thinking (when the selected
   model matches the persisted `provider/id`) > the dispatching session's thinking (when the
@@ -348,6 +348,16 @@ call  >  agent model (static only)  >  persisted (resume source)  >  dispatching
 
 - While model guidance is active, plan resolution applies the dispatch restriction of
   [model-guidance.md, dispatch restriction](model-guidance.md#dispatch-restriction).
+- Once the rest of the plan is valid, the `Agent` tool MUST check the selected model's provider
+  against the host's current credential state on every call. If the host's live check establishes
+  that the provider requires credentials and none are configured, the tool MUST reject before
+  starting the child with `provider-not-configured` and the text
+  `Agent error: provider-not-configured: no credentials for <provider>; sign in with /login or set its API key`.
+  `<provider>` is the selected model's provider ID. Absence from the host's available-model
+  snapshot alone does not establish that credentials are missing. Keyless providers, virtual
+  models, and cases the host cannot determine MUST NOT be rejected by this check. If the check
+  fails, the tool MUST report `Could not check credentials for <provider>: <error>` to the
+  dispatching session and proceed without a credential rejection.
 - The `model` value MUST be the canonical serialization ([model-string.md, canonical serialization](model-string.md#serialization)) of the resolved model with, on a `resume` dispatch, its run level and, on a fresh dispatch, its effective thinking level. The result MUST record
   `model`, `modelSource` (`call|agent|persisted|inherited`, where `inherited` is the
   dispatching-session tier), and `previousModel`, as `<provider>/<modelId>` with no thinking
@@ -649,11 +659,11 @@ one record with no attempt (`status: "failed"`, `stopReason: "error"`, empty usa
   attempt's assistant messages, `0` before the first of them), `sessionPath`, and a content-free
   `trace` of tool-call/tool-result identities.
 
-| `failurePhase`      | `failureCode` values                                                                                                                          |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `"plan-resolution"` | `missing-tool-authority`, `missing-model`, `missing-model-class`, `ambiguous-model`, `unsupported-thinking`, `unguided-model`, `invalid-plan` |
-| `"startup"`         | `missing-runtime`, `missing-model`                                                                                                            |
-| `"execution"`       | `invalid-turn`, `timeout`, `aborted`, `execution-error`                                                                                       |
+| `failurePhase`      | `failureCode` values                                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"plan-resolution"` | `missing-tool-authority`, `missing-model`, `missing-model-class`, `ambiguous-model`, `unsupported-thinking`, `unguided-model`, `provider-not-configured`, `invalid-plan` |
+| `"startup"`         | `missing-runtime`, `missing-model`                                                                                                                                       |
+| `"execution"`       | `invalid-turn`, `timeout`, `aborted`, `execution-error`                                                                                                                  |
 
 Malformed `modelClasses` definitions follow [model-string.md, model classes](model-string.md#model-classes).
 
