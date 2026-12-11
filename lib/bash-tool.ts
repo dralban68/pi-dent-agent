@@ -9,7 +9,6 @@ import { Type, type Static } from "typebox";
 import type { ToolResult } from "./engine.ts";
 import type { HostSession } from "./host.ts";
 import type { BashTaskRow } from "./registry.ts";
-import { resolveCwdParam } from "./cwd-param.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { renderCardCall } from "./tool-card.ts";
 import {
@@ -24,6 +23,7 @@ import {
   progressEntry,
   rejectCall,
   renderToolCardResult,
+  resolveInvocation,
   settledResult,
   settleInBackground,
   settleRunRow,
@@ -760,14 +760,10 @@ export function makeBashTool(deps: BashToolDeps) {
       // settles failed with the error text, and no output file is created.
       const reject = (message: string): ToolResult => rejectCall(registry, row, message);
 
-      const host = deps.hostProvider();
-      if (!host) return reject("pi-dent: no invoking session for the Bash call");
-
-      // specs/bash-tool.md#validation, in order: cwd, then the shell.
-      const sessionCwd = host.cwd();
-      const resolvedCwd = resolveCwdParam(params.cwd, sessionCwd);
-      if ("error" in resolvedCwd) return reject(resolvedCwd.error);
-      const cwd = resolvedCwd.cwd ?? sessionCwd;
+      // specs/bash-tool.md#validation, in order: the session, cwd, then the shell.
+      const invocation = resolveInvocation(deps.hostProvider(), params.cwd, "Bash");
+      if ("error" in invocation) return reject(invocation.error);
+      const { host, sessionCwd, cwd } = invocation;
 
       const settings = deps.settings(sessionCwd);
       const shell = resolveShell(settings);

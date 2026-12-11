@@ -1,6 +1,36 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { ProgressLines, failureReporter, killTreeWindows } from "../../lib/tool-common.ts";
+import type { HostSession } from "../../lib/host.ts";
+import {
+  ProgressLines,
+  failureReporter,
+  killTreeWindows,
+  resolveInvocation,
+} from "../../lib/tool-common.ts";
+
+test("resolveInvocation: no session rejects, and the cwd parameter resolves or rejects (specs/bash-tool.md#validation)", () => {
+  assert.deepEqual(resolveInvocation(undefined, undefined, "Script"), {
+    error: "pi-dent: no invoking session for the Script call",
+  });
+  const root = mkdtempSync(join(tmpdir(), "invocation-"));
+  try {
+    mkdirSync(join(root, "sub"));
+    const host = { cwd: () => root } as unknown as HostSession;
+    const plain = resolveInvocation(host, undefined, "Bash");
+    assert.ok("cwd" in plain && plain.cwd === root && plain.sessionCwd === root);
+    const relative = resolveInvocation(host, "sub", "Script");
+    assert.ok("cwd" in relative && relative.cwd === join(root, "sub"));
+    assert.ok("cwd" in relative && relative.sessionCwd === root);
+    assert.deepEqual(resolveInvocation(host, "missing", "Bash"), {
+      error: `cwd is not an existing directory: ${join(root, "missing")}`,
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("progress lines: an entry keeps a long line's first 500 code points and its length", () => {
   const lines = new ProgressLines();

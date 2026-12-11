@@ -6,7 +6,6 @@ import { defineTool, type ExtensionToolContext } from "@earendil-works/pi-coding
 import type { ToolResult } from "./engine.ts";
 import type { ScriptTaskRow } from "./registry.ts";
 import { hostPackages, scriptImports } from "./bundled.ts";
-import { resolveCwdParam } from "./cwd-param.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { type LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
 import { runScript, type ScriptRunHandle, type ScriptRunResult } from "./script-runner.ts";
@@ -22,6 +21,7 @@ import {
   labelFallback,
   ProgressLines,
   rejectCall,
+  resolveInvocation,
   renderToolCardResult,
   settledResult,
   settleInBackground,
@@ -421,13 +421,10 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         else runCancel();
       };
 
-      const host = deps.hostProvider();
-      if (!host) return reject("pi-dent: no invoking session for the Script call");
-
-      // specs/script-tool.md#validation, in order: cwd (specs/task.md#cwd-parameter), then the plugin source.
-      const resolvedCwd = resolveCwdParam(params.cwd, host.cwd());
-      if ("error" in resolvedCwd) return reject(resolvedCwd.error);
-      const cwd = resolvedCwd.cwd ?? host.cwd();
+      // specs/script-tool.md#validation, in order: the session, cwd (specs/task.md#cwd-parameter), then the plugin source.
+      const invocation = resolveInvocation(deps.hostProvider(), params.cwd, "Script");
+      if ("error" in invocation) return reject(invocation.error);
+      const { host, cwd } = invocation;
 
       // Source resolution (specs/script-tool.md#validation).
       const source = resolveScriptSource(shape, deps.catalog, cwd);
