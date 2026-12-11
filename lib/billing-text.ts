@@ -172,6 +172,7 @@ export function windowName(window: LimitWindow): string {
   else if (d % 3600 === 0) base = `${d / 3600}h`;
   else if (d % 60 === 0) base = `${d / 60}m`;
   else base = `${d}s`;
+  // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- default: an unknown unit keeps the bare window name
   switch (window.unit) {
     case "tokens":
       return `${base} tokens`;
