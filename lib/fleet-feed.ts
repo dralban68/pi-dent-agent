@@ -19,7 +19,7 @@ export interface FleetFeedTimers {
   clearInterval(handle: ReturnType<typeof setInterval>): void;
 }
 
-export const systemFleetFeedTimers: FleetFeedTimers = {
+const systemFleetFeedTimers: FleetFeedTimers = {
   setInterval(callback, ms) {
     const handle = setInterval(callback, ms);
     handle.unref();

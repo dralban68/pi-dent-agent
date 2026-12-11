@@ -34,19 +34,15 @@ import type { TaskKind, TaskStatus, TerminalStatus } from "./task-row.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import { zeroUsageSum, type UsageSum } from "./usage.ts";
 
-export { sessionRowToolCalls, sessionRowUsage, toolCallCount } from "./task-ledger-usage.ts";
-export type {
-  LedgerEntryUsage,
-  LedgerSessionEntry,
-  LedgerSessionHeader,
-} from "./task-ledger-usage.ts";
+export { sessionRowToolCalls, sessionRowUsage } from "./task-ledger-usage.ts";
+export type { LedgerSessionEntry, LedgerSessionHeader } from "./task-ledger-usage.ts";
 
 /** The environment variable naming the ledger file (specs/task-ledger.md#location). */
 export const TASKS_DB_ENV = "PI_DENT_TASKS_DB";
 /** The ledger file's name under `~/.pi/pi-dent/` (specs/task-ledger.md#location). */
 export const LEDGER_FILE_NAME = "tasks-v1.sqlite";
 /** The format version recorded in `user_version` (specs/task-ledger.md#location). */
-export const LEDGER_VERSION = 1;
+const LEDGER_VERSION = 1;
 /** The busy timeout of specs/task-ledger.md#location: how long one attempt waits inside SQLite. */
 export const BUSY_TIMEOUT_MS = 10;
 /** The read deadline of specs/task-ledger.md#concurrent-access. */
@@ -200,7 +196,7 @@ export interface LedgerTaskAmend {
 }
 
 /** The key specs/task-ledger.md#rebuild finds a rebuilt task row's ledger row by. */
-export interface LedgerTaskKey {
+interface LedgerTaskKey {
   /** The session's ledger session ID. */
   sessionId: string;
   taskId: string;

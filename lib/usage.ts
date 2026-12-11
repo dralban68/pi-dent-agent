@@ -58,7 +58,7 @@ function usageSegments(sum: UsageSum): [turns: string, tokens: string, cost: str
   ];
 }
 
-export function addUsageSums(a: UsageSum, b: UsageSum): UsageSum {
+function addUsageSums(a: UsageSum, b: UsageSum): UsageSum {
   return {
     input: a.input + b.input,
     output: a.output + b.output,

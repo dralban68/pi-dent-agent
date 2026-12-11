@@ -5,7 +5,7 @@
 import { zeroUsageSum, type UsageSum } from "./usage.ts";
 
 /** A host `usage` (specs/agent-tool.md#usage). */
-export interface LedgerEntryUsage {
+interface LedgerEntryUsage {
   input: number;
   output: number;
   cacheRead: number;

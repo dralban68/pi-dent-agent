@@ -7,7 +7,7 @@ import { errorMessage, isPlainObject } from "./util.ts";
  * matching only, no literal or bare-id fallback, wrong strings error).
  */
 
-export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
 export type ModelErrorCode =

@@ -611,7 +611,7 @@ function argumentValueText(value: unknown): string {
  * returns, joined by one blank line; a non-string section value and an empty part are
  * left out, and a `sections` that is not an object yields no section values.
  */
-export function systemPromptText(message: Record<string, unknown>): string {
+function systemPromptText(message: Record<string, unknown>): string {
   const parts: string[] = [];
   const content = contentText(message.content);
   if (content.length > 0) parts.push(content);

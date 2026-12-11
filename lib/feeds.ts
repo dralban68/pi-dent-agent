@@ -4,7 +4,7 @@
  * announces it with `PI_DENT_FEEDS` set to `1`. The host values are parameters so tests inject them.
  */
 
-export const FEEDS_ENV = "PI_DENT_FEEDS";
+const FEEDS_ENV = "PI_DENT_FEEDS";
 
 /** The host values the gate reads: the environment and the session's context. */
 export interface FeedHost {
