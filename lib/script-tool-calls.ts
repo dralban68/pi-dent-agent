@@ -8,13 +8,13 @@ import type { CallableTool } from "./script-tool-types.ts";
  */
 
 /** A `ToolContent` part (specs/script-tool.md#tool-declarations). */
-export type ToolCallContent =
+type ToolCallContent =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: string }
   | { type: "other"; kind: string };
 
 /** The resolved value of a tool function, before the worker freezes it (specs/script-tool.md#calling-tool). */
-export interface ToolCallValue {
+interface ToolCallValue {
   text: string;
   content: ToolCallContent[];
   details: unknown;
@@ -26,7 +26,7 @@ export type ToolCallReply =
   | { ok: false; error: ToolCallFailure };
 
 /** A rejection a tool function settles with, and the MCP failure fields it may carry (specs/plugin-ui.md#ui-feed). */
-export interface ToolCallFailure {
+interface ToolCallFailure {
   name: string;
   message: string;
   code?: string;

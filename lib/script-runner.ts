@@ -71,7 +71,7 @@ export function appendStream(
   if (chunkBytes > remaining) markTruncated(capture, stream, onOutput);
 }
 
-export type ScriptExitReason = "ok" | "exit-called" | "timeout" | "threw" | "killed" | "aborted";
+type ScriptExitReason = "ok" | "exit-called" | "timeout" | "threw" | "killed" | "aborted";
 
 export interface ScriptRunRequest {
   code: string;
@@ -105,7 +105,7 @@ export interface ScriptRunRequest {
 }
 
 /** Pre-validated return outcome of a plugin UI call (specs/plugin-ui.md#ui-feed). */
-export type UiReturnOutcome = { ok: true; json: string } | { ok: false; error: string };
+type UiReturnOutcome = { ok: true; json: string } | { ok: false; error: string };
 
 /** The tool functions of a run (specs/script-tool.md#calling-tool). */
 export interface ScriptRunTools {

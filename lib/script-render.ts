@@ -9,7 +9,7 @@ import { inspect } from "node:util";
 const MAX_STRING = 500;
 const MAX_AGGREGATE = 10000;
 
-export interface TruncatedString {
+interface TruncatedString {
   path: (string | number)[];
   originalLength: number;
   renderedLength: number;
