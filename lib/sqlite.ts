@@ -1,11 +1,12 @@
 /**
  * Helpers shared by the SQLite stores of the session index and the task ledger: the location of a
- * database file, value guards, error classification, and single-value reads.
+ * database file, value guards, error classification, single-value reads, and a read-only probe of a
+ * database file.
  */
 
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { errorMessage, isPlainObject } from "./util.ts";
 
 /** Resolves a database file's path from an environment and a home directory. */
@@ -74,4 +75,54 @@ export function isCorruptError(error: unknown): boolean {
   if (code !== undefined) return code === SQLITE_CORRUPT || code === SQLITE_NOTADB;
   const message = errorMessage(error).toLowerCase();
   return message.includes("not a database") || message.includes("malformed");
+}
+
+/** What a read-only probe of a database file found (specs/session-index.md#failures, specs/task-ledger.md#failures). */
+export type DatabaseProbe<T> =
+  | { readonly kind: "read"; readonly value: T }
+  | { readonly kind: "busy" }
+  | { readonly kind: "corrupt"; readonly error: unknown }
+  | { readonly kind: "unreadable" };
+
+/**
+ * The outcome of `read` run on a read-only connection to the database file, closed quietly afterwards;
+ * a connection that cannot be opened and a read that fails are classified instead of thrown
+ * (specs/session-index.md#failures, specs/task-ledger.md#failures). `timeout`, when given, is how long
+ * one statement waits inside SQLite before it reports a busy database.
+ */
+export function withReadOnlyDatabase<T>(
+  path: string,
+  timeout: number | undefined,
+  read: (db: DatabaseSync) => T,
+): DatabaseProbe<T> {
+  let db: DatabaseSync;
+  try {
+    db = new DatabaseSync(
+      path,
+      timeout === undefined ? { readOnly: true } : { readOnly: true, timeout },
+    );
+  } catch (error) {
+    // A connection that cannot be opened is never one to attempt again: the read-write opening that
+    // follows reports it, so only a corrupt file is named here.
+    return isCorruptError(error) ? { kind: "corrupt", error } : { kind: "unreadable" };
+  }
+  try {
+    return { kind: "read", value: read(db) };
+  } catch (error) {
+    return probeFailure(error);
+  } finally {
+    try {
+      db.close();
+      // ast-grep-ignore: no-empty-catch -- handle already unusable
+    } catch {
+      // A handle that cannot be closed is already unusable.
+    }
+  }
+}
+
+/** The outcome of a `read` that threw: a busy database is attempted again, a corrupt one is named. */
+function probeFailure(error: unknown): DatabaseProbe<never> {
+  if (isBusyError(error)) return { kind: "busy" };
+  if (isCorruptError(error)) return { kind: "corrupt", error };
+  return { kind: "unreadable" };
 }
