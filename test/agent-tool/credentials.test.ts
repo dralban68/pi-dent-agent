@@ -84,7 +84,7 @@ function textOf(result: ToolResult): string | undefined {
 for (const cause of ["kill", "registry end"]) {
   // specs/agent-tool.md#cancellation
   test(`${cause} during a background credential check cancels before any child starts`, async (t) => {
-    const { engine, host, registry } = await hostFixture(t);
+    const { engine, host, registry, warnings } = await hostFixture(t);
     const waiting = Promise.withResolvers<void>();
     t.mock.method(
       registry,
@@ -109,6 +109,8 @@ for (const cause of ["kill", "registry end"]) {
     else engine.registry.end();
     assert.equal(textOf(await result), "Agent aborted: aborted");
     assert.equal(row.status, "cancelled");
+    // specs/agent-tool.md#model-thinking
+    assert.deepEqual(warnings, []);
     assert.equal(existsSync(agentsDirFor(host.sessionFile(), host.sessionId())), false);
   });
 }

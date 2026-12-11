@@ -359,7 +359,8 @@ call  >  agent model (static only)  >  persisted (resume source)  >  dispatching
   snapshot alone does not establish that credentials are missing. Keyless providers, virtual
   models, and cases the host cannot determine MUST NOT be rejected by this check. If the check
   fails, the tool MUST report `Could not check credentials for <provider>: <error>` to the
-  dispatching session and proceed without a credential rejection.
+  dispatching session and proceed without a credential rejection. The tool MUST NOT report a
+  credential-check warning when the check was aborted.
 - The `model` value MUST be the canonical serialization ([model-string.md, canonical serialization](model-string.md#serialization)) of the resolved model with, on a `resume` dispatch, its run level and, on a fresh dispatch, its effective thinking level. The result MUST record
   `model`, `modelSource` (`call|agent|persisted|inherited`, where `inherited` is the
   dispatching-session tier), and `previousModel`, as `<provider>/<modelId>` with no thinking
