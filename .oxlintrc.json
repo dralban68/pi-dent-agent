@@ -157,7 +157,7 @@
     {
       "files": ["lib/fleet.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 1724, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 1729, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

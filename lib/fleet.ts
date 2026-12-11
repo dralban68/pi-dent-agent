@@ -876,20 +876,34 @@ export class FleetCoordinator {
     this.deliveringFollowUp.delete(sessionId);
   }
 
+  /**
+   * A registered session's record with the copy of its turns a caller rewrites, and its latest
+   * turn (specs/session-store.md#session-records): undefined when the session is not this
+   * window's, or has no turn.
+   */
+  private latestTurn(
+    sessionId: string,
+  ): { record: FleetSessionRecord; turns: FleetTurnRecord[]; last: FleetTurnRecord } | undefined {
+    if (!this.endpoints.has(sessionId)) return undefined;
+    const record = this.getSession(sessionId);
+    if (record === undefined || record.turns.length === 0) return undefined;
+    const turns = [...record.turns];
+    const last = turns[turns.length - 1];
+    if (last === undefined) return undefined;
+    return { record, turns, last };
+  }
+
   /** Update the stated goal of the latest turn on `sessionId`. */
   recordTurnGoal(sessionId: string, goal: string): void {
-    if (!this.endpoints.has(sessionId)) return;
-    const existing = this.getSession(sessionId);
-    if (!existing || existing.turns.length === 0) return;
-    const turns = [...existing.turns];
-    const last = turns[turns.length - 1];
-    if (last === undefined) return;
+    const current = this.latestTurn(sessionId);
+    if (current === undefined) return;
+    const { record, turns, last } = current;
     if (last.goal === "" && goal.trim() !== "") {
       turns[turns.length - 1] = { ...last, goal: firstLine(goal.trim()) };
       this.upsertSession({
         sessionId,
-        cwd: existing.cwd,
-        state: existing.state,
+        cwd: record.cwd,
+        state: record.state,
         turns,
       });
     }
@@ -897,18 +911,15 @@ export class FleetCoordinator {
 
   /** Record a changed file path on the latest turn of `sessionId`. */
   recordTurnFile(sessionId: string, filePath: string): void {
-    if (!this.endpoints.has(sessionId)) return;
-    const existing = this.getSession(sessionId);
-    if (!existing || existing.turns.length === 0) return;
-    const turns = [...existing.turns];
-    const last = turns[turns.length - 1];
-    if (last === undefined) return;
+    const current = this.latestTurn(sessionId);
+    if (current === undefined) return;
+    const { record, turns, last } = current;
     if (!last.files.includes(filePath)) {
       turns[turns.length - 1] = { ...last, files: [...last.files, filePath] };
       this.upsertSession({
         sessionId,
-        cwd: existing.cwd,
-        state: existing.state,
+        cwd: record.cwd,
+        state: record.state,
         turns,
       });
     }
