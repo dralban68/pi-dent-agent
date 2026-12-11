@@ -34,7 +34,7 @@
     "fmt": "oxfmt .",
     "fmt:check": "oxfmt --check .",
     "sg": "ast-grep scan --error=unused-suppression --report-style short --globs '!node_modules/**' --globs '!test/**' --globs '!perf/**' --globs '!.pi/**' index.ts lib scripts && node scripts/check-sg-suppressions.ts",
-    "sg:test": "ast-grep test --skip-snapshot-tests",
+    "sg:test": "ast-grep test",
     "check": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test",
     "check:decoration": "node scripts/check-decoration.ts"
   },
