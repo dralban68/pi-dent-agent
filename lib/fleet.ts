@@ -678,17 +678,24 @@ export class FleetCoordinator {
     this.mainSessionIds.add(sessionId);
   }
 
+  /**
+   * Take a session's endpoint out of this boot window, with its follow-up and turn state:
+   * false when it holds no endpoint, or when the window is already closed. A refused
+   * registration holds no endpoint, so only the owning boot window goes on to release or
+   * delete the record (specs/session-store.md#membership-lifecycle).
+   */
+  private detachEndpoint(sessionId: string): boolean {
+    this.cancelInFlightQueries(sessionId);
+    if (!this.endpoints.delete(sessionId)) return false;
+    this.deliveringFollowUp.delete(sessionId);
+    this.turnStarted.delete(sessionId);
+    return !this.closed;
+  }
+
   /** Unregister a session endpoint on shutdown; pending inbound messages are dead-lettered. */
   unregisterEndpoint(sessionId: string): void {
     this.mainSessionIds.delete(sessionId);
-    this.cancelInFlightQueries(sessionId);
-    // A refused registration holds no endpoint: the record and its messages
-    // belong to the boot window that owns the session, which alone deletes
-    // them (specs/session-store.md#membership-lifecycle).
-    if (!this.endpoints.delete(sessionId)) return;
-    this.deliveringFollowUp.delete(sessionId);
-    this.turnStarted.delete(sessionId);
-    if (this.closed) return;
+    if (!this.detachEndpoint(sessionId)) return;
     this.deleteSession(sessionId, "target session ended before delivery");
     this.stopPollLoopIfIdle();
   }
@@ -699,14 +706,7 @@ export class FleetCoordinator {
    * session stays a live fleet member and its pending queues are untouched.
    */
   releaseEndpointForReload(sessionId: string): void {
-    this.cancelInFlightQueries(sessionId);
-    // A refused registration holds no endpoint: only the owning boot window
-    // releases ownership, so a live owner keeps the session exclusively
-    // (specs/session-store.md#membership-lifecycle).
-    if (!this.endpoints.delete(sessionId)) return;
-    this.deliveringFollowUp.delete(sessionId);
-    this.turnStarted.delete(sessionId);
-    if (this.closed) return;
+    if (!this.detachEndpoint(sessionId)) return;
     this.db
       .prepare(
         "UPDATE fleet_sessions SET state = 'idle', owner_boot = NULL, updated_at = ? WHERE session_id = ? AND owner_boot = ?",
