@@ -703,6 +703,8 @@ test("specs/plugin.md#mcp-servers: a Fleet query child reports no -builtin:mcp w
     engineDeps({
       builtinExtensions: childProbes(loaded, servers),
       reportWarning: (message) => warnings.push(message),
+      // The project settings file applies only to a trusted project (specs/bash-tool.md#execution-model).
+      projectTrusted: () => true,
     }),
   );
   try {
