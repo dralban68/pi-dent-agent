@@ -133,7 +133,7 @@
     {
       "files": ["lib/ask-user-question-tool.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 817, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 810, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -175,7 +175,7 @@
     {
       "files": ["lib/schedule-tool.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 677, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 673, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

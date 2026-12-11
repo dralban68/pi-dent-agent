@@ -129,6 +129,15 @@ export function errorCode(error: unknown): string | undefined {
   return isPlainObject(error) && typeof error.code === "string" ? error.code : undefined;
 }
 
+/** The value for `key` in `map`, created with `create` when absent. */
+export function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {
+  const existing = map.get(key);
+  if (existing !== undefined) return existing;
+  const created = create();
+  map.set(key, created);
+  return created;
+}
+
 /**
  * The text of a message's `content`: a string as it is; the `text` of the content parts whose
  * `type` is `"text"` of an array joined by newlines; anything else empty. Empty parts are kept,

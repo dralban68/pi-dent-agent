@@ -43,7 +43,7 @@ import {
   type AskPanelResult,
   type AskQuestion,
 } from "./ask-user-question-panel.ts";
-import { isPlainObject } from "./util.ts";
+import { getOrCreate, isPlainObject } from "./util.ts";
 
 // ---------------------------------------------------------------------------
 // specs/ask-user-question-tool.md#prompt-texts: model-facing texts, verbatim
@@ -800,15 +800,11 @@ export function askUserRuntime(options: AskUserRuntimeOptions = {}): AskUserRunt
   const sessions = new Map<string, AskSession>();
 
   function sessionOf(sessionId: string): AskSession {
-    const existing = sessions.get(sessionId);
-    if (existing !== undefined) return existing;
-    const created: AskSession = {
+    return getOrCreate(sessions, sessionId, () => ({
       queue: [],
       asking: undefined,
       shutdown: new AbortController(),
-    };
-    sessions.set(sessionId, created);
-    return created;
+    }));
   }
 
   function startNext(session: AskSession): void {
