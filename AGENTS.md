@@ -18,16 +18,20 @@ This repository follows the dev repo standard.
 ## Commands
 
 ```sh
-pnpm check        # the done-set: typecheck, lint, fmt:check, then test
-pnpm test         # node --import "$PWD/lib/strip-types-hook.mjs" --test --test-timeout=30000 test/
-pnpm test:perf    # the time bounds in perf/, outside check: run when changing Search and before a release
-pnpm typecheck    # tsc --noEmit
-pnpm lint         # oxlint .
-pnpm fmt          # oxfmt . (rewrites files, Markdown included)
-pnpm fmt:check    # oxfmt --check .
-codegraph sync    # refresh the CodeGraph index; run after committing
-pi -ne -e ./      # run the agent with this repository's extensions only
+pnpm check            # the done-set: typecheck, lint, fmt:check, then test
+pnpm test             # node --import "$PWD/lib/strip-types-hook.mjs" --test --test-timeout=30000 test/
+pnpm test:perf        # the time bounds in perf/, outside check: run when changing Search and before a release
+pnpm typecheck        # tsc --noEmit
+pnpm lint             # the anti-slop checks
+pnpm clones:semantic  # advisory, outside lint: functions doing the same thing, written differently
+pnpm fmt              # oxfmt . (rewrites files, Markdown included)
+pnpm fmt:check        # oxfmt --check .
+codegraph sync        # refresh the CodeGraph index; run after committing
+pi -ne -e ./          # run the agent with this repository's extensions only
 ```
+
+What each anti-slop check catches, and where its accepted debt lives:
+[Anti-slop checks](docs/development.md#anti-slop-checks).
 
 ## Rules
 

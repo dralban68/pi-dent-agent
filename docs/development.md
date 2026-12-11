@@ -53,6 +53,30 @@ clear on `session_start` / `session_shutdown`.
 - One concern per extension file; keep code the host does not load out of `lib/`
   unless it is spec'd pi-dent behavior (spec change first).
 
+## Anti-slop checks
+
+`pnpm lint` runs the checks that keep machine-written code from rotting. Read this before adding a
+suppression or a baseline entry.
+
+| Check                   | Catches                                                                                                           | Accepted debt                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `oxlint --type-aware .` | `any`, `as`, `!`, an unused name, a floating promise, an unhandled `switch` case, a file or function past its cap | `overrides` in `.oxlintrc.json`, and `// oxlint-disable-next-line <rule> -- <reason>` on the finding line |
+| `pnpm check:decoration` | emoji in source and docs                                                                                          | `ALLOWED` in `scripts/check-decoration.ts`                                                                |
+| `pnpm knip:gate`        | an unused file, export or dependency                                                                              | `.knip-suppressions.json`                                                                                 |
+| `pnpm clones`           | a copy-paste clone in `lib/`, `scripts/` or `index.ts`                                                            | `.jscpd-baseline.json`                                                                                    |
+| `pnpm sg`               | a swallowed failure: an empty `catch`, a `catch` that only returns, a rejection dropped by `.catch`               | `// ast-grep-ignore: <rule> -- <reason>` comments                                                         |
+| `pnpm sg:test`          | the ast-grep rules themselves                                                                                     | `rules/ast-grep-tests/`                                                                                   |
+
+`pnpm clones:semantic` pairs functions that do the same thing written differently. It is advisory,
+outside `pnpm lint`, and fails on nothing.
+
+Accepted debt only shrinks: an entry that no longer matches anything fails the check that holds it
+(`pnpm check:decoration`, `knip --check-suppressions`, `scripts/check-clones.ts`, ast-grep's
+unused-suppression report). An `oxlint-disable-next-line` comment is not checked for staleness, so
+delete it in the commit that removes the code it excused. Accept debt only after reading what it
+would hold: `pnpm exec knip --suppress-all` rewrites `.knip-suppressions.json`,
+`pnpm exec jscpd --config .jscpd.json --update-baseline` rewrites `.jscpd-baseline.json`.
+
 ## Releasing
 
 - npm is published by pushing to `main`: `.github/workflows/publish.yml` runs `pnpm check`, then
