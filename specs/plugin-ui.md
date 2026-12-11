@@ -197,7 +197,9 @@ payload cap is 262,144 bytes.
 - Tool calls made by a plugin UI call write no tool log. Tasks dispatched through `Agent` or
   `Bash` register in the session's task registry as usual, and carry the host tags of the call.
 - Every task row a tool call of a plugin UI call registers MUST carry these host tags
-  ([task-registry.md, tags](task-registry.md#tags)), taken from the call's [`run`](#run) request:
+  ([task-registry.md, tags](task-registry.md#tags)), taken from the call's [`run`](#run) request.
+  A tool call registers a task row when the `Agent` or `Bash` tool it executes registers that row
+  for it, before the tool call ends:
 
   | Key           | Value                                |
   | ------------- | ------------------------------------ |
@@ -208,9 +210,12 @@ payload cap is 262,144 bytes.
 
   The tags do not depend on the call's outcome: a background task that outlives its plugin UI
   call, or survives [`cancel`](#cancel), keeps them. A task a plugin UI call does not register
-  carries none: not a task a `Schedule` entry sends, even when a plugin UI call created that
-  entry, and not a task started by the replacement `tools` of a run override
-  ([extension event seam](#extension-event-seam)), which are the override's own.
+  carries none: not a task of a turn the session starts later, even a turn started by a message
+  of a `Schedule` entry the call created, by the completion notification of a task the call
+  started, or by a `Fleet` message the call sent; not a `Fleet` query row, which the target
+  session registers ([fleet-tool.md, query](fleet-tool.md#query)); and not a task started by the
+  replacement `tools` of a run override ([extension event seam](#extension-event-seam)), which
+  are the override's own.
 
 - On settlement (normal completion, `/dent-ui cancel`, or `session_shutdown`), every in-flight
   tool call's abort signal MUST be aborted ([script-tool.md, calling a tool](script-tool.md#calling-tool)). A

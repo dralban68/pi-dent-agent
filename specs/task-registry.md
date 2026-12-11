@@ -84,8 +84,8 @@ A tag is a key and a value, both strings. A task row holds at most one tag per k
 - A task row whose task has a parent row takes every tag of that parent row's task row
   ([task-ledger.md, parent row](task-ledger.md#parent-row), rules 1 and 2), whether or not the
   task ledger is usable, so a task nested at any depth under a tagged task carries that task's
-  tags. A task row without one takes the host tags of the plugin UI call it is registered in
-  ([plugin-ui.md, tool functions](plugin-ui.md#tool-functions)), or none.
+  tags. A task row without one takes the host tags of the plugin UI call whose tool call
+  registers it ([plugin-ui.md, tool functions](plugin-ui.md#tool-functions)), or none.
 - A `resume` dispatch is a new row and takes its tags by these rules, not from the row it
   continues. A rebuilt row takes the tags of its task record
   ([task-record.md, rebuild](task-record.md#rebuild)).
