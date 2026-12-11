@@ -223,7 +223,7 @@
     {
       "files": ["lib/tools.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 1123, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 1114, "skipBlankLines": true, "skipComments": true }]
       }
     }
   ]

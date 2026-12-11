@@ -36,6 +36,7 @@ import {
   parsedModelGuidance,
 } from "./model-guidance.ts";
 import { mergedObject } from "./config.ts";
+import { lookupPlugin } from "./lookup.ts";
 import {
   type FleetCoordinator,
   type FleetSessionRecord,
@@ -903,19 +904,9 @@ export function makePluginTool(catalog: LivePluginCatalog) {
       if (name.trim() === "") {
         return textError("plugin is required and must be non-empty");
       }
-      const resolution = catalog.resolve(name);
-      if (resolution.kind === "failed") {
-        catalog.report({
-          level: "warning",
-          message: `plugin: failed to read the configuration for the plugin lookup: ${resolution.error}`,
-        });
-      }
-      if (resolution.kind !== "resolved") {
-        const namespaces = catalog.namespaces();
-        const known = namespaces.length > 0 ? namespaces.join(", ") : "(none)";
-        return textError(`unknown plugin "${name}". Known namespaces: ${known}`);
-      }
-      const plugin = resolution.plugin;
+      const lookup = lookupPlugin(catalog, name);
+      if ("error" in lookup) return textError(lookup.error);
+      const plugin = lookup.plugin;
       const path = params.path;
       if (path.trim() === "") {
         return textError("path is required and must be a relative path inside the plugin root");

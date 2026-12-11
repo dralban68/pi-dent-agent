@@ -12,6 +12,7 @@ import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { type LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
 import { runScript, type ScriptRunHandle, type ScriptRunResult } from "./script-runner.ts";
 import { callBoundTool } from "./script-tool-calls.ts";
+import { lookupPlugin } from "./lookup.ts";
 import { ScriptToolLog } from "./script-tool-log.ts";
 import { DEFAULT_TOOLS_ALLOW, selectTools, toolDeclarations } from "./script-tool-types.ts";
 import { type ReturnValueRender } from "./script-render.ts";
@@ -161,19 +162,9 @@ function resolveScriptSource(
   if (shape.kind === "inline") {
     return { code: shape.code, filename: join(cwd, "__pi_dent_script__.ts") };
   }
-  const resolution = catalog.resolve(shape.plugin);
-  if (resolution.kind === "failed") {
-    catalog.report({
-      level: "warning",
-      message: `plugin: failed to read the configuration for the plugin lookup: ${resolution.error}`,
-    });
-  }
-  if (resolution.kind !== "resolved") {
-    const namespaces = catalog.namespaces();
-    const known = namespaces.length > 0 ? namespaces.join(", ") : "(none)";
-    return { error: `unknown plugin "${shape.plugin}". Known namespaces: ${known}` };
-  }
-  const plugin = resolution.plugin;
+  const lookup = lookupPlugin(catalog, shape.plugin);
+  if ("error" in lookup) return { error: lookup.error };
+  const plugin = lookup.plugin;
   const resolved = resolvePluginScriptPath(plugin.root, shape.path);
   if ("error" in resolved) return { error: `plugin "${shape.plugin}": ${resolved.error}` };
   let code: string;
