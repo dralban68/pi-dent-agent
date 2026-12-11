@@ -69,6 +69,8 @@ API ([config-file.md, diagnostics](config-file.md#diagnostics)), with the text
 `pi-dent: Fleet could not read whether session <sessionId> is idle: <message>`, `<message>` the
 error's message (its string form when it is not an `Error`), and MUST report no further throw of that
 session until an `isIdle` call succeeds.
+When that `notify` call throws, or the session has no host `notify`, the window MUST write the same
+line to the process standard error instead; the write counts as the report.
 `state` is `running` also from the delivery of a `followUp` message of kind `send` ([delivery](#delivery))
 until its turn starts; a delivered `query` ([fleet-tool.md, action `query`](fleet-tool.md#query)) changes no
 `state`. The owning boot window MUST update `state` when it finds it out of date, checking at most
