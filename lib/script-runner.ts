@@ -177,6 +177,7 @@ function signalChild(pid: number, signal: NodeJS.Signals): void {
   // settlement reaps the children before returning.
   try {
     process.kill(pid, signal);
+    // ast-grep-ignore: no-empty-catch -- process already gone
   } catch {
     // Already gone.
   }
@@ -444,6 +445,7 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
                 id,
                 reply: { ok: false, error: { name: "Error", message: errorMessage(error) } },
               });
+              // ast-grep-ignore: no-empty-catch -- port closed: the worker is gone
             } catch {
               // Port closed.
             }

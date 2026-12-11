@@ -1,6 +1,6 @@
 id: no-empty-catch
 language: TypeScript
-severity: warning
+severity: error
 message: A catch block swallows the error and carries on. Report the failure to the caller or the UI, or rethrow it.
 note: >-
   dev repo standard, "No silent failure: a catch reports or rethrows, never just carries on."

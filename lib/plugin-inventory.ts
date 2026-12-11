@@ -177,6 +177,7 @@ function listPluginScripts(root: string, diagnostics: Diagnostic[]): InventoryRe
       let stat;
       try {
         stat = statSync(resolved.path);
+        // ast-grep-ignore: no-catch-return-silently -- specs/plugin.md#script-listing
       } catch {
         continue;
       }

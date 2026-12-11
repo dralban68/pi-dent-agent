@@ -450,6 +450,7 @@ export function stampOf(path: string): Stamp | undefined {
   let stat;
   try {
     stat = statSync(path);
+    // ast-grep-ignore: no-catch-return-silently -- probe: undefined means no readable file now
   } catch {
     return;
   }
@@ -531,6 +532,7 @@ function readAt(fd: number, offset: number, length: number): Buffer | undefined 
     let read: number;
     try {
       read = readSync(fd, buffer, filled, length - filled, offset + filled);
+      // ast-grep-ignore: no-catch-return-silently -- the caller reports undefined as unreadable
     } catch {
       return;
     }

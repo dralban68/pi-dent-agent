@@ -167,6 +167,7 @@ export function startTaskWidget(registry: TaskRegistry, host: TaskWidgetHost): T
           let lines: string[] = [];
           try {
             lines = renderTaskTree(collectTaskTree(registry), Date.now(), width, paint) ?? [];
+            // ast-grep-ignore: no-empty-catch -- specs/task.md#task-tree-widget
           } catch {
             // A failing render shows an empty tree until the next invalidation; a failed widget update
             // reports no failure (specs/task.md#task-tree-widget).
@@ -197,6 +198,7 @@ export function startTaskWidget(registry: TaskRegistry, host: TaskWidgetHost): T
     view = undefined;
     try {
       host.setWidget(TASK_WIDGET_ID, undefined);
+      // ast-grep-ignore: no-empty-catch -- specs/task.md#task-tree-widget
     } catch {
       // The host that just failed may be gone for good; nothing else can clear the widget.
     }

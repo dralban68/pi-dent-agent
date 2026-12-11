@@ -619,6 +619,7 @@ export function parseFormAnswer(
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
+    // ast-grep-ignore: no-catch-return-silently -- probe: undefined means not a valid form answer
   } catch {
     return undefined;
   }

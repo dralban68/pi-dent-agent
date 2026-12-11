@@ -176,6 +176,7 @@ export function parseSessionLine(line: Uint8Array | string): Record<string, unkn
   let value: unknown;
   try {
     value = JSON.parse(text);
+    // ast-grep-ignore: no-catch-return-silently -- specs/session-transcript.md#reading
   } catch {
     return;
   }
@@ -269,12 +270,14 @@ export function readSessionFile(
   let fd: number;
   try {
     fd = openSync(path, "r");
+    // ast-grep-ignore: no-catch-return-silently -- probe: undefined means unreadable
   } catch {
     return;
   }
   let window: Buffer;
   try {
     window = readWindow(fd, from, options.to, options.maxBytes);
+    // ast-grep-ignore: no-catch-return-silently -- probe: undefined means unreadable
   } catch {
     return;
   } finally {
@@ -297,6 +300,7 @@ export function readSessionLineAt(
   let fd: number;
   try {
     fd = openSync(path, "r");
+    // ast-grep-ignore: no-catch-return-silently -- probe: undefined means unreadable
   } catch {
     return;
   }
@@ -305,6 +309,7 @@ export function readSessionLineAt(
     const read = readSync(fd, buffer, 0, bytes, offset);
     if (read !== bytes) return;
     return parseSessionLine(buffer.subarray(0, read));
+    // ast-grep-ignore: no-catch-return-silently -- probe: undefined means unreadable
   } catch {
     return;
   } finally {
@@ -401,6 +406,7 @@ function firstLineBytes(path: string): Uint8Array | undefined {
   let fd: number;
   try {
     fd = openSync(path, "r");
+    // ast-grep-ignore: no-catch-return-silently -- specs/session-transcript.md#reading
   } catch {
     return;
   }
@@ -412,6 +418,7 @@ function firstLineBytes(path: string): Uint8Array | undefined {
       let read: number;
       try {
         read = readSync(fd, chunk, 0, chunk.length, null);
+        // ast-grep-ignore: no-catch-return-silently -- specs/session-transcript.md#reading
       } catch {
         return;
       }

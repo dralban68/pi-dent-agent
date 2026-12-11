@@ -80,6 +80,7 @@ const closeStateWatchers = (): void => {
   for (const watcher of activeStateWatchers) {
     try {
       watcher.close();
+      // ast-grep-ignore: no-empty-catch -- teardown: closing state watchers at exit
     } catch {
       // Best effort.
     }
@@ -93,6 +94,7 @@ const postExit = (code?: number): never => {
   closeStateWatchers();
   try {
     port.postMessage({ type: "exit-called", code: code ?? 0 });
+    // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
   } catch {
     // Port closed.
   }
@@ -103,6 +105,7 @@ const postExit = (code?: number): never => {
 const post = (type: "stdout" | "stderr", chunk: string) => {
   try {
     port.postMessage({ type, chunk });
+    // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
   } catch {
     // Port closed.
   }
@@ -169,6 +172,7 @@ const reportError = (
             ...(failure.server === undefined ? {} : { server: failure.server }),
           }),
     });
+    // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
   } catch {
     // Port closed.
   }
@@ -333,6 +337,7 @@ const sendUiMessage = (payload: unknown): void => {
   if (exitCalled) return;
   try {
     port.postMessage({ type: "ui-message", json });
+    // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
   } catch {
     // Port closed.
   }
@@ -816,12 +821,14 @@ void (async () => {
     if (typeof pid === "number") {
       try {
         port.postMessage({ type: "child-pid", pid, detached });
+        // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
       } catch {
         // Port closed.
       }
       child.once("exit", () => {
         try {
           port.postMessage({ type: "child-exit", pid });
+          // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
         } catch {
           // Port closed.
         }
@@ -1328,6 +1335,7 @@ void (async () => {
     }
     try {
       port.postMessage({ type: "result", uiReturn });
+      // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
     } catch {
       // Port closed.
     }
@@ -1357,6 +1365,7 @@ void (async () => {
           ? { type: "non-json-return-value", representation: rendered.rendered }
           : rendered.jsonValue,
     });
+    // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
   } catch {
     // Port closed.
   }

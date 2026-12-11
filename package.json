@@ -34,7 +34,7 @@
     "types": "oxlint --config .oxlintrc.types.json --type-aware -A all -D typescript/no-floating-promises -D typescript/no-misused-promises -D typescript/no-unnecessary-type-assertion -D typescript/switch-exhaustiveness-check -D typescript/no-redundant-type-constituents",
     "fmt": "oxfmt .",
     "fmt:check": "oxfmt --check .",
-    "sg": "ast-grep scan --report-style short --globs '!node_modules/**' --globs '!test/**' --globs '!perf/**' --globs '!.pi/**' index.ts lib scripts",
+    "sg": "ast-grep scan --report-style short --globs '!node_modules/**' --globs '!test/**' --globs '!perf/**' --globs '!.pi/**' index.ts lib scripts && node scripts/check-sg-suppressions.ts",
     "sg:test": "ast-grep test --skip-snapshot-tests",
     "check": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test",
     "check:decoration": "node scripts/check-decoration.ts"

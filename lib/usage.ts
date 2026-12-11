@@ -166,6 +166,7 @@ export class UsageTally {
     for (const listener of this.listeners) {
       try {
         listener();
+        // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#usage
       } catch {
         // A status line that cannot update leaves the tally intact; no failure is reported
         // (specs/agent-tool.md#usage).

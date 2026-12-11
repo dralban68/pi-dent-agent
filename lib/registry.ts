@@ -324,6 +324,7 @@ export class TaskRegistry {
     if (row instanceof AgentTaskRow && row.recordPath !== undefined && row.status !== "running") {
       try {
         deleteRecord(row.recordPath);
+        // ast-grep-ignore: no-empty-catch -- specs/task-record.md#lifecycle
       } catch {
         // The record may be undeletable; consumption stands (specs/task-record.md#lifecycle).
       }
@@ -540,6 +541,7 @@ export class TaskRegistry {
       for (const listener of registry.listeners) {
         try {
           listener();
+          // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
         } catch {
           // Isolated: the operation and other listeners are unaffected.
         }

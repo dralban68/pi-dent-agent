@@ -615,6 +615,7 @@ export class PluginUiController {
     let parsed: unknown;
     try {
       parsed = JSON.parse(rawJson);
+      // ast-grep-ignore: no-catch-return-silently -- unreported failure: to fix
     } catch {
       return;
     }
@@ -625,6 +626,7 @@ export class PluginUiController {
     const emitLine = (line: string): void => {
       try {
         ctx.setWidget(PLUGIN_UI_WIDGET_KEY, [line]);
+        // ast-grep-ignore: no-empty-catch -- specs/plugin-ui.md#ui-feed
       } catch {
         // Widget update failures are unreported per specs/AGENTS.md.
       }
@@ -833,6 +835,7 @@ export class PluginUiController {
     let parsed: unknown;
     try {
       parsed = JSON.parse(rawJson);
+      // ast-grep-ignore: no-catch-return-silently -- unreported failure: to fix
     } catch {
       return;
     }

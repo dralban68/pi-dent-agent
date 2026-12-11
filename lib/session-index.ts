@@ -656,6 +656,7 @@ export class SessionIndex implements IndexView {
     } finally {
       try {
         db.close();
+        // ast-grep-ignore: no-empty-catch -- handle already unusable
       } catch {
         // A handle that cannot be closed is already unusable.
       }
@@ -684,6 +685,7 @@ export class SessionIndex implements IndexView {
       rollbackQuietly(db);
       try {
         db.close();
+        // ast-grep-ignore: no-empty-catch -- handle already unusable
       } catch {
         // A handle that cannot be closed is already unusable.
       }
@@ -724,6 +726,7 @@ export class SessionIndex implements IndexView {
       rollbackQuietly(db);
       try {
         db.close();
+        // ast-grep-ignore: no-empty-catch -- handle already unusable
       } catch {
         // A handle that cannot be closed is already unusable.
       }
@@ -746,6 +749,7 @@ export class SessionIndex implements IndexView {
     if (db === undefined) return;
     try {
       db.close();
+      // ast-grep-ignore: no-empty-catch -- handle already unusable
     } catch {
       // A handle that cannot be closed is already unusable.
     }
@@ -768,6 +772,7 @@ export class SessionIndex implements IndexView {
     for (const path of [this.path, `${this.path}-wal`, `${this.path}-shm`]) {
       try {
         unlinkSync(path);
+        // ast-grep-ignore: no-empty-catch -- specs/session-index.md#failures: a file left is found corrupt again
       } catch {
         // Absent companions are the usual case; a file that cannot be deleted is left.
       }
@@ -2495,6 +2500,7 @@ function tableCount(db: DatabaseSync): number {
 function setBusyTimeout(db: DatabaseSync, milliseconds: number): void {
   try {
     db.exec(`PRAGMA busy_timeout = ${milliseconds};`);
+    // ast-grep-ignore: no-empty-catch -- the next statement reports a connection that refused it
   } catch {
     // A connection that cannot take the setting is reported by the statement that follows.
   }
@@ -2510,6 +2516,7 @@ function readRegion(path: string, from: number, to: number, limit: number): Regi
   let fd: number;
   try {
     fd = openSync(path, "r");
+    // ast-grep-ignore: no-catch-return-silently -- specs/session-index.md#catch-up: undefined means unreadable
   } catch {
     return;
   }
@@ -2535,6 +2542,7 @@ function readRegion(path: string, from: number, to: number, limit: number): Regi
         break;
       }
     }
+    // ast-grep-ignore: no-catch-return-silently -- specs/session-index.md#catch-up: undefined means unreadable
   } catch {
     return;
   } finally {
@@ -2576,6 +2584,7 @@ function stampOf(path: string): FileStamp | undefined {
 function statFile(path: string): Stats | undefined {
   try {
     return statSync(path);
+    // ast-grep-ignore: no-catch-return-silently -- specs/session-index.md#catch-up: undefined means unreadable
   } catch {
     return;
   }
@@ -2612,6 +2621,7 @@ function readBytesAt(path: string, start: number, length: number): Buffer | unde
   let fd: number;
   try {
     fd = openSync(path, "r");
+    // ast-grep-ignore: no-catch-return-silently -- probe: undefined means unreadable
   } catch {
     return;
   }
@@ -2624,6 +2634,7 @@ function readBytesAt(path: string, start: number, length: number): Buffer | unde
       filled += read;
     }
     return buffer.subarray(0, filled);
+    // ast-grep-ignore: no-catch-return-silently -- probe: undefined means unreadable
   } catch {
     return;
   } finally {
@@ -2683,6 +2694,7 @@ function delay(milliseconds: number): Promise<void> {
 function rollbackQuietly(db: DatabaseSync): void {
   try {
     db.exec("ROLLBACK");
+    // ast-grep-ignore: no-empty-catch -- no transaction open: SQLite rolled it back
   } catch {
     // No transaction is open any more; SQLite rolled it back itself.
   }

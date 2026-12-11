@@ -16,6 +16,7 @@ export function resolveCwdParam(
   let ok = false;
   try {
     ok = statSync(cwd).isDirectory();
+    // ast-grep-ignore: no-empty-catch -- probe: a miss is returned as the not-a-directory error
   } catch {
     // Missing or unreadable: not an existing directory.
   }

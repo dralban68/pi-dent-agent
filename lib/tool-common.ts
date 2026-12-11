@@ -31,6 +31,7 @@ export function killTreeWindows(pid: number): void {
       windowsHide: true,
     });
     killer.on("error", () => {});
+    // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
   } catch {
     // Best effort.
   }

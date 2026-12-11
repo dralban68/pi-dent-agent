@@ -43,6 +43,7 @@ function writeAtomic(path: string, text: string): void {
   } catch (error) {
     try {
       unlinkSync(temp);
+      // ast-grep-ignore: no-empty-catch -- temporary file cleanup; the write error is rethrown
     } catch {
       // A temporary file left after a failed write is not worth a second failure.
     }
@@ -111,12 +112,14 @@ export function readRecord(path: string): TaskRecord | undefined {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
+    // ast-grep-ignore: no-catch-return-silently -- specs/task-record.md#rebuild
   } catch {
     return undefined;
   }
   let value: unknown;
   try {
     value = JSON.parse(text);
+    // ast-grep-ignore: no-catch-return-silently -- specs/task-record.md#rebuild
   } catch {
     return undefined;
   }

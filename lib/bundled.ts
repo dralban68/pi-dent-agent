@@ -40,6 +40,7 @@ function packageRootOf(name: string, entry: string): string | undefined {
     try {
       const pkg: { name?: string } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
       if (pkg.name === name) return dir;
+      // ast-grep-ignore: no-empty-catch -- probe: no package.json at this level
     } catch {
       // No package.json at this level; keep walking up.
     }
@@ -257,6 +258,7 @@ export function bundledAliases(): Record<string, string> {
   for (const subpath of BUNDLED_SUBPATHS) {
     try {
       aliases[subpath] = require.resolve(subpath);
+      // ast-grep-ignore: no-empty-catch -- probe: a subpath that does not resolve is not importable
     } catch {
       // Missing subpath: simply not importable from this install.
     }
