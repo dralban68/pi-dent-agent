@@ -5,7 +5,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import type { TaskKind, TaskStatus } from "./task-row.ts";
-import { isCorruptError, numberOf, stringOf } from "./sqlite-helpers.ts";
+import { isCorruptError, numberOf, stringOf } from "./sqlite.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
 import { zeroUsageSum, type UsageSum } from "./usage.ts";
 

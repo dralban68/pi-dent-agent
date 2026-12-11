@@ -49,7 +49,7 @@ import {
   tableCount,
   userVersion,
   type DatabaseLocator,
-} from "./sqlite-helpers.ts";
+} from "./sqlite.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
 
 // ---------------------------------------------------------------------------

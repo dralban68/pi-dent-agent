@@ -22,7 +22,7 @@ import {
   tableCount,
   userVersion,
   type DatabaseLocator,
-} from "./sqlite-helpers.ts";
+} from "./sqlite.ts";
 import {
   failureReason,
   FIGURE_COLUMNS,
