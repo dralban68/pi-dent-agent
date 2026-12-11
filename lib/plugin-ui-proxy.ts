@@ -25,7 +25,8 @@ import {
 import type { McpStatusProbe } from "./plugin-ui/mcp-failure.ts";
 import { ProxyMcpRegistration } from "./plugin-ui/reconnect.ts";
 import type { NestedCallOutcome } from "./script-tool-calls.ts";
-import { errorMessage, isPlainObject, toJsonObject } from "./util.ts";
+import { errorMessage, isPlainObject } from "./util.ts";
+import { toJsonObject } from "./json.ts";
 
 /**
  * Plugin UI tool proxy (specs/plugin-ui.md#tool-proxy): one lazily created,
