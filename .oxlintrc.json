@@ -121,7 +121,7 @@
     {
       "files": ["index.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 995, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 989, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
