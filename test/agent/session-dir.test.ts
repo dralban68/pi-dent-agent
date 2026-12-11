@@ -1,5 +1,6 @@
 import { test, after } from "node:test";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -445,6 +446,23 @@ test("sweep leaves an agent directory whole when anything in it is recent", () =
   assert.equal(existsSync(join(dir, "old.txt")), true);
   assert.equal(existsSync(join(dir, "child-1234abcd.agents", "old.jsonl")), true);
   assert.equal(existsSync(join(fallback, "old.txt")), true);
+});
+
+test("sweep leaves an old agent directory whole when a directory in it cannot be listed", (t) => {
+  if (process.platform === "win32" || process.getuid?.() === 0) {
+    t.skip("directory permissions do not block a listing here");
+    return;
+  }
+  const dir = join(sessionsRoot(), "locked.agents");
+  makeTree(dir, ["a.txt", "z.txt", "m/inner.txt"], 40);
+  chmodSync(join(dir, "m"), 0o000);
+  try {
+    retentionSweep(30, []);
+    assert.equal(existsSync(join(dir, "a.txt")), true);
+    assert.equal(existsSync(join(dir, "z.txt")), true);
+  } finally {
+    chmodSync(join(dir, "m"), 0o755);
+  }
 });
 
 test("sweep keeps an old agent directory while its session file beside it is recent", () => {
