@@ -55,7 +55,7 @@ import {
   type UiCallableTool,
 } from "./lib/plugin-ui.ts";
 import { PluginUiToolProxy } from "./lib/plugin-ui-proxy.ts";
-import { type Diagnostic, errorMessage, isPlainObject } from "./lib/util.ts";
+import { type Diagnostic, errorMessage, isPlainObject, messageText } from "./lib/util.ts";
 import { rebuildInterruptedTasks } from "./lib/task-rebuild.ts";
 import {
   AgentToolRegistry,
@@ -151,17 +151,6 @@ function openBootWindow(): BootWindow {
     };
   }
   return activeBootWindow;
-}
-
-function messageText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((part) =>
-      isPlainObject(part) && part.type === "text" && typeof part.text === "string" ? part.text : "",
-    )
-    .filter((t) => t !== "")
-    .join("\n");
 }
 
 function reportDiagnostics(ctx: ExtensionContext, window: BootWindow): void {
@@ -638,7 +627,7 @@ export default function (pi: ExtensionAPI) {
     } else if (event.message?.role === "user") {
       const sid = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
       const cwd = ctx?.cwd ?? currentHost?.cwd() ?? process.cwd();
-      if (sid) fleet.recordTurnStart(sid, cwd, messageText(event.message.content));
+      if (sid) fleet.recordTurnStart(sid, cwd, messageText(event.message.content, true));
     }
   });
 
@@ -648,7 +637,7 @@ export default function (pi: ExtensionAPI) {
     writeSessionRow(ctx, event.message);
     if (event.message?.role === "assistant") {
       const sid = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
-      if (sid) fleet.recordTurnGoal(sid, messageText(event.message.content));
+      if (sid) fleet.recordTurnGoal(sid, messageText(event.message.content, true));
     }
   });
 

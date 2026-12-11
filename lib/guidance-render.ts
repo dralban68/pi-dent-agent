@@ -1,4 +1,5 @@
 import { Text } from "@earendil-works/pi-tui";
+import { messageText } from "./util.ts";
 
 /** The guidance message renderer (specs/model-guidance.md#guidance-message). */
 
@@ -11,18 +12,6 @@ export interface GuidanceRenderOptions {
   expanded: boolean;
   outputPad: number;
   keyHint(keybinding: "app.tools.expand", description: string): string;
-}
-
-function messageText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  const parts: string[] = [];
-  for (const part of content) {
-    if (typeof part === "object" && part !== null && "type" in part && part.type === "text") {
-      if ("text" in part && typeof part.text === "string") parts.push(part.text);
-    }
-  }
-  return parts.join("\n");
 }
 
 /** The collapsed line; `undefined` when expanded, so the host renders the message itself. */
