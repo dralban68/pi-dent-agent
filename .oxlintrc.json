@@ -193,7 +193,7 @@
     {
       "files": ["lib/search-tool.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 1522, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 1487, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
