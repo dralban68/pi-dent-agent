@@ -27,6 +27,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { sameFile, type PathIdentity } from "./fs-probe.ts";
 import {
   compareParts,
   consumedBytes,
@@ -577,7 +578,7 @@ export class SessionIndex implements IndexView {
 
   private openDatabase(): string | undefined {
     // specs/session-index.md#failures: the index path MUST NOT name the session store's file, and the file is not opened then.
-    if (sameFile(this.path, this.storePath)) {
+    if (sameFile(this.path, this.storePath, INDEX_PATH_IDENTITY)) {
       return this.markUnusable("the index file is the session store file");
     }
     if (this.mode === "index") {
@@ -2538,18 +2539,13 @@ function sessionFilePath(path: string): string {
 }
 
 /**
- * True when two paths name one file (specs/session-index.md#location): the device and inode decide when both
- * exist, so a differently-cased name on a case-insensitive volume and a hard link are
- * the same file; otherwise the resolved paths decide.
+ * How the index compares the two paths of specs/session-index.md#location: a path it cannot examine counts as
+ * absent, and a path that does not exist resolves as far as symbolic links let it.
  */
-function sameFile(one: string, other: string): boolean {
-  const first = statFile(one);
-  const second = statFile(other);
-  if (first !== undefined && second !== undefined) {
-    return first.dev === second.dev && first.ino === second.ino;
-  }
-  return resolve(realPath(one)) === resolve(realPath(other));
-}
+const INDEX_PATH_IDENTITY: PathIdentity = {
+  stat: statFile,
+  resolveMissing: (path) => resolve(realPath(path)),
+};
 
 /** The bytes of a file range, shorter than asked when the file ends first, or undefined when it cannot be read. */
 function readBytesAt(path: string, start: number, length: number): Buffer | undefined {

@@ -10,9 +10,10 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, statSync } from "node:fs";
+import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { resolvedPath, sameFile, type PathIdentity } from "./fs-probe.ts";
 import { searchIndexPath, sessionStorePath } from "./session-index.ts";
 import {
   databaseLocator,
@@ -599,11 +600,11 @@ export class TaskLedger {
   // -- Opening (specs/task-ledger.md#location) and the sweep (specs/task-ledger.md#sweep) -----------------------
 
   private async open(): Promise<void> {
-    if (sameFile(this.path, this.storePath)) {
+    if (sameFile(this.path, this.storePath, LEDGER_PATH_IDENTITY)) {
       this.fail("the task ledger file is the local session store file");
       return;
     }
-    if (sameFile(this.path, this.indexPath)) {
+    if (sameFile(this.path, this.indexPath, LEDGER_PATH_IDENTITY)) {
       this.fail("the task ledger file is the session index file");
       return;
     }
@@ -865,24 +866,14 @@ function processExists(pid: number): boolean {
   }
 }
 
-/** Device and inode when both exist, else the resolved paths (specs/task-ledger.md#location, step 1). */
-function sameFile(one: string, other: string): boolean {
-  const first = statSync(one, { throwIfNoEntry: false });
-  const second = statSync(other, { throwIfNoEntry: false });
-  if (first !== undefined && second !== undefined) {
-    return first.dev === second.dev && first.ino === second.ino;
-  }
-  return resolvedPath(one) === resolvedPath(other);
-}
-
-/** The path with symbolic links resolved as far as it exists. */
-function resolvedPath(path: string): string {
-  const absolute = resolve(path);
-  if (existsSync(absolute)) return realpathSync(absolute);
-  const parent = dirname(absolute);
-  if (parent === absolute) return absolute;
-  return join(resolvedPath(parent), basename(absolute));
-}
+/**
+ * How the ledger compares the two paths of specs/task-ledger.md#location, step 1: a stat that fails is the open's
+ * to report, and a path that does not exist resolves as far as symbolic links let it.
+ */
+const LEDGER_PATH_IDENTITY: PathIdentity = {
+  stat: (path) => statSync(path, { throwIfNoEntry: false }),
+  resolveMissing: resolvedPath,
+};
 
 /** The `row_id` a ref names; for a key, the first match in `row_id` order (specs/task-ledger.md#rebuild). */
 function resolveRef(db: DatabaseSync, ref: LedgerRowRef): string | undefined {
