@@ -29,6 +29,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import {
   compareParts,
+  consumedBytes,
   currentLineage,
   entryItems,
   readSessionBytes,
@@ -2505,29 +2506,7 @@ function readRegion(path: string, from: number, to: number, limit: number): Regi
     closeSync(fd);
   }
   const bytes = Buffer.concat(parts);
-  return { bytes, consumed: cutOf(bytes, limit), cutAtLineFeed };
-}
-
-/**
- * The bytes of a region a read consumes (specs/session-index.md#catch-up): the lines a line feed terminates, up to
- * the last line whose bytes end at or before `limit`; with no such line, the first line, which
- * alone is longer than the limit.
- */
-function cutOf(bytes: Uint8Array, limit: number): number {
-  let cut = 0;
-  let index = 0;
-  for (;;) {
-    const lineFeed = bytes.indexOf(0x0a, index);
-    if (lineFeed < 0) break;
-    const end = lineFeed + 1;
-    if (end > limit) {
-      if (cut === 0) cut = end;
-      break;
-    }
-    cut = end;
-    index = end;
-  }
-  return cut;
+  return { bytes, consumed: consumedBytes(bytes, limit), cutAtLineFeed };
 }
 
 /** A file's size and modification time, milliseconds rounded down, or undefined when it cannot be read (specs/session-index.md#catch-up). */
