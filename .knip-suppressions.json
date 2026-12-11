@@ -73,18 +73,6 @@
         "TerminalStatus": {}
       }
     },
-    "lib/schedule-tool.ts": {
-      "exports": {
-        "SCHEDULE_CUSTOM_TYPE": {}
-      },
-      "types": {
-        "ScheduleAction": {},
-        "ScheduleSession": {},
-        "ScheduleShutdownReason": {},
-        "ScheduleStartReason": {},
-        "ScheduledOccurrence": {}
-      }
-    },
     "lib/search-eval.ts": {
       "exports": {
         "ITEM_LIMIT_MS": {},
@@ -120,43 +108,6 @@
       "types": {
         "SearchInvocation": {},
         "StepLimits": {}
-      }
-    },
-    "lib/session-index.ts": {
-      "exports": {
-        "STORE_DB_ENV": {},
-        "trigramQuery": {}
-      },
-      "types": {
-        "CatchUpStatus": {},
-        "ContinuationOutcome": {}
-      }
-    },
-    "lib/task-browser.ts": {
-      "exports": {
-        "treeCounts": {}
-      },
-      "types": {
-        "TaskBrowserTui": {}
-      }
-    },
-    "lib/task-detail-feed.ts": {
-      "exports": {
-        "taskDetailPayload": {}
-      },
-      "types": {
-        "DetailTicker": {},
-        "TaskDetailEvent": {},
-        "TaskDetailSource": {}
-      }
-    },
-    "lib/task-widget.ts": {
-      "exports": {
-        "labelText": {},
-        "plainText": {}
-      },
-      "types": {
-        "TaskWidgetTui": {}
       }
     }
   }
