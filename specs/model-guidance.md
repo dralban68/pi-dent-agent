@@ -171,18 +171,21 @@ Because the deferred `session_start` injection carries the guidance billing text
 the branch already carries and the rules in effect also decide the injection:
 
 - An injection whose content is the guidance billing text MUST be skipped when the latest message's
-  text begins with it, unless the last rule below makes it carry the no-rules text.
+  text begins with it, unless the session's model has no rules of its own and the last rule below
+  makes it carry the no-rules text.
 - An injection of content with guidance billing text and rules MUST carry the guidance billing text
   alone when the content's rules are in effect and the latest message's text does not begin with
   that billing text; when it does, the injection MUST be skipped.
-- While the model guidance has guidance rules ([configuration](#configuration)) and the content has
-  none, an injection MUST carry, when rules are in effect, the no-rules text
+- While the model guidance has guidance rules ([configuration](#configuration)) and the session's
+  model has no rules of its own ([session rules](#session-rules)), an injection other than the
+  deferred `session_start` injection MUST carry, when rules are in effect, the no-rules text
   `No guidance rules apply to <model>.`, preceded by the content's text and a blank line when the
   content is non-empty — even when the latest message's text is equal to the content; `<model>` is
   the session's model as canonical `provider/id`
-  ([model-string.md, serialization](model-string.md#serialization)). The injection MUST be skipped
-  when the latest message's text ends with the no-rules text and begins with the content's text.
-  An injection for a session without a model carries no such text.
+  ([model-string.md, serialization](model-string.md#serialization)). The deferred `session_start`
+  injection never carries the no-rules text. The injection MUST be skipped when the latest
+  message's text ends with the no-rules text and begins with the content's text. An injection for
+  a session without a model carries no such text.
 
 > Note (non-normative): a model with no rules of its own would otherwise keep following the rules
 > in effect, which belong to another model.
