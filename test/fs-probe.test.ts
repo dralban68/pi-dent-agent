@@ -1,4 +1,6 @@
 import { test } from "node:test";
+import { INDEX_PATH_IDENTITY } from "../lib/session-index.ts";
+import { LEDGER_PATH_IDENTITY } from "../lib/task-ledger.ts";
 import assert from "node:assert/strict";
 import {
   chmodSync,
@@ -6,25 +8,12 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { mayBeFile, realPath, resolvedPath, sameFile } from "../lib/fs-probe.ts";
-
-/** How the task ledger examines the two paths of specs/task-ledger.md#location, step 1. */
-const LEDGER_PATHS = {
-  stat: (path: string) => statSync(path, { throwIfNoEntry: false }),
-  resolveMissing: resolvedPath,
-};
-
-/** How the session index examines the two paths of specs/session-index.md#location. */
-const INDEX_PATHS = {
-  stat: (path: string) => statSync(path, { throwIfNoEntry: false }),
-  resolveMissing: (path: string) => resolve(realPath(path)),
-};
+import { join } from "node:path";
+import { mayBeFile, sameFile } from "../lib/fs-probe.ts";
 
 // specs/agent-tool.md#result-contract and #resume: a session path is named when it is a
 // regular file, or when it cannot be examined, so whoever opens it meets the failure.
@@ -60,7 +49,7 @@ test("sameFile: the device and inode decide when both paths exist", (t) => {
   linkSync(file, hard);
   const other = join(root, "b.sqlite");
   writeFileSync(other, "y");
-  for (const identity of [LEDGER_PATHS, INDEX_PATHS]) {
+  for (const identity of [LEDGER_PATH_IDENTITY, INDEX_PATH_IDENTITY]) {
     assert.equal(sameFile(file, file, identity), true);
     assert.equal(sameFile(file, hard, identity), true);
     assert.equal(sameFile(file, other, identity), false);
@@ -78,7 +67,7 @@ test("sameFile: two absent paths resolve as the store using it resolves them", (
   symlinkSync(real, link);
   const throughLink = join(link, "absent.sqlite");
   const throughReal = join(real, "absent.sqlite");
-  assert.equal(sameFile(throughLink, throughReal, LEDGER_PATHS), true);
-  assert.equal(sameFile(throughLink, throughReal, INDEX_PATHS), false);
-  assert.equal(sameFile(throughLink, throughLink, INDEX_PATHS), true);
+  assert.equal(sameFile(throughLink, throughReal, LEDGER_PATH_IDENTITY), true);
+  assert.equal(sameFile(throughLink, throughReal, INDEX_PATH_IDENTITY), false);
+  assert.equal(sameFile(throughLink, throughLink, INDEX_PATH_IDENTITY), true);
 });

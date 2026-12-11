@@ -863,7 +863,7 @@ function processExists(pid: number): boolean {
  * How the ledger compares the two paths of specs/task-ledger.md#location, step 1: a stat that fails is the open's
  * to report, and a path that does not exist resolves as far as symbolic links let it.
  */
-const LEDGER_PATH_IDENTITY: PathIdentity = {
+export const LEDGER_PATH_IDENTITY: PathIdentity = {
   stat: (path) => statSync(path, { throwIfNoEntry: false }),
   resolveMissing: resolvedPath,
 };

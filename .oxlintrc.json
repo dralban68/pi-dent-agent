@@ -199,7 +199,7 @@
     {
       "files": ["lib/session-index.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 1970, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 1972, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
