@@ -145,7 +145,7 @@
     {
       "files": ["lib/config.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 628, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 621, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
