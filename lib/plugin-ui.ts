@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Static, TSchema } from "typebox";
-import { type JsonObject, type JsonValue, validateToolArguments } from "@earendil-works/pi-ai";
+import { validateToolArguments } from "@earendil-works/pi-ai";
 import type {
   ExtensionContext,
   ExtensionToolContext,
@@ -24,7 +24,7 @@ import {
   selectTools,
   toolDeclarations,
 } from "./script-tool-types.ts";
-import { errorCode, errorMessage, isPlainObject } from "./util.ts";
+import { errorCode, errorMessage, isPlainObject, toJsonObject } from "./util.ts";
 import type { PluginUiToolProxy } from "./plugin-ui-proxy.ts";
 import { isMcpServerToolName } from "./mcp/names.ts";
 import { mcpFailureFields, type McpFailure, type McpStatusProbe } from "./plugin-ui/mcp-failure.ts";
@@ -81,36 +81,6 @@ export interface UiCallableTool extends CallableTool {
     signal: AbortSignal | undefined,
     ctx: ExtensionToolContext | undefined,
   ): Promise<NestedCallOutcome>;
-}
-
-function toJsonValue(value: unknown): JsonValue | undefined {
-  if (value === null || typeof value === "boolean" || typeof value === "string") return value;
-  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  if (Array.isArray(value)) {
-    const out: JsonValue[] = [];
-    for (const item of value) {
-      const converted = toJsonValue(item);
-      if (converted === undefined) return undefined;
-      out.push(converted);
-    }
-    return out;
-  }
-  if (isPlainObject(value)) {
-    const out: JsonObject = {};
-    for (const [k, v] of Object.entries(value)) {
-      const converted = toJsonValue(v);
-      if (converted === undefined) return undefined;
-      out[k] = converted;
-    }
-    return out;
-  }
-  return undefined;
-}
-
-function toJsonObject(value: unknown): JsonObject {
-  if (!isPlainObject(value)) return {};
-  const converted = toJsonValue(value);
-  return converted !== undefined && isPlainObject(converted) ? converted : {};
 }
 
 /**
