@@ -3,6 +3,7 @@ import type { ToolResult } from "./engine.ts";
 import type { HostSession } from "./host.ts";
 import type { TaskRegistry } from "./registry.ts";
 import type { SettleStatus, TaskRow } from "./task-row.ts";
+import { resolveCwdParam } from "./cwd-param.ts";
 import { renderCardResult, type CardContext, type CardTheme } from "./tool-card.ts";
 import { errorMessage, firstLine } from "./util.ts";
 
@@ -202,7 +203,7 @@ export function pointCount(text: string): number {
 }
 
 /** The cut note of a progress entry (specs/bash-tool.md#output-capture). */
-export function omissionNote(count: number): string {
+function omissionNote(count: number): string {
   return ` … [${count} ${count === 1 ? "character" : "characters"} omitted]`;
 }
 
@@ -282,6 +283,23 @@ export function rejectCall(registry: TaskRegistry, row: TaskRow, message: string
   registry.consume(row);
   registry.settle(row, { status: "failed", result: message });
   return textError(message);
+}
+
+/**
+ * The invoking session and the working directory of a Bash or Script call (specs/bash-tool.md#validation,
+ * specs/script-tool.md#validation): no session, or a cwd parameter that is not an existing directory, is
+ * the call's rejection `error`. `sessionCwd` is the session's working directory, `cwd` the call's.
+ */
+export function resolveInvocation(
+  host: HostSession | undefined,
+  cwdParam: string | undefined,
+  tool: "Bash" | "Script",
+): { host: HostSession; sessionCwd: string; cwd: string } | { error: string } {
+  if (!host) return { error: `pi-dent: no invoking session for the ${tool} call` };
+  const sessionCwd = host.cwd();
+  const resolvedCwd = resolveCwdParam(cwdParam, sessionCwd);
+  if ("error" in resolvedCwd) return { error: resolvedCwd.error };
+  return { host, sessionCwd, cwd: resolvedCwd.cwd ?? sessionCwd };
 }
 
 /** Settle a background run whose promise failed, so no rejection escapes. */
