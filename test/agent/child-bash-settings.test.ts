@@ -1,6 +1,6 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -123,7 +123,8 @@ async function dispatchChild(engine: DispatchEngine, cwd: string): Promise<void>
   const result = await engine.dispatch({
     toolCallId: `call-${Math.random().toString(36).slice(2)}`,
     params: { prompt: "P", task: "go", background: false, cwd },
-    host: makeHost(),
+    // The dispatcher's own directory, so the child keeps its trust (specs/agent-tool.md#child-session).
+    host: { ...makeHost(), cwd: () => cwd },
     cohortId: "cohort-1",
   });
   assert.equal(result.isError, undefined);
@@ -136,8 +137,8 @@ test("a child session's Bash reports a settings file it cannot read, once per bo
   const warned = new Set<string>();
   // The project is trusted, so its own settings file is read (specs/bash-tool.md#execution-model).
   const engine = new DispatchEngine(boot(), () => undefined, undefined, undefined, undefined, {
-    bashSettings: (path) =>
-      readBashSettings(path, (message) => reported.push(message), warned, true),
+    bashSettings: (path, trusted) =>
+      readBashSettings(path, (message) => reported.push(message), warned, trusted),
     projectTrusted: () => true,
   });
 
@@ -150,4 +151,88 @@ test("a child session's Bash reports a settings file it cannot read, once per bo
   scriptBash();
   await dispatchChild(engine, cwd);
   assert.equal(reported.length, 1, JSON.stringify(reported));
+});
+
+// --- specs/bash-tool.md#execution-model and specs/agent-tool.md#child-session: whose prefix applies ---
+
+const globalPrefix = "echo GLOBAL-PREFIX";
+const projectPrefix = "echo PROJECT-PREFIX";
+writeFileSync(
+  join(agentDir, "settings.json"),
+  JSON.stringify({ shellCommandPrefix: globalPrefix }),
+);
+
+/** A directory whose `.pi/settings.json` sets the project prefix. */
+function prefixedProject(name: string): string {
+  const dir = realpathSync(mkdtempSync(join(root, `${name}-`)));
+  mkdirSync(join(dir, ".pi"), { recursive: true });
+  writeFileSync(
+    join(dir, ".pi", "settings.json"),
+    JSON.stringify({ shellCommandPrefix: projectPrefix }),
+  );
+  return dir;
+}
+
+/** Dispatch a child in `cwd` that calls `Bash` once; returns the text of that call's result. */
+async function childBashOutput(
+  engine: DispatchEngine,
+  host: HostSession,
+  cwd: string,
+): Promise<string> {
+  let output = "";
+  let turn = 0;
+  const step: FauxResponseStep = (context) => {
+    if (turn++ === 0) {
+      return fauxAssistantMessage([fauxToolCall("Bash", { command: "true" } as never)], {
+        stopReason: "toolUse",
+      });
+    }
+    output = JSON.stringify(context.messages.filter((message) => message.role === "toolResult"));
+    return fauxAssistantMessage("done");
+  };
+  faux.setResponses([step, step]);
+  const result = await engine.dispatch({
+    toolCallId: `call-${Math.random().toString(36).slice(2)}`,
+    params: { prompt: "P", task: "go", background: false, cwd },
+    host,
+    cohortId: "cohort-1",
+  });
+  assert.equal(result.isError, undefined);
+  return output;
+}
+
+/** An engine wired as the extension instance wires it: the reader takes the trust it is given. */
+function prefixEngine(trusted: boolean): DispatchEngine {
+  return new DispatchEngine(boot(), () => undefined, undefined, undefined, undefined, {
+    bashSettings: (path, projectTrusted) =>
+      readBashSettings(path, () => {}, new Set(), projectTrusted),
+    projectTrusted: () => trusted,
+  });
+}
+
+test("an untrusted session's child Bash runs the global prefix, not its project's", async () => {
+  const cwd = prefixedProject("untrusted");
+  const host = { ...makeHost(), cwd: () => cwd };
+  const output = await childBashOutput(prefixEngine(false), host, cwd);
+  assert.match(output, /GLOBAL-PREFIX/);
+  assert.doesNotMatch(output, /PROJECT-PREFIX/);
+});
+
+test("a trusted session's child Bash in its own directory runs the project's prefix", async () => {
+  const cwd = prefixedProject("trusted");
+  const host = { ...makeHost(), cwd: () => cwd };
+  const output = await childBashOutput(prefixEngine(true), host, cwd);
+  assert.match(output, /PROJECT-PREFIX/);
+});
+
+test("a trusted session's child Bash in an untrusted directory runs the global prefix", async () => {
+  const cwd = prefixedProject("elsewhere");
+  writeFileSync(join(agentDir, "trust.json"), JSON.stringify({ [cwd]: false }));
+  try {
+    const output = await childBashOutput(prefixEngine(true), makeHost(), cwd);
+    assert.match(output, /GLOBAL-PREFIX/);
+    assert.doesNotMatch(output, /PROJECT-PREFIX/);
+  } finally {
+    rmSync(join(agentDir, "trust.json"), { force: true });
+  }
 });

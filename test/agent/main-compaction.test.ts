@@ -33,8 +33,11 @@ function newRoot(): string {
   return root;
 }
 
-/** A host adapter over a fake extension context whose UI records its notifications. */
-function hostAt(root: string, notified: string[]) {
+/**
+ * A host adapter over a fake extension context whose UI records its notifications; `trusted` is
+ * what its `isProjectTrusted` reports, the method absent when `"absent"`.
+ */
+function hostAt(root: string, notified: string[], trusted: boolean | "absent" = true) {
   const ctx = {
     cwd: root,
     sessionManager: {
@@ -44,8 +47,8 @@ function hostAt(root: string, notified: string[]) {
     },
     model: undefined,
     thinkingLevel: undefined,
-    // The project is trusted, so its own settings file is read (specs/agent-tool.md#compaction).
-    isProjectTrusted: () => true,
+    // A trusted project's own settings file is read (specs/agent-tool.md#compaction).
+    ...(trusted === "absent" ? {} : { isProjectTrusted: () => trusted }),
     modelRegistry: { getAll: () => [], getAvailable: () => [] },
     ui: {
       notify: (message: string) => {
@@ -135,3 +138,31 @@ test("a broken project settings file contributes nothing while the global layer 
     else process.env.PI_CODING_AGENT_DIR = previous;
   }
 });
+
+// specs/agent-tool.md#compaction and specs/agent-tool.md#child-session: the main session's settings
+// are read with the trust its host reports, untrusted when it reports none.
+for (const trusted of [false, "absent"] as const) {
+  test(`an untrusted project's compaction settings do not apply (isProjectTrusted ${trusted === "absent" ? "absent" : "false"})`, () => {
+    const root = newRoot();
+    const globalDir = join(root, "global");
+    mkdirSync(globalDir, { recursive: true });
+    writeFileSync(
+      join(globalDir, "settings.json"),
+      JSON.stringify({ compaction: { reserveTokens: 111 } }),
+    );
+    writeFileSync(
+      join(root, ".pi", "settings.json"),
+      JSON.stringify({ compaction: { reserveTokens: 4321 } }),
+    );
+    const previous = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = globalDir;
+    try {
+      const notified: string[] = [];
+      assert.deepEqual(hostAt(root, notified, trusted).compaction(), { reserveTokens: 111 });
+      assert.deepEqual(notified, []);
+    } finally {
+      if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previous;
+    }
+  });
+}

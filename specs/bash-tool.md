@@ -78,8 +78,9 @@ checked in this order, the first failure reported:
   shell, not interactive. The command text is `command`, preceded by the host setting
   `shellCommandPrefix` and one `\n` when that setting is a non-empty string.
 - Both settings are read at each call from the host's settings files, as the host's settings
-  manager merges them; which files it merges, and whether it applies the project settings file
-  whatever its project trust, are the host's. A settings file that cannot be read or parsed
+  manager merges them; which files it merges is the host's. The project settings file is applied
+  only when the invoking session is trusted, a child's trust following
+  [agent-tool.md, child session](agent-tool.md#child-session). A settings file that cannot be read or parsed
   contributes neither setting and MUST be reported as one `warning` naming the file,
   `pi-dent: <file>: <error>`, through the host `notify` API
   ([config-file.md, diagnostics](config-file.md#diagnostics)), at most once per boot window per file.

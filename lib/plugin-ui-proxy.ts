@@ -5,7 +5,6 @@ import {
   getAgentDir,
   ModelRuntime,
   SessionManager,
-  SettingsManager,
   type AgentSession,
   type ExtensionFactory,
   type InlineExtension,
@@ -27,6 +26,7 @@ import { ProxyMcpRegistration } from "./plugin-ui/reconnect.ts";
 import type { NestedCallOutcome } from "./script-tool-calls.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
 import { toJsonObject } from "./json.ts";
+import { settingsFor } from "./settings.ts";
 
 /**
  * Plugin UI tool proxy (specs/plugin-ui.md#tool-proxy): one lazily created,
@@ -314,8 +314,8 @@ export class PluginUiToolProxy {
 
   private async startSession(): Promise<AgentSession> {
     const { cwd, isProjectTrusted, extensions } = this.options;
-    const settingsManager = SettingsManager.create(cwd, getAgentDir());
-    settingsManager.setProjectTrusted(isProjectTrusted);
+    // Read with the trust from the start: an untrusted project's file is never read.
+    const settingsManager = settingsFor(cwd, isProjectTrusted);
 
     const providerFactory: ExtensionFactory = (pi) => {
       pi.registerProvider(PROXY_PROVIDER, {

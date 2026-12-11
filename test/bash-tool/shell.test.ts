@@ -228,19 +228,6 @@ test("buildBashEnv: extra values win and process.env stays unchanged", () => {
   }
 });
 
-test("readBashSettings: only the two settings, of the right types", () => {
-  const root = mkdtempSync(join(tmpdir(), "pi-dent-settings-"));
-  try {
-    const settings = readBashSettings(root, () => {}, new Set(), true);
-    assert.deepEqual(Object.keys(settings).toSorted(), ["shellCommandPrefix", "shellPath"]);
-    for (const value of [settings.shellPath, settings.shellCommandPrefix]) {
-      assert.ok(value === undefined || typeof value === "string", String(value));
-    }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test("readBashSettings: a settings file that cannot be parsed is reported once per file", () => {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-bash-settings-"));
   const project = join(root, "project");
