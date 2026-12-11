@@ -13,7 +13,7 @@
  * expression runs in a worker the call can terminate, per item after 1000 ms.
  */
 
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, openSync, statSync } from "node:fs";
 import { Worker } from "node:worker_threads";
 import type { ToolResult } from "./engine.ts";
 import { localStamp } from "./schedule-time.ts";
@@ -30,6 +30,7 @@ import {
   compareParts,
   currentLineage,
   formatItemAddress,
+  readAt,
   readSessionBytes,
   realPath,
   sessionItems,
@@ -523,24 +524,6 @@ interface ReadOptions {
   call: Call;
   /** The session key the progress reports carry. */
   key: string;
-}
-
-/** The bytes at `offset` up to `length`, shorter when the file ends first. */
-function readAt(fd: number, offset: number, length: number): Buffer | undefined {
-  const buffer = Buffer.alloc(length);
-  let filled = 0;
-  while (filled < length) {
-    let read: number;
-    try {
-      read = readSync(fd, buffer, filled, length - filled, offset + filled);
-      // ast-grep-ignore: no-catch-return-silently -- the caller reports undefined as unreadable
-    } catch {
-      return;
-    }
-    if (read === 0) break;
-    filled += read;
-  }
-  return buffer.subarray(0, filled);
 }
 
 /**

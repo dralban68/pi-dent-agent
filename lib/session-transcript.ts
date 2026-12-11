@@ -318,6 +318,29 @@ export function readSessionLineAt(
 }
 
 /**
+ * The bytes at `offset` up to `length`, shorter when the file ends first, or undefined when the
+ * read fails (specs/session-transcript.md#reading); a caller of a chunked read reports undefined as
+ * unreadable (specs/search-tool.md#coverage), and a byte-range read of the index treats it as bytes
+ * it cannot digest (specs/session-index.md#schema).
+ */
+export function readAt(fd: number, offset: number, length: number): Buffer | undefined {
+  const buffer = Buffer.alloc(length);
+  let filled = 0;
+  while (filled < length) {
+    let read: number;
+    try {
+      read = readSync(fd, buffer, filled, length - filled, offset + filled);
+      // ast-grep-ignore: no-catch-return-silently -- the caller reports undefined as unreadable
+    } catch {
+      return;
+    }
+    if (read === 0) break;
+    filled += read;
+  }
+  return buffer.subarray(0, filled);
+}
+
+/**
  * The bytes of the file from `from` up to `to` or the end of the file, read at
  * their file positions. With `maxBytes`, the read stops once the line feed that
  * ends the first line reaching `maxBytes` has been read.

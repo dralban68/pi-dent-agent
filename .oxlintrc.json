@@ -187,7 +187,7 @@
     {
       "files": ["lib/search-eval.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 2312, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 2298, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -199,13 +199,13 @@
     {
       "files": ["lib/session-index.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 1992, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 1984, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
       "files": ["lib/session-transcript.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 769, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 784, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
