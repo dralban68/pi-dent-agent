@@ -122,6 +122,16 @@ async function hostFixture(
   return { root, host, engine, model, registry, runtime, warnings };
 }
 
+function deferred<T>() {
+  let resolve = (_value: T): void => {
+    throw new Error("deferred promise was not initialized");
+  };
+  const promise = new Promise<T>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+}
+
 function textOf(result: ToolResult): string | undefined {
   const content = result.content[0];
   return content?.type === "text" ? content.text : undefined;
@@ -272,8 +282,8 @@ test("a waiting credential check revalidates a resume source another call claime
   const original = engine.registry.rows[0];
   assert.ok(original instanceof AgentTaskRow);
   const resume = must(original.sessionPath);
-  const awaitCredential = Promise.withResolvers<void>();
-  const checkStarted = Promise.withResolvers<void>();
+  const awaitCredential = deferred<void>();
+  const checkStarted = deferred<void>();
   const live = registry.getAvailableOfType.bind(registry);
   let first = true;
   t.mock.method(
@@ -288,8 +298,8 @@ test("a waiting credential check revalidates a resume source another call claime
       return live(type, id, options);
     },
   );
-  const started = Promise.withResolvers<void>();
-  const reply = Promise.withResolvers<ReturnType<typeof fauxAssistantMessage>>();
+  const started = deferred<void>();
+  const reply = deferred<ReturnType<typeof fauxAssistantMessage>>();
   stream.setResponses([
     () => {
       started.resolve();
@@ -323,7 +333,7 @@ for (const cause of ["kill", "registry end"]) {
   // specs/agent-tool.md#cancellation
   test(`${cause} during a background credential check cancels before any child starts`, async (t) => {
     const { engine, host, registry, warnings } = await hostFixture(t);
-    const waiting = Promise.withResolvers<void>();
+    const waiting = deferred<void>();
     t.mock.method(
       registry,
       "getAvailableOfType",

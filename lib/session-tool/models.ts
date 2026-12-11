@@ -14,7 +14,7 @@ import {
   resolveModelString,
   serializeDescriptor,
 } from "../model-string.ts";
-import { VIRTUAL_MODEL_API, checkProviderCredentials } from "../providers/credentials.ts";
+import { VIRTUAL_MODEL_API, checkProviderCredentials } from "../credentials.ts";
 
 interface ReachableModels {
   boot: BootSnapshot;

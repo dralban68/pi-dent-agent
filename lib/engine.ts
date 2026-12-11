@@ -26,7 +26,7 @@ import {
   type ToolDefinition,
   DefaultResourceLoader,
   ModelRegistry,
-  ModelRuntime,
+  type ModelRuntime,
   SessionManager,
   SettingsManager,
   createAgentSession,
@@ -61,9 +61,9 @@ import {
   emitWarning,
   extensionProvidersOf,
 } from "./host.ts";
-import { VIRTUAL_MODEL_API } from "./providers/credentials.ts";
+import { VIRTUAL_MODEL_API } from "./credentials.ts";
 import { checkDispatchCredentials } from "./agent-tool/credentials.ts";
-import { syncExtensionProviders } from "./providers/inheritance.ts";
+import { sharedModelRuntime, syncExtensionProviders } from "./agent-tool/runtime.ts";
 import { appendSessionMode, sessionKindForMain } from "./session-kind.ts";
 import type { BillingService } from "./billing.ts";
 import {
@@ -1271,21 +1271,6 @@ export function hostFromSessionBox(
         });
     },
   };
-}
-
-let modelRuntimePromise: Promise<ModelRuntime> | undefined;
-
-/** Live model runtime shared with the main session's settings and credentials. */
-function sharedModelRuntime(): Promise<ModelRuntime> {
-  if (!modelRuntimePromise) {
-    modelRuntimePromise = ModelRuntime.create({ refreshOnCreate: false }).catch(
-      (error: unknown) => {
-        modelRuntimePromise = undefined;
-        throw error;
-      },
-    );
-  }
-  return modelRuntimePromise;
 }
 
 /** The compaction defaults of specs/agent-tool.md#compaction (pi's own defaults). */

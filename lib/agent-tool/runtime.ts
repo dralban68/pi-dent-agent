@@ -1,6 +1,21 @@
-import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { HostExtensionProvider } from "../host.ts";
 import { errorMessage } from "../util.ts";
+
+let modelRuntimePromise: Promise<ModelRuntime> | undefined;
+
+/** Live model runtime shared with the main session's settings and credentials. */
+export function sharedModelRuntime(): Promise<ModelRuntime> {
+  if (!modelRuntimePromise) {
+    modelRuntimePromise = ModelRuntime.create({ refreshOnCreate: false }).catch(
+      (error: unknown) => {
+        modelRuntimePromise = undefined;
+        throw error;
+      },
+    );
+  }
+  return modelRuntimePromise;
+}
 
 /**
  * The extension providers dispatches copied into the shared runtime, by provider ID:
