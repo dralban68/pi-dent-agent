@@ -413,17 +413,31 @@ export interface PluginCatalogSource {
   root: string;
 }
 
+/**
+ * Whether `path` stats as the asked type: a stat error other than absence is
+ * reported, and the answer is false.
+ */
+function statIs(
+  path: string,
+  what: "file" | "directory",
+  diagnostics?: Diagnostic[],
+  kind?: MarkdownKind,
+): boolean {
+  try {
+    const stats = statSync(path);
+    return what === "file" ? stats.isFile() : stats.isDirectory();
+  } catch (error) {
+    if (!isAbsentPath(error)) reportMarkdownUnreadable(diagnostics, kind, path, error);
+    return false;
+  }
+}
+
 export function isRegularFile(
   path: string,
   diagnostics?: Diagnostic[],
   kind?: MarkdownKind,
 ): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch (error) {
-    if (!isAbsentPath(error)) reportMarkdownUnreadable(diagnostics, kind, path, error);
-    return false;
-  }
+  return statIs(path, "file", diagnostics, kind);
 }
 
 export function isDirectory(
@@ -431,12 +445,7 @@ export function isDirectory(
   diagnostics?: Diagnostic[],
   kind?: MarkdownKind,
 ): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch (error) {
-    if (!isAbsentPath(error)) reportMarkdownUnreadable(diagnostics, kind, path, error);
-    return false;
-  }
+  return statIs(path, "directory", diagnostics, kind);
 }
 
 /**
