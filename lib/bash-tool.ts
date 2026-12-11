@@ -19,9 +19,9 @@ import {
   killTreeWindows,
   labelFallback,
   LINE_CHARACTERS,
-  omissionNote,
   pointCount,
   prefixPoints,
+  progressEntry,
   rejectCall,
   renderToolCardResult,
   settledResult,
@@ -257,13 +257,6 @@ function suffixPoints(text: string, limit: number): string {
   return points.join("");
 }
 
-/** A progress entry: the first code points of the line's display text (specs/bash-tool.md#output-capture). */
-function progressLine(line: ShownLine): string {
-  const count = line.endsCR ? line.count - 1 : line.count;
-  const head = line.endsCR && line.count <= LINE_CHARACTERS ? line.head.slice(0, -1) : line.head;
-  return head + (count > LINE_CHARACTERS ? omissionNote(count - LINE_CHARACTERS) : "");
-}
-
 /** The header line of a truncated excerpt (specs/bash-tool.md#output-capture). */
 function headerLine(
   total: number,
@@ -308,7 +301,7 @@ export class CapturedOutput {
       this.last.push(shown);
       if (this.last.length > EXCERPT_LINE_BOUND) this.last.shift();
       this.complete += 1;
-      lines.push(progressLine(shown));
+      lines.push(progressEntry(shown.head, shown.count, shown.endsCR));
       this.current = { head: "", end: "", count: 0, endsCR: false };
       start = newline + 1;
     }
@@ -329,7 +322,8 @@ export class CapturedOutput {
   }
 
   pending(): string | undefined {
-    return this.current.count === 0 ? undefined : progressLine(this.current);
+    const { head, count, endsCR } = this.current;
+    return count === 0 ? undefined : progressEntry(head, count, endsCR);
   }
 
   lineCount(): number {
