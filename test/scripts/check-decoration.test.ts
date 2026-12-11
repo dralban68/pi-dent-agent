@@ -78,7 +78,7 @@ test("an allowed emoji is not flagged and counts as used", () => {
   };
   const { findings, used } = scanDecoration("Status: ✅\n", "docs/ui.md", allowed);
   assert.deepEqual(findings, []);
-  assert.deepEqual([...used], ["docs/ui.md\u0000✅"]);
+  assert.deepEqual(staleAllowances(allowed, used), []);
 });
 
 test("a stale allowance is reported", () => {

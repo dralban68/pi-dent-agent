@@ -94,8 +94,7 @@ repository needs there, and keep the rest here. The layer directories also hold 
 late read — the one behind a plugin a surface resolves after boot — reports its own
 diagnostics as well ([config-file.md, diagnostics](../specs/config-file.md#diagnostics),
 [plugin.md, live catalog](../specs/plugin.md#live-catalog)). Configuration changes
-take effect at the next boot, or on the agent view's ↻ reload button (tooltip: Reload
-pi-dent-agent), never mid-window ([config-file.md, snapshot](../specs/config-file.md#snapshot)).
+take effect at the next boot, or on reload (`/reload`), never mid-window ([config-file.md, snapshot](../specs/config-file.md#snapshot)).
 
 One plugin path needs no reload: a plugin a layer declares after the agent started runs when the
 agent view sends `/dent-ui run` for it, runs when `Script` names it in `plugin` and `path`, is

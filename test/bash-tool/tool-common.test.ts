@@ -76,10 +76,14 @@ test(
     const onUncaught = (error: unknown) => uncaught.push(error);
     process.on("uncaughtException", onUncaught);
     try {
-      killTreeWindows(process.pid, (message) => {
-        reports.push(message);
+      // The report is the signal: taskkill's spawn error reaches it after the call returns.
+      const reported = new Promise<void>((res) => {
+        killTreeWindows(process.pid, (message) => {
+          reports.push(message);
+          res();
+        });
       });
-      await new Promise((res) => setTimeout(res, 300));
+      await reported;
       assert.deepEqual(uncaught, [], `no uncaught exception: ${String(uncaught[0])}`);
       assert.equal(reports.length, 1, reports.join("\n"));
       assert.match(reports[0] ?? "", /process termination failed: spawn taskkill/);

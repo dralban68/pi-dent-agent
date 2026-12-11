@@ -121,8 +121,7 @@ conflict ([specs/config-file.md, layers](specs/config-file.md#layers)).
 }
 ```
 
-- **When it's read:** at start, and on the agent view's ↻ reload button (tooltip: Reload
-  pi-dent-agent).
+- **When it's read:** at start, and on reload (`/reload`).
 - **Problems:** a bad value produces one `pi-dent: …` notification and is ignored.
 - **Reference:** [docs/pi-dent-conf.md](docs/pi-dent-conf.md) has an annotated sample of every root
   key; [specs/config-file.md](specs/config-file.md) owns the format and the root keys.

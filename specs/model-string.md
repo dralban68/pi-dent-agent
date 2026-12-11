@@ -22,6 +22,8 @@ name-char        = <any character except whitespace, "/", and ":">
 thinking-level   = "off" / "minimal" / "low" / "medium" / "high" / "xhigh" / "max"
 ```
 
+Whitespace is every character the ECMAScript pattern `\s` matches (ECMA-262, Regular Expressions).
+
 The grammar is closed: every model string parses to exactly one descriptor or fails. A class
 name MUST be non-empty and MUST contain no whitespace, `/`, or `:`. `model-id` is further
 constrained by [concrete selector](#concrete-selector). Class names are
