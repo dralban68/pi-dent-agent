@@ -39,7 +39,17 @@ import {
   type TranscriptEntryRef,
   type TranscriptItem,
 } from "./session-transcript.ts";
-import { databaseLocator, type DatabaseLocator } from "./sqlite-helpers.ts";
+import {
+  databaseLocator,
+  isBusyError,
+  isCorruptError,
+  numberOf,
+  singleNumber,
+  stringOf,
+  tableCount,
+  userVersion,
+  type DatabaseLocator,
+} from "./sqlite-helpers.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
 
 // ---------------------------------------------------------------------------
@@ -92,11 +102,6 @@ const PROBE_CHUNK = 20000;
 
 /** The step limit `probeByIdRows`: the most item IDs a probe looks up one by one; more are matched by one streamed range (specs/search-tool.md#step-limits). */
 export const PROBE_BY_ID_ROWS = 1000;
-
-/** The SQLite error codes of specs/session-index.md#failures, as their base values. */
-const SQLITE_BUSY = 5;
-const SQLITE_CORRUPT = 11;
-const SQLITE_NOTADB = 26;
 
 /** The schema of specs/session-index.md#schema, verbatim. */
 const SCHEMA = `
@@ -1377,10 +1382,7 @@ export class SessionIndex implements IndexView {
 
   /** The greatest `item_id`, or 0 for an index with no item: the end of a collection (specs/search-tool.md#evaluation). */
   maxItemId(): ReadOutcome<number> {
-    return this.query((db) => {
-      const row = db.prepare("SELECT max(item_id) AS n FROM items").get();
-      return isPlainObject(row) ? (numberOf(row.n) ?? 0) : 0;
-    });
+    return this.query((db) => singleNumber(db, "SELECT max(item_id) AS n FROM items", "n"));
   }
 
   /**
@@ -1430,10 +1432,7 @@ export class SessionIndex implements IndexView {
 
   /** The number of `files` rows, which a call compares its own file count with (specs/search-tool.md#abort). */
   fileCount(): ReadOutcome<number> {
-    return this.query((db) => {
-      const row = db.prepare("SELECT count(*) AS n FROM files").get();
-      return isPlainObject(row) ? (numberOf(row.n) ?? 0) : 0;
-    });
+    return this.query((db) => singleNumber(db, "SELECT count(*) AS n FROM files", "n"));
   }
 
   /**
@@ -2473,18 +2472,6 @@ function addItemId(ids: Set<number> | number[], row: unknown): void {
 // Small helpers
 // ---------------------------------------------------------------------------
 
-/** The `user_version` of the open database (specs/session-index.md#location). */
-function userVersion(db: DatabaseSync): number {
-  const row = db.prepare("PRAGMA user_version").get();
-  return isPlainObject(row) ? (numberOf(row.user_version) ?? 0) : 0;
-}
-
-/** The number of tables in the open database (specs/session-index.md#location, step 2). */
-function tableCount(db: DatabaseSync): number {
-  const row = db.prepare("SELECT count(*) AS count FROM sqlite_master WHERE type = 'table'").get();
-  return isPlainObject(row) ? (numberOf(row.count) ?? 0) : 0;
-}
-
 /** Set the busy timeout of one connection, so that one attempt sleeps briefly (specs/session-index.md#concurrent-access). */
 function setBusyTimeout(db: DatabaseSync, milliseconds: number): void {
   try {
@@ -2689,14 +2676,6 @@ function rollbackQuietly(db: DatabaseSync): void {
   }
 }
 
-function numberOf(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function stringOf(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
 /**
  * Prepare a write statement whose result is not read as a JavaScript number: SQLite's
  * `last_insert_rowid()` is left over from an earlier insert, and the rowid an FTS5
@@ -2720,27 +2699,4 @@ function isSqliteError(error: unknown): boolean {
   if (!isPlainObject(error)) return false;
   if (typeof error.errcode === "number") return true;
   return error.code === "ERR_SQLITE_ERROR";
-}
-
-/** The base SQLite error code of an error, when SQLite named one. */
-function sqliteCode(error: unknown): number | undefined {
-  if (!isPlainObject(error)) return;
-  const code = error.errcode;
-  if (typeof code !== "number") return;
-  return code & 0xff;
-}
-
-/** True when SQLite reported that the file is not a database or is malformed (specs/session-index.md#failures). */
-function isCorruptError(error: unknown): boolean {
-  const code = sqliteCode(error);
-  if (code !== undefined) return code === SQLITE_CORRUPT || code === SQLITE_NOTADB;
-  const message = errorMessage(error).toLowerCase();
-  return message.includes("not a database") || message.includes("malformed");
-}
-
-/** True when a write transaction cannot begin within the busy timeout (specs/session-index.md#concurrent-access). */
-function isBusyError(error: unknown): boolean {
-  const code = sqliteCode(error);
-  if (code !== undefined) return code === SQLITE_BUSY;
-  return errorMessage(error).toLowerCase().includes("database is locked");
 }

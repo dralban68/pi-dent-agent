@@ -14,20 +14,23 @@ import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { searchIndexPath, sessionStorePath } from "./session-index.ts";
-import { databaseLocator, type DatabaseLocator } from "./sqlite-helpers.ts";
+import {
+  databaseLocator,
+  isBusyError,
+  isCorruptError,
+  numberOf,
+  tableCount,
+  userVersion,
+  type DatabaseLocator,
+} from "./sqlite-helpers.ts";
 import {
   addUsage,
   failureReason,
   FIGURE_COLUMNS,
   figureRowOf,
-  isBusyError,
-  isCorruptError,
   LEDGER_SCHEMA,
-  numberOf,
   rollbackQuietly,
-  tableCount,
   usageOfColumns,
-  userVersion,
   type LedgerFigureRow,
 } from "./task-ledger-sqlite.ts";
 import type { TaskKind, TaskStatus, TerminalStatus } from "./task-row.ts";
