@@ -1,13 +1,18 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Value } from "typebox/value";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { getApiProvider, registerFauxProvider } from "@earendil-works/pi-ai/compat";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { DispatchEngine, type BootSnapshot, type ToolResult } from "../../lib/engine.ts";
+import {
+  DispatchEngine,
+  type BootSnapshot,
+  type ToolResult,
+  agentsDirFor,
+} from "../../lib/engine.ts";
 import { engineDeps } from "../support/engine-deps.ts";
 import { agentParameterSchema } from "../../lib/tools.ts";
 import type { AgentDefinition } from "../../lib/catalogs.ts";
@@ -133,6 +138,10 @@ interface RecordLike {
   model?: string | undefined;
   modelSource?: string | undefined;
   previousModel?: string | undefined;
+  failureCode?: string | undefined;
+  failurePhase?: string | undefined;
+  sessionPath?: string | undefined;
+  usage?: { turns: number } | undefined;
 }
 
 /** The one attempt record of a settled dispatch. */
@@ -212,6 +221,102 @@ test("an unresolvable call model fails the plan instead of falling through", asy
   assert.equal(record.failureCode, "missing-model");
   assert.equal(record.failurePhase, "plan-resolution");
 });
+
+// specs/agent-tool.md#model-thinking
+// specs/agent-tool.md#result-contract
+test("a missing API key rejects even a background call before child startup", async (t) => {
+  const original = process.env.OPENCODE_API_KEY;
+  delete process.env.OPENCODE_API_KEY;
+  t.after(() => {
+    if (original === undefined) delete process.env.OPENCODE_API_KEY;
+    else process.env.OPENCODE_API_KEY = original;
+  });
+  const { root, sessionFile } = newRoot();
+  const registry = new ModelRegistry(
+    await realCreate({
+      modelsPath: null,
+      authPath: join(root, "auth.json"),
+      refreshOnCreate: false,
+    }),
+  );
+  const target = must(registry.getAll().find((model) => model.provider === "opencode-go"));
+  const host = {
+    ...makeHost(sessionFile, root),
+    modelRegistry: () => registry,
+    inventory: () => [target],
+  };
+  const engine = new DispatchEngine(
+    boot(),
+    () => host,
+    undefined,
+    undefined,
+    undefined,
+    engineDeps(),
+  );
+  const result = await engine.dispatch({
+    toolCallId: "missing-key",
+    params: { task: "go", model: `${target.provider}/${target.id}`, background: true },
+    host,
+    cohortId: "missing-key",
+  });
+  assert.equal(result.isError, true);
+  assert.equal(
+    textOf(result),
+    "Agent error: provider-not-configured: no credentials for opencode-go; sign in with /login or set its API key",
+  );
+  const attempt = recordOf(result);
+  assert.equal(attempt.failureCode, "provider-not-configured");
+  assert.equal(attempt.failurePhase, "plan-resolution");
+  assert.equal(attempt.sessionPath, undefined);
+  assert.equal(attempt.usage?.turns, 0);
+  assert.equal(existsSync(agentsDirFor(host.sessionFile(), host.sessionId())), false);
+});
+
+for (const state of ["configured", "unknown", "check throws"]) {
+  // specs/agent-tool.md#model-thinking
+  test(`a provider whose credentials are ${state} still dispatches`, async (t) => {
+    faux.setResponses([() => fauxAssistantMessage("child replied")]);
+    const { root, sessionFile } = newRoot();
+    const options = { modelsPath: null, authPath: join(root, "auth.json"), refreshOnCreate: false };
+    const runtime = await (state === "configured"
+      ? ModelRuntime.create(options)
+      : realCreate(options));
+    const registry = new ModelRegistry(runtime);
+    if (state === "configured")
+      await runtime.refresh({ allowNetwork: false, providers: [provider] });
+    if (state === "check throws") {
+      t.mock.method(registry, "hasConfiguredAuth", () => {
+        throw new Error("credential store unavailable");
+      });
+    }
+    const warnings: string[] = [];
+    const host = {
+      ...makeHost(sessionFile, root),
+      modelRegistry: () => registry,
+      warn: (text: string) => warnings.push(text),
+    };
+    const engine = new DispatchEngine(
+      boot(),
+      () => host,
+      undefined,
+      undefined,
+      undefined,
+      engineDeps(),
+    );
+    const result = await engine.dispatch({
+      toolCallId: "credential-check",
+      params: { task: "go", model: `${provider}/${base.id}` },
+      host,
+      cohortId: "credential-check",
+    });
+    assert.equal(textOf(result), "child replied");
+    if (state === "check throws") {
+      assert.deepEqual(warnings, [
+        `Could not check credentials for ${provider}: credential store unavailable`,
+      ]);
+    }
+  });
+}
 
 test("an empty call model is a schema rejection (specs/agent-tool.md#parameter-schema)", () => {
   // The host rejects a blank `model` before `execute` runs, so the check left

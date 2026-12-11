@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
 import type { BootSnapshot } from "../../lib/engine.ts";
 import type { HostSession } from "../../lib/host.ts";
@@ -110,6 +114,7 @@ test("Session details: identity, null rules, sorted models, canonical classes", 
     cwd: "/w/cwd",
     model: "anthropic/claude:high",
     models: ["anthropic/Zed", "anthropic/claude", "openai/gpt"],
+    unconfiguredProviders: [],
     modelClasses: {
       big: "anthropic/claude:high",
       plain: "anthropic/claude",
@@ -146,6 +151,44 @@ test("Session details: identity, null rules, sorted models, canonical classes", 
   );
 });
 
+// specs/session-tool.md#result
+test("Session marks a guided provider without credentials and rechecks when an env key is set", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pi-dent-session-credentials-"));
+  const original = process.env.OPENCODE_API_KEY;
+  delete process.env.OPENCODE_API_KEY;
+  t.after(() => {
+    if (original === undefined) delete process.env.OPENCODE_API_KEY;
+    else process.env.OPENCODE_API_KEY = original;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const registry = new ModelRegistry(
+    await ModelRuntime.create({
+      modelsPath: null,
+      authPath: join(root, "auth.json"),
+      refreshOnCreate: false,
+    }),
+  );
+  const target = registry.getAll().find((model) => model.provider === "opencode-go");
+  assert.ok(target);
+  const label = `${target.provider}/${target.id}`;
+  const deps = { boot: boot(undefined, { models: { [label]: { when: "example" } } }) };
+  const ctx = { ...stubCtx("credentials"), modelRegistry: registry };
+  const missing = await run(deps, {}, ctx);
+  assert.deepEqual(missing.details.models, []);
+  assert.deepEqual(missing.details.unconfiguredProviders, ["opencode-go"]);
+  const first = missing.content[0];
+  assert.match(
+    first?.type === "text" ? first.text : "",
+    /^models:\nunconfiguredProviders:\nopencode-go \(provider-not-configured\)\nmodelClasses:$/m,
+  );
+
+  process.env.OPENCODE_API_KEY = "test-only-key";
+  const configured = await run(deps, {}, ctx);
+  assert.deepEqual(configured.details.unconfiguredProviders, []);
+  const second = configured.content[0];
+  assert.doesNotMatch(second?.type === "text" ? second.text : "", /provider-not-configured/);
+});
+
 test("Session: null file and model, empty models and classes", async () => {
   const result = await run({ boot: boot() }, {}, stubCtx("s2"));
   assert.deepEqual(result.details, {
@@ -156,6 +199,7 @@ test("Session: null file and model, empty models and classes", async () => {
     cwd: "/w/cwd",
     model: null,
     models: [],
+    unconfiguredProviders: [],
     modelClasses: {},
     modelGuidance: null,
     billing: null,
