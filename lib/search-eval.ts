@@ -20,6 +20,7 @@ import { localStamp } from "./schedule-time.ts";
 import {
   PROBE_BY_ID_ROWS,
   type CandidateFilter,
+  type CandidatePage,
   type CatchUpContinuation,
   type IndexFileRow,
   type IndexItemRow,
@@ -910,6 +911,24 @@ function slotOfRow(
   };
 }
 
+/**
+ * Add the slot of `row` to `slots` when the row is still this session's at the read bound
+ * (specs/search-tool.md#coverage): a row of another path under the `file_id` is from an index file
+ * opened anew during the call, and never an item of this session.
+ */
+function pushSlotOf(
+  slots: Slot[],
+  cover: Cover,
+  row: IndexItemRow,
+  matched: ReadonlySet<number> | undefined,
+): void {
+  if (row.path !== cover.session.resolvedPath) return;
+  if (row.offset + row.bytes + 1 > (cover.size ?? 0)) return;
+  const narrowedOut = matched !== undefined && !matched.has(row.itemId);
+  const slot = slotOfRow(cover, row, narrowedOut, cover.lineageIds);
+  if (slot !== undefined) slots.push(slot);
+}
+
 /** The slot of one item of a direct read. */
 function slotOfItem(cover: Cover, item: TranscriptItem): Slot {
   let toolName: string | null = null;
@@ -1166,8 +1185,11 @@ class FileSource implements Source {
       unprobed = true;
     }
     this.checkCovers(outcome.value.files);
-    const slots = this.slotsOf(outcome.value.rows, outcome.value.matched);
-    if (slots === undefined) return;
+    // The slots of the page, or none when the session is no longer covered (specs/search-tool.md#coverage).
+    const cover = this.cover;
+    if (cover.dropped) return;
+    const slots: Slot[] = [];
+    for (const row of outcome.value.rows) pushSlotOf(slots, cover, row, outcome.value.matched);
     if (unprobed) for (const slot of slots) slot.unprobed = true;
     return new SlotListSource(slots, this.newest, this.limit);
   }
@@ -1191,26 +1213,6 @@ class FileSource implements Source {
         else if (lineage !== undefined) this.cover.lineageIds = new Set();
       }
     }
-  }
-
-  /** The slots of one page, or undefined when the session is no longer covered (specs/search-tool.md#coverage). */
-  private slotsOf(
-    rows: readonly IndexItemRow[],
-    matched: ReadonlySet<number> | undefined,
-  ): Slot[] | undefined {
-    const cover = this.cover;
-    if (cover.dropped) return;
-    const slots: Slot[] = [];
-    for (const row of rows) {
-      // A row of another path under this `file_id` is from an index file opened
-      // anew during the call, and never an item of this session (specs/search-tool.md#coverage).
-      if (row.path !== cover.session.resolvedPath) continue;
-      if (row.offset + row.bytes + 1 > (cover.size ?? 0)) continue;
-      const narrowedOut = matched !== undefined && !matched.has(row.itemId);
-      const slot = slotOfRow(cover, row, narrowedOut, cover.lineageIds);
-      if (slot !== undefined) slots.push(slot);
-    }
-    return slots;
   }
 }
 
@@ -1597,12 +1599,8 @@ class ScanSource implements Source {
     const files = this.filter(1);
     filter.fileIds = files.fileIds;
     filter.fileIdsFilterOnly = files.fileIdsFilterOnly;
-    const trigrams = call.query?.trigrams ?? [];
-    if (trigrams.length > 0) filter.trigrams = trigrams;
-    const outcome = index.candidatePage(filter);
-    refreshIndexState(call);
-    if (!outcome.ok) return { rows: [...rows], matched, groupWalk: false };
-    const page = outcome.value;
+    const page = candidatePageOf(call, index, filter);
+    if (page === undefined) return { rows: [...rows], matched, groupWalk: false };
     if (page.rows.length >= call.limits.groupRows) {
       // A very large group: walk it file by file in the call's order, one bounded
       // chunk at a time, without the page's own rows at this time (specs/search-tool.md#evaluation).
@@ -1689,16 +1687,13 @@ class ScanSource implements Source {
     if (this.newest) filter.lineBelow = entry.line;
     else filter.lineAbove = entry.line;
     if (entry.itemId !== undefined) filter.itemBeyond = entry.itemId;
-    const trigrams = call.query?.trigrams ?? [];
-    if (trigrams.length > 0) filter.trigrams = trigrams;
-    const outcome = index.candidatePage(filter);
-    refreshIndexState(call);
-    if (!outcome.ok) {
+    const page = candidatePageOf(call, index, filter);
+    if (page === undefined) {
       this.groupTime = undefined;
       return;
     }
-    this.checkCovers(outcome.value.files);
-    const fetched = outcome.value.rows;
+    this.checkCovers(page.files);
+    const fetched = page.rows;
     if (fetched.length === 0) {
       this.groupQueue.shift();
       return;
@@ -1722,7 +1717,7 @@ class ScanSource implements Source {
     } else {
       this.groupQueue.shift();
     }
-    this.slots = this.slotsOf(rows, outcome.value.matched);
+    this.slots = this.slotsOf(rows, page.matched);
     this.cursor = 0;
   }
 
@@ -1761,13 +1756,7 @@ class ScanSource implements Source {
       const cover = this.coversByFile.get(row.fileId);
       if (cover === undefined) continue;
       if (this.droppedFiles.has(row.fileId)) continue;
-      // A row of another path under this `file_id` is from an index file opened
-      // anew during the call, and never an item of this session (specs/search-tool.md#coverage).
-      if (row.path !== cover.session.resolvedPath) continue;
-      if (row.offset + row.bytes + 1 > (cover.size ?? 0)) continue;
-      const narrowedOut = matched !== undefined && !matched.has(row.itemId);
-      const slot = slotOfRow(cover, row, narrowedOut, cover.lineageIds);
-      if (slot !== undefined) slots.push(slot);
+      pushSlotOf(slots, cover, row, matched);
     }
     const newest = this.newest;
     return slots.toSorted((one, other) => compareCallOrder(one, other, newest));
@@ -1801,6 +1790,23 @@ function sqlFiltersOf(call: Call): Partial<CandidateFilter> {
   if (settings.since !== undefined) filter.since = settings.since;
   if (settings.until !== undefined) filter.until = settings.until;
   return filter;
+}
+
+/**
+ * One page of the index's candidates after the call's query trigrams, or undefined when the
+ * index cannot answer (specs/search-tool.md#evaluation).
+ */
+function candidatePageOf(
+  call: Call,
+  index: SessionIndex,
+  filter: CandidateFilter,
+): CandidatePage | undefined {
+  const trigrams = call.query?.trigrams ?? [];
+  if (trigrams.length > 0) filter.trigrams = trigrams;
+  const outcome = index.candidatePage(filter);
+  refreshIndexState(call);
+  if (!outcome.ok) return;
+  return outcome.value;
 }
 
 /**
