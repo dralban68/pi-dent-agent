@@ -74,7 +74,7 @@ test("an emoji is flagged with its file, line and column", () => {
 
 test("an allowed emoji is not flagged and counts as used", () => {
   const allowed: AllowedMap = {
-    "docs/ui.md": [{ char: "✅", reason: "specs/ui.md#icons requires the pass mark" }],
+    "docs/ui.md": [{ char: "✅", reason: "the UI spec requires the pass mark" }],
   };
   const { findings, used } = scanDecoration("Status: ✅\n", "docs/ui.md", allowed);
   assert.deepEqual(findings, []);
@@ -83,7 +83,7 @@ test("an allowed emoji is not flagged and counts as used", () => {
 
 test("a stale allowance is reported", () => {
   const allowed: AllowedMap = {
-    "docs/ui.md": [{ char: "✅", reason: "specs/ui.md#icons requires the pass mark" }],
+    "docs/ui.md": [{ char: "✅", reason: "the UI spec requires the pass mark" }],
   };
   const { used } = scanDecoration("Status: plain\n", "docs/ui.md", allowed);
   assert.deepEqual(used.size, 0);

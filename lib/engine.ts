@@ -326,7 +326,8 @@ function planError(code: PlanFailureCode, message: string): PlanError {
 
 /**
  * A path's `stat`, or none when the path does not exist or cannot be examined.
- * A failure is reported by the caller as its pre-start rejection.
+ * A failure reads as absent: the dispatch caller reports it as its pre-start
+ * rejection; the resume filter and the cancelled-result text do not (see below).
  */
 function statOrUndefined(path: string): Stats | undefined {
   try {
