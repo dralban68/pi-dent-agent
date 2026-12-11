@@ -83,8 +83,10 @@ or `user`.
   `onError` itself throws, the watcher MUST write `pi-dent: failed to report a plugin state watch error: <message>`
   to the process standard error, `<message>` the error's message, and run on. A watch refresh that
   rejects for any other reason is reported the same way.
-- When `state.json` is corrupt or unreadable during a watch read, the watcher MUST invoke
-  `onError(error)` if provided and MUST keep its previous snapshot without resetting it.
+- When `state.json` is corrupt or unreadable during a watch read, the watcher MUST keep its previous
+  snapshot without resetting it, and MUST invoke `onError(error)` if provided once for the first failed
+  read of a run of failed reads (the initial read included). It MUST NOT invoke `onError` for a later
+  failed read until a watch read succeeds, after which a new run of failures is reported again.
 
 ## 5. Module API (`lib/plugin-state.ts`) and error texts {#module-api}
 
@@ -144,8 +146,8 @@ or throw the host operating system `Error` with its native `code` rather than `P
     on first access).
 - Active `onChange` watchers in a script MUST be closed automatically when the script settles and
   MUST NOT keep a finished script's worker alive.
-- Each watch failure of an `onChange` watcher (a watch read error, or a listener's exception) MUST be
-  written, while the script is running, to the call's `stderr` as one line
+- Each listener exception of an `onChange` watcher, and each run of failed watch reads reported as
+  [watching](#watching) states, MUST be written, while the script is running, to the call's `stderr` as one line
   `pi-dent: state.onChange failed: <message>\n`, `<message>` the error's message, through the
   channel [script-tool.md, execution model](script-tool.md#execution-model) gives script output.
   A failure after the script settles or calls `process.exit` is not written.

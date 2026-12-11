@@ -494,6 +494,8 @@ export function watchPluginState(
   let fsWatcher: FSWatcher | undefined;
   let runningPromise: Promise<void> | undefined;
   let pendingRefresh = false;
+  /** Whether the watch reads are failing and that failure was reported (specs/plugin-state.md#watching). */
+  let readFailureReported = false;
 
   // specs/plugin-state.md#watching: a failure reaches onError; one that onError itself throws goes to stderr.
   const reportError = (error: unknown): void => {
@@ -514,9 +516,13 @@ export function watchPluginState(
       next = snapshotOf((await readStoreEntries(paths.storeFile, label)).entries);
     } catch (error) {
       initialized = true;
-      reportError(error);
+      if (!readFailureReported) {
+        readFailureReported = true;
+        reportError(error);
+      }
       return;
     }
+    readFailureReported = false;
     if (closed) return;
     if (!initialized) {
       initialized = true;
