@@ -183,7 +183,9 @@ listener MUST NOT affect the operation or other listeners. Its exception MUST be
 `warning` through the reporter [cohorts and completion notification](#cohorts) gives the task
 registry that holds the listener, with the text `task registry listener failed: <error>`, `<error>`
 the exception's message, or its string form when it is not an `Error`; a task registry with no
-reporter reports it nowhere.
+reporter reports it nowhere. When that reporter throws, the registry MUST write `pi-dent: <text>` to
+the process standard error instead, `<text>` the warning's text, and the remaining listeners MUST
+still run.
 
 A surface that renders task rows MUST reflect every registry change and advance the shown
 duration within 1000 ms, and MUST NOT run a refresh timer while no row of its content is

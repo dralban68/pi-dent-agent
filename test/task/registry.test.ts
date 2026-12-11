@@ -405,3 +405,32 @@ test("reports a throwing registry listener and still notifies the others (specs/
     "task registry listener failed: not an error",
   ]);
 });
+
+// specs/task-registry.md#registry-changes: a throwing reporter goes to stderr and the later listeners still run.
+test("a throwing registry reporter writes to stderr and later listeners still run (specs/task-registry.md#registry-changes)", () => {
+  const stderrWrite = process.stderr.write;
+  let stderr = "";
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderr += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    const registry = new TaskRegistry(
+      () => undefined,
+      undefined,
+      () => {
+        throw new Error("sink down");
+      },
+    );
+    let calls = 0;
+    registry.subscribe(() => {
+      throw new Error("listener boom");
+    });
+    registry.subscribe(() => calls++);
+    bg(registry, "c");
+    assert.equal(calls, 1);
+    assert.equal(stderr, "pi-dent: task registry listener failed: listener boom\n");
+  } finally {
+    process.stderr.write = stderrWrite;
+  }
+});

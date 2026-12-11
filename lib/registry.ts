@@ -543,7 +543,12 @@ export class TaskRegistry {
           listener();
         } catch (error) {
           // Isolated: the operation and other listeners are unaffected (specs/task-registry.md#registry-changes).
-          registry.report?.(`task registry listener failed: ${errorMessage(error)}`);
+          const text = `task registry listener failed: ${errorMessage(error)}`;
+          try {
+            registry.report?.(text);
+          } catch {
+            process.stderr.write(`pi-dent: ${text}\n`);
+          }
         }
       }
       for (const parent of registry.parents) walk(parent);
