@@ -636,8 +636,13 @@ export class PluginUiController {
         pluginNamespace: plugin.name,
         reportTermination: (failure) =>
           this.live.report({ level: "warning", message: `plugin-ui: ${plugin.name}: ${failure}` }),
+        // specs/plugin-ui.md#run: a failed diagnostic report leaves the call's stderr line in its
+        // place (specs/plugin-state.md#dent-state), so this report must be allowed to throw.
         reportStateWatchFailure: (failure) =>
-          this.live.report({ level: "warning", message: `plugin-ui: ${plugin.name}: ${failure}` }),
+          this.live.reportOrThrow({
+            level: "warning",
+            message: `plugin-ui: ${plugin.name}: ${failure}`,
+          }),
         stateWorkspaceRoot,
         ...(stateUserRoot === undefined ? {} : { stateUserRoot }),
         ...(tools === undefined ? {} : { tools }),

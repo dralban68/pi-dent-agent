@@ -514,12 +514,13 @@ test("a name a shorter failed label only prefixes keeps the call waiting", async
 });
 
 // specs/plugin-ui.md#tool-proxy
-test("a name its servers match ambiguously keeps the call waiting", async (t) => {
+test("a name two servers' replaced names both explain keeps the call waiting", async (t) => {
   const fx = makeFixture();
+  // Both labels replace to `docs_api`, so `mcp__docs_api__ping` names no single server.
   const fake = fakeMcp({
     servers: [
-      { label: "docs", description: "failed: unreachable" },
-      { label: "docs__api", description: "failed: unreachable" },
+      { label: "docs-api", description: "failed: unreachable" },
+      { label: "docs.api", description: "failed: unreachable" },
     ],
   });
   const { proxy } = makeProxy(t, fake.extension);
@@ -527,7 +528,7 @@ test("a name its servers match ambiguously keeps the call waiting", async (t) =>
   enableFakeClock(t);
   fx.writeScript(
     "ambiguous.ts",
-    `export default (await tools[${JSON.stringify("mcp__docs__api__ping")}]({})).text;`,
+    `export default (await tools[${JSON.stringify("mcp__docs_api__ping")}]({})).text;`,
   );
   const run = startRun(t, {
     fx,

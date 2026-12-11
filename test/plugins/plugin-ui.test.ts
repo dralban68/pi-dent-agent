@@ -1768,7 +1768,8 @@ test("names a thrown value's message or its string form when the late read throw
 });
 
 // specs/plugin.md#live-catalog: a diagnostic reporter that throws neither escapes the
-// command nor stops the remaining diagnostics; the failure goes to stderr.
+// command nor stops the remaining diagnostics, and it writes no stderr line, which would corrupt
+// the prompt a terminal UI draws (specs/plugin-ui.md#tool-proxy).
 test("reports the remaining diagnostics past a throwing diagnostic reporter", async () => {
   const fx = makePluginFixture();
   const stderrWrite = process.stderr.write;
@@ -1807,15 +1808,12 @@ test("reports the remaining diagnostics past a throwing diagnostic reporter", as
       'Plugin "ghost" not found in the configuration: config: first; config: second',
     );
     assert.deepEqual(delivered, [second]);
-    assert.equal(stderr, "pi-dent: failed to report the plugin diagnostic: notify failed\n");
+    assert.equal(stderr, "");
 
     // The catalog event reports through the same isolated path
     // (specs/plugin-ui.md#extension-event-seam).
     assert.deepEqual(ctrl.catalog(), [{ namespace: "demo", root: fx.pluginRoot }]);
-    assert.equal(
-      stderr,
-      "pi-dent: failed to report the plugin diagnostic: notify failed\n".repeat(2),
-    );
+    assert.equal(stderr, "");
   } finally {
     process.stderr.write = stderrWrite;
     fx.cleanup();
@@ -2164,6 +2162,45 @@ test("reports a plugin UI call's onChange failure as one warning and nothing on 
       { level: "warning", message: "plugin-ui: demo: state.onChange failed: listener boom" },
     ]);
     assert.deepEqual(feed.records, [reply]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#run, specs/plugin-state.md#dent-state: when the report of a plugin UI call's
+// `dent.state.onChange` failure fails, the call's stderr carries the line a `Script` call writes.
+test("leaves the stderr line when a plugin UI call's onChange report fails", async () => {
+  const fx = makePluginFixture();
+  try {
+    // The reporter a plugin UI call gives its run: the live catalog's, which throws when its
+    // diagnostic report fails.
+    const catalog = livePluginCatalog({
+      pluginIndex: fx.pluginIndex,
+      reportDiagnostic: () => {
+        throw new Error("notify failed");
+      },
+    });
+    const handle = runScript({
+      code: `
+        dent.state.onChange(() => {
+          throw new Error("listener boom");
+        });
+        await dent.state.set("k", 1);
+        return "done";
+      `,
+      filename: join(fx.pluginRoot, "scripts", "onchange.ts"),
+      cwd: fx.dir,
+      input: { ui: null },
+      aliases: {},
+      uiCall: true,
+      pluginNamespace: "demo",
+      stateWorkspaceRoot: fx.dir,
+      reportStateWatchFailure: (failure) =>
+        catalog.reportOrThrow({ level: "warning", message: `plugin-ui: demo: ${failure}` }),
+    });
+    const result = await handle.promise;
+    assert.equal(result.exitReason, "ok");
+    assert.equal(result.stderr, "pi-dent: state.onChange failed: listener boom\n");
   } finally {
     fx.cleanup();
   }

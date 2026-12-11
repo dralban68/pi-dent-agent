@@ -836,16 +836,20 @@ export class LivePluginCatalog {
    * escape (specs/config-file.md#diagnostics).
    */
   report(diagnostic: Diagnostic): void {
-    const report = this.reportDiagnostic;
-    if (report === undefined) return;
+    if (this.reportDiagnostic === undefined) return;
     try {
-      report(diagnostic);
-    } catch (error) {
-      // A failed notification must not take the surface down (specs/plugin.md#live-catalog).
-      process.stderr.write(
-        `pi-dent: failed to report the plugin diagnostic: ${errorMessage(error)}\n`,
-      );
+      // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed host notify
+      this.reportDiagnostic(diagnostic);
+    } catch {
+      // A failed notification must not take the surface down, and neither may a stderr line, which
+      // would corrupt the prompt an interactive terminal UI draws (specs/plugin-ui.md#tool-proxy).
     }
+  }
+
+  /** Report one diagnostic, letting a failed report escape (specs/plugin-ui.md#run). */
+  reportOrThrow(diagnostic: Diagnostic): void {
+    if (this.reportDiagnostic === undefined) throw new Error("No plugin diagnostic reporter");
+    this.reportDiagnostic(diagnostic);
   }
 
   /**

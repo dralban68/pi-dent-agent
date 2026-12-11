@@ -344,12 +344,67 @@ test("a proxied tool whose source reports no MCP server is never reconnected", a
   assert.deepEqual(fake.reconnects, []);
 });
 
-// specs/plugin-ui.md#tool-proxy
-test("an MCP name its servers match ambiguously is never reconnected", async (t) => {
+// specs/plugin-ui.md#tool-proxy: `docs` and `docs__api` are two prefix matches, but only the
+// longer name explains `mcp__docs__api__ping`, so it owns the tool.
+test("a tool only one of two prefix-matching servers explains reconnects that server", async (t) => {
   const fake = fakeMcp({
     servers: [
       { label: "docs", description: "failed: unreachable" },
       { label: "docs__api", description: "failed: unreachable" },
+    ],
+    reconnectMessage: "Unexpected end of JSON input",
+  });
+  const { proxy } = makeProxy(t, {}, { builtinExtensions: [fake.extension] });
+  const deadline = controlDeadline(t);
+  const pending = rejection(
+    proxy.call(
+      "mcp__docs__api__ping",
+      {},
+      new AbortController().signal,
+      deadline.deadline,
+      undefined,
+    ),
+  );
+
+  await fake.reconnected;
+  assert.deepEqual(fake.reconnects, ["reconnect docs__api"]);
+  await deadline.expire();
+
+  const error = await pending;
+  assert.match(error.message, TIMED_OUT);
+  assert.ok(error.message.endsWith(" Reconnect failed: server connection failed."), error.message);
+});
+
+// specs/plugin-ui.md#tool-proxy: a replaced name ending in `_` names no server of its own.
+test("a server whose replaced name ends in `_` owns no tool", async (t) => {
+  const fake = fakeMcp({
+    servers: [
+      { label: "foo", description: "failed: unreachable" },
+      { label: "foo-", description: "failed: unreachable" },
+    ],
+    reconnectMessage: "Unexpected end of JSON input",
+  });
+  const { proxy } = makeProxy(t, {}, { builtinExtensions: [fake.extension] });
+  const deadline = controlDeadline(t);
+  const pending = rejection(
+    proxy.call("mcp__foo___x", {}, new AbortController().signal, deadline.deadline, undefined),
+  );
+
+  await fake.reconnected;
+  assert.deepEqual(fake.reconnects, ["reconnect foo"]);
+  await deadline.expire();
+
+  const error = await pending;
+  assert.match(error.message, TIMED_OUT);
+  assert.ok(error.message.endsWith(" Reconnect failed: server connection failed."), error.message);
+});
+
+// specs/plugin-ui.md#tool-proxy
+test("an MCP name two servers' replaced names both explain is never reconnected", async (t) => {
+  const fake = fakeMcp({
+    servers: [
+      { label: "docs-api", description: "failed: unreachable" },
+      { label: "docs.api", description: "failed: unreachable" },
     ],
     readsNeeded: 2,
   });
@@ -357,7 +412,7 @@ test("an MCP name its servers match ambiguously is never reconnected", async (t)
   const deadline = controlDeadline(t);
   const pending = rejection(
     proxy.call(
-      "mcp__docs__api__ping",
+      "mcp__docs_api__ping",
       {},
       new AbortController().signal,
       deadline.deadline,
