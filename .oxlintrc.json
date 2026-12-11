@@ -104,28 +104,118 @@
       }
     },
     {
-      "files": [
-        "lib/search-tool.ts",
-        "lib/bash-tool.ts",
-        "lib/engine.ts",
-        "lib/config.ts",
-        "lib/script-worker.ts",
-        "lib/search-eval.ts",
-        "lib/task-browser.ts",
-        "lib/session-index.ts",
-        "evals/search-recall/run.ts",
-        "lib/fleet.ts",
-        "lib/plugin-ui.ts",
-        "lib/task-ledger.ts",
-        "lib/schedule-tool.ts",
-        "lib/ask-user-question-panel.ts",
-        "lib/ask-user-question-tool.ts",
-        "index.ts",
-        "lib/session-transcript.ts",
-        "lib/tools.ts",
-        "lib/plugins.ts"
-      ],
-      "rules": { "max-lines": "off" }
+      "files": ["evals/search-recall/run.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 732, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["index.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 995, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/ask-user-question-panel.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 620, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/ask-user-question-tool.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 817, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/bash-tool.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 834, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/config.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 628, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/engine.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 2851, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/fleet.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1739, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/plugin-ui.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 732, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/plugins.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 902, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/schedule-tool.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 677, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/script-worker.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1040, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/search-eval.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 2312, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/search-tool.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1522, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/session-index.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 2061, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/session-transcript.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 818, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/task-browser.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1132, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/task-ledger.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 725, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["lib/tools.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 1140, "skipBlankLines": true, "skipComments": true }]
+      }
     }
   ]
 }
