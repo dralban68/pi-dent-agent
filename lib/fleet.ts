@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { BootSnapshot } from "./engine.ts";
 import { renderPluginCommand } from "./plugins.ts";
+import { EndpointIdleReads, notifyEndpoint } from "./fleet-endpoint.ts";
 import {
   errorCode,
   errorMessage,
@@ -244,16 +245,6 @@ export function bootLockCheckWarning(bootId: string, error: unknown): string {
   return `pi-dent: Fleet boot lock ${bootLockName(bootId)} could not be checked: ${errorMessage(error)}; records of other threads' boot windows are kept until a check succeeds`;
 }
 
-/** Show a warning to a session; a host that cannot notify reports nothing. */
-function notifyEndpoint(endpoint: FleetEndpoint, message: string): void {
-  try {
-    endpoint.notify?.(message);
-    // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed host notify
-  } catch {
-    // A failed host notify call reports nothing (the nothing-silent exemption of specs/AGENTS.md).
-  }
-}
-
 function isPidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -436,8 +427,8 @@ export class FleetCoordinator {
   private bootLockWarning: string | undefined;
   /** A failed boot lock check, reported once per boot window (specs/session-store.md#membership-lifecycle). */
   private checkFailureReported = false;
-  /** Sessions whose `isIdle` read failed and was reported, until a read succeeds (specs/session-store.md#session-records). */
-  private readonly idleReadFailed = new Set<string>();
+  /** Endpoint idle reads, with the read-failure report of specs/session-store.md#session-records. */
+  private readonly idleReads = new EndpointIdleReads();
   /** Warnings for the next session to register, raised while none is registered. */
   private heldWarnings: string[] = [];
   /** The deletion pass in progress, so periodic passes never overlap. */
@@ -1558,7 +1549,7 @@ export class FleetCoordinator {
         continue;
       }
       if (row.deliver === "steer") {
-        if (row.abort === 1 && !this.endpointIsIdle(endpoint)) {
+        if (row.abort === 1 && !this.idleReads.read(endpoint)) {
           // Abort the active turn first; the message stays pending and starts
           // a new turn once the aborted turn has settled (spec 3.2). The poll
           // loop retries; the abort is requested once per message.
@@ -1594,7 +1585,7 @@ export class FleetCoordinator {
         continue;
       }
       const busy =
-        !this.endpointIsIdle(endpoint) || this.deliveringFollowUp.has(endpoint.sessionId);
+        !this.idleReads.read(endpoint) || this.deliveringFollowUp.has(endpoint.sessionId);
       if (prepared.kind === "builtin") {
         // Built-ins apply directly and never start a turn, but followUp still
         // waits for idle (spec 3.2: idle-gated followUp built-ins).
@@ -1636,28 +1627,6 @@ export class FleetCoordinator {
       this.markRejected(row.message_id, "target session does not support built-in commands");
     }
     return handled;
-  }
-
-  /**
-   * An endpoint's idle report. A stale host context throws instead of reporting,
-   * so an unknown state counts as `running`, reported once until a read succeeds
-   * (specs/session-store.md#session-records): no caller throws either way.
-   */
-  private endpointIsIdle(endpoint: FleetEndpoint): boolean {
-    try {
-      const idle = endpoint.isIdle();
-      this.idleReadFailed.delete(endpoint.sessionId);
-      return idle;
-    } catch (error) {
-      if (!this.idleReadFailed.has(endpoint.sessionId)) {
-        this.idleReadFailed.add(endpoint.sessionId);
-        notifyEndpoint(
-          endpoint,
-          `pi-dent: Fleet could not read whether session ${endpoint.sessionId} is idle: ${errorMessage(error)}`,
-        );
-      }
-      return false;
-    }
   }
 
   /**
@@ -1935,7 +1904,7 @@ export class FleetCoordinator {
     if (endpoint) {
       // A delivered followUp still awaiting its turn start makes the session
       // running, as its record and the listing read it (specs/session-store.md#session-records).
-      return !this.endpointIsIdle(endpoint) || this.deliveringFollowUp.has(session.sessionId)
+      return !this.idleReads.read(endpoint) || this.deliveringFollowUp.has(session.sessionId)
         ? "running"
         : "idle";
     }
@@ -2123,7 +2092,7 @@ export class FleetCoordinator {
       row.hidden === 1 || parentSessionId !== undefined
         ? "running"
         : endpoint
-          ? !this.endpointIsIdle(endpoint) || this.deliveringFollowUp.has(sessionId)
+          ? !this.idleReads.read(endpoint) || this.deliveringFollowUp.has(sessionId)
             ? "running"
             : "idle"
           : row.state === "running"
@@ -2153,7 +2122,7 @@ export class FleetCoordinator {
   private syncStates(): void {
     for (const [sessionId, endpoint] of this.endpoints) {
       const state: FleetSessionState =
-        !this.endpointIsIdle(endpoint) || this.deliveringFollowUp.has(sessionId)
+        !this.idleReads.read(endpoint) || this.deliveringFollowUp.has(sessionId)
           ? "running"
           : "idle";
       const row = this.db
