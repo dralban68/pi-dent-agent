@@ -15,7 +15,11 @@ import {
   readConfigDetailed,
   unknownKeysMessage,
 } from "./config.ts";
-import { parsePluginDependencies, type PluginDependencies } from "./plugin-dependencies.ts";
+import {
+  isHttpsUrl,
+  parsePluginDependencies,
+  type PluginDependencies,
+} from "./plugin-dependencies.ts";
 import { type Diagnostic, errorCode, errorMessage, isPlainObject } from "./util.ts";
 
 /**
@@ -98,17 +102,6 @@ function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function isValidHttpsUrl(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || /\s/.test(value)) return false;
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "https:" && parsed.hostname !== "";
-    // ast-grep-ignore: no-catch-return-silently -- probe whose miss is the answer: a url that does not parse is invalid, and the caller reports the entry as skipped
-  } catch {
-    return false;
-  }
-}
-
 function isValidOAuthCallbackUrl(value: unknown): value is string {
   if (typeof value !== "string" || value.length === 0 || /\s/.test(value)) return false;
   try {
@@ -167,7 +160,7 @@ function parseMcpServers(
         message: `plugins: ${manifestPath}: mcpServers.${name}: unknown keys ${unknown.join(", ")} ignored`,
       });
     }
-    if (!isValidHttpsUrl(value.url)) {
+    if (!isHttpsUrl(value.url)) {
       diagnostics.push({
         level: "warning",
         message: `plugins: ${manifestPath}: mcpServers.${name}: url must be a valid https URL with non-empty host and no whitespace; skipped`,

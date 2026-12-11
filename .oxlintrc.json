@@ -169,7 +169,7 @@
     {
       "files": ["lib/plugins.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 902, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 897, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
