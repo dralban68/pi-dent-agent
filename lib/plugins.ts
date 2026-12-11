@@ -838,8 +838,8 @@ export class LivePluginCatalog {
   report(diagnostic: Diagnostic): void {
     if (this.reportDiagnostic === undefined) return;
     try {
-      // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed host notify
       this.reportDiagnostic(diagnostic);
+      // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed host notify
     } catch {
       // A failed notification must not take the surface down, and neither may a stderr line, which
       // would corrupt the prompt an interactive terminal UI draws (specs/plugin-ui.md#tool-proxy).
