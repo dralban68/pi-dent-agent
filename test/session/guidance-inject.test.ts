@@ -157,7 +157,9 @@ const laterBillingText = childGuidance(guidance, available, billingViewOf(9, 40)
 const staleText =
   "Model billing:\n- anthropic/claude-3-5-haiku: [$9/$9; unknown]\n\nChoose by stated use first";
 
-test("the deferred injection carries the guidance billing text alone", () => {
+test("the content is the guidance billing text, a blank line, then the rules", () => {
+  // specs/model-guidance.md#guidance-message: items 1 and 2 are the guidance billing text, item 3
+  // the rules.
   assert.match(
     billingText,
     /^Model billing:\n- anthropic\/claude-3-5-haiku: \[\$5\/\$25; unknown\]/u,
@@ -168,6 +170,8 @@ test("the deferred injection carries the guidance billing text alone", () => {
 });
 
 test("the billing text is not injected while the branch already carries it", () => {
+  // specs/model-guidance.md#guidance-message: the deferred injection is skipped when the latest
+  // message's text begins with the guidance billing text.
   assert.equal(billingTextToInject(guidance, available, [], billing), billingText);
   assert.equal(billingTextToInject(guidance, available, rulesMessage, billing), billingText);
   assert.equal(billingTextToInject(guidance, available, billingMessage, billing), undefined);
@@ -185,6 +189,8 @@ test("the billing text is not injected while the branch already carries it", () 
 });
 
 test("the rules and the billing text as two messages are not injected again", () => {
+  // specs/model-guidance.md#guidance-message: with the rules in effect, only the billing text the
+  // latest message lacks goes out.
   assert.equal(
     guidanceToInject(guidance, available, model, [...rulesMessage, ...billingMessage], billing),
     undefined,
@@ -273,7 +279,7 @@ test("the rules count from the newest message that carries them, past the billin
       guidance,
       available,
       model,
-      [...message(`${staleText}\n\nverify fast model output`), ...billingMessage],
+      [...message(`${laterBillingText}\n\nverify fast model output`), ...billingMessage],
       billing,
     ),
     undefined,
@@ -289,6 +295,40 @@ test("the rules count from the newest message that carries them, past the billin
     ),
     billingContent,
     "the rules two messages back are not in effect after another one",
+  );
+});
+
+test("a model whose rules are the tail of those in effect receives its own", () => {
+  // specs/model-guidance.md#guidance-message: a text carries the rules only when it is them, or a
+  // billing text, a blank line, then exactly them; a tail of the rules carried is not them.
+  const twoRules: ModelGuidance = {
+    entries: guidance.entries,
+    rules: [
+      { match: /^p\/a$/u, rule: "R1 only for a" },
+      { match: /.*/u, rule: "R2 for all" },
+    ],
+  };
+  const first = message(guidanceContent(twoRules, available, "p/a", billing));
+  assert.equal(
+    guidanceToInject(twoRules, available, "p/b", first, billing),
+    `${billingText}\n\nR2 for all`,
+    "with a billing text",
+  );
+  assert.equal(
+    guidanceToInject(twoRules, available, "p/b", message("R1 only for a\n\nR2 for all")),
+    "R2 for all",
+    "without a billing text",
+  );
+  assert.equal(
+    guidanceToInject(
+      twoRules,
+      available,
+      "p/b",
+      [...first, ...message(`${billingText}\n\nR2 for all`)],
+      billing,
+    ),
+    undefined,
+    "its own rules after the billing text are in effect",
   );
 });
 
@@ -328,8 +368,19 @@ test("a model whose rules are none is told those in effect do not apply", () => 
   );
   assert.equal(
     guidanceToInject(guidance, available, other, message(notice), billing),
-    undefined,
-    "the notice alone is the latest message",
+    `${billingText}\n\n${notice}`,
+    "the notice alone is the latest message: the billing text it lacks goes out with it",
+  );
+  assert.equal(
+    guidanceToInject(
+      guidance,
+      available,
+      other,
+      message(`${laterBillingText}\n\n${notice}`),
+      billing,
+    ),
+    `${billingText}\n\n${notice}`,
+    "the notice after other billing data: the new billing text goes out with it",
   );
   assert.equal(
     guidanceToInject(guidance, available, other, rulesMessage),

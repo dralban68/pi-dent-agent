@@ -67,11 +67,14 @@ function rulesCarrier(texts: readonly string[], note: string | undefined): strin
 
 /**
  * Whether a content's rules are those in effect (specs/model-guidance.md#guidance-message): the
- * newest message that is not the billing text alone carries them, either on their own or after the
- * billing text they were appended to.
+ * newest message that is not the billing text alone carries exactly them, either on their own or
+ * after a billing text, which ends at the first billing note followed by a blank line.
  */
-function rulesInEffect(carrier: string | undefined, rules: string): boolean {
-  return carrier !== undefined && (carrier === rules || carrier.endsWith(`\n\n${rules}`));
+function rulesInEffect(carrier: string | undefined, rules: string, note: string): boolean {
+  if (carrier === undefined) return false;
+  if (carrier === rules) return true;
+  const end = carrier.indexOf(`${note}\n\n`);
+  return end !== -1 && carrier.slice(end + note.length + 2) === rules;
 }
 
 /**
@@ -109,7 +112,7 @@ export function guidanceToInject(
   // saw would keep applying to it.
   if (rules === "" && carrier !== undefined && model !== undefined && guidance.rules.length > 0) {
     const text = noRulesText(model);
-    if (latest !== undefined && latest.endsWith(text)) {
+    if (latest !== undefined && latest.endsWith(text) && latest.startsWith(content)) {
       return undefined;
     }
     return content === "" ? text : `${content}\n\n${text}`;
@@ -134,7 +137,7 @@ export function guidanceToInject(
   if (rules === "") {
     return billingOnBranch ? undefined : content;
   }
-  if (!rulesInEffect(carrier, rules)) {
+  if (note === undefined || !rulesInEffect(carrier, rules, note)) {
     return content;
   }
   // The rules are on the branch already: the billing text it lacks goes out on its own.
