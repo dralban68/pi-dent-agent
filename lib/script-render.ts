@@ -62,6 +62,27 @@ interface RenderState {
   truncatedStrings: TruncatedString[];
 }
 
+/**
+ * Renders a non-empty array or object: the circular check, then one indented line per member from
+ * `members`, between `open` and `close`.
+ */
+function renderMembers(
+  value: object,
+  open: string,
+  close: string,
+  indent: number,
+  ancestors: Set<object>,
+  members: (pad: string) => string[],
+): string {
+  if (ancestors.has(value)) return "[Circular]";
+  ancestors.add(value);
+  const pad = "  ".repeat(indent + 1);
+  const closePad = "  ".repeat(indent);
+  const parts = members(pad);
+  ancestors.delete(value);
+  return `${open}\n${parts.join(",\n")}\n${closePad}${close}`;
+}
+
 function renderValue(
   value: unknown,
   path: (string | number)[],
@@ -89,33 +110,27 @@ function renderValue(
   if (typeof value === "symbol") return String(value);
   if (Array.isArray(value)) {
     if (value.length === 0) return "[]";
-    if (ancestors.has(value)) return "[Circular]";
-    ancestors.add(value);
-    const pad = "  ".repeat(indent + 1);
-    const closePad = "  ".repeat(indent);
-    const parts: string[] = [];
-    for (let i = 0; i < value.length; i++) {
-      parts.push(`${pad}${renderValue(value[i], [...path, i], state, indent + 1, ancestors)}`);
-    }
-    ancestors.delete(value);
-    return `[\n${parts.join(",\n")}\n${closePad}]`;
+    return renderMembers(value, "[", "]", indent, ancestors, (pad) => {
+      const parts: string[] = [];
+      for (let i = 0; i < value.length; i++) {
+        parts.push(`${pad}${renderValue(value[i], [...path, i], state, indent + 1, ancestors)}`);
+      }
+      return parts;
+    });
   }
   if (typeof value === "object") {
     if (isPlainObject(value)) {
       const entries = Object.entries(value);
       if (entries.length === 0) return "{}";
-      if (ancestors.has(value)) return "[Circular]";
-      ancestors.add(value);
-      const pad = "  ".repeat(indent + 1);
-      const closePad = "  ".repeat(indent);
-      const parts: string[] = [];
-      for (const [key, val] of entries) {
-        parts.push(
-          `${pad}${JSON.stringify(key)}: ${renderValue(val, [...path, key], state, indent + 1, ancestors)}`,
-        );
-      }
-      ancestors.delete(value);
-      return `{\n${parts.join(",\n")}\n${closePad}}`;
+      return renderMembers(value, "{", "}", indent, ancestors, (pad) => {
+        const parts: string[] = [];
+        for (const [key, val] of entries) {
+          parts.push(
+            `${pad}${JSON.stringify(key)}: ${renderValue(val, [...path, key], state, indent + 1, ancestors)}`,
+          );
+        }
+        return parts;
+      });
     }
     // Non-plain object (Date, Map, Set, class instance, ...): render meaningfully.
     return inspect(value);
