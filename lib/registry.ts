@@ -12,7 +12,7 @@ import {
   type TaskRow,
 } from "./task-row.ts";
 import { shortUuid, errorMessage } from "./util.ts";
-import { currentHostTags, NO_TAGS, type TaskTags } from "./task-tags.ts";
+import { hostTagsOfCall, NO_TAGS, type TaskTags } from "./task-tags.ts";
 
 /**
  * Extension-owned task registry per specs/task-registry.md: per-session store
@@ -76,7 +76,8 @@ export interface TaskObserver {
 /**
  * Where a registered row's tags come from (specs/task-registry.md#tags): the task row whose ledger
  * row is its parent row ([task-ledger.md, parent row](../../specs/task-ledger.md#parent-row)),
- * whether or not the task ledger is usable; without one, the host tags of the plugin UI call.
+ * whether or not the task ledger is usable; without one, the host tags of the plugin UI tool call
+ * that registers it, by its tool call ID.
  */
 export interface TagSource {
   /** The parent row of a row registered by `toolCallId`, or none. */
@@ -204,11 +205,11 @@ export class TaskRegistry {
 
   /**
    * The tags of a row registered by `toolCallId` (specs/task-registry.md#tags): every tag of its
-   * parent row when it has one, else the host tags of the plugin UI call now executing.
+   * parent row when it has one, else the host tags of the plugin UI tool call `toolCallId`.
    */
   private tagsFor(toolCallId: string | undefined): TaskTags {
     const parent = this.tags?.parentRow(toolCallId);
-    return parent === undefined ? (currentHostTags() ?? NO_TAGS) : { ...parent.tags };
+    return parent === undefined ? (hostTagsOfCall(toolCallId) ?? NO_TAGS) : { ...parent.tags };
   }
 
   /** The row with the given taskId, or none (specs/task-registry.md#operations `get`). */

@@ -30,7 +30,7 @@ import {
   type SessionToolInfo,
   type UiCallableTool,
 } from "./plugin-ui/callable-tool.ts";
-import { hostTagsOf, withHostTags, type TaskTags } from "./task-tags.ts";
+import { hostTagsOf, withHostTagCall, type TaskTags } from "./task-tags.ts";
 
 export {
   asUiCallableTool,
@@ -274,7 +274,6 @@ export class PluginUiController {
     }
     const unavailableNames = [...unavailableSet].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
-    let callSeq = 0;
     /** The last MCP failure a tool call of this run raised (specs/plugin-ui.md#ui-feed). */
     let mcpFailure: McpFailure | undefined;
     /** Record a rejection's MCP failure when it names a server (specs/plugin-ui.md#ui-feed). */
@@ -293,17 +292,15 @@ export class PluginUiController {
     ): Promise<ToolCallReply> => {
       const directTool = directMap.get(name);
       if (directTool !== undefined) {
-        const toolCallId = `ui:${id}/${++callSeq}`;
         return callBoundTool(
           directTool,
           args,
           async (_toolName, toolArgs, options) => {
             try {
-              return await directTool.execute(
-                toolCallId,
-                toolArgs,
-                options.signal,
-                ctx.toolContext,
+              // A task this tool call registers carries the host tags of the call, by its tool
+              // call ID and only while it executes (specs/plugin-ui.md#tool-functions).
+              return await withHostTagCall(id, hostTags, (toolCallId) =>
+                directTool.execute(toolCallId, toolArgs, options.signal, ctx.toolContext),
               );
             } catch (error) {
               return {
@@ -444,9 +441,7 @@ export class PluginUiController {
         mcpFailure?.server === undefined
           ? undefined
           : { code: mcpFailure.code, server: mcpFailure.server },
-      call: async (name, args, callSignal) =>
-        // A task this call starts carries the host tags of the call (specs/plugin-ui.md#tool-functions).
-        remember(await withHostTags(hostTags, () => invoke(name, args, callSignal))),
+      call: async (name, args, callSignal) => remember(await invoke(name, args, callSignal)),
     };
   }
 

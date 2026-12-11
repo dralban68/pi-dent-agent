@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { isPlainObject } from "./util.ts";
 
 /**
@@ -65,30 +64,54 @@ export function parseTags(value: unknown): Record<string, string> | undefined {
   return tags;
 }
 
-const HOST_TAGS_STORE = Symbol.for("pi-dent.task-tags.host-tags");
+const HOST_TAG_CALLS = Symbol.for("pi-dent.task-tags.host-tag-calls");
 
-/**
- * The host tags of the plugin UI call whose tool call executes now, whichever module copy set
- * them: one store per process, as the ledger order is (specs/task-ledger.md#concurrent-access).
- */
-function hostTagStore(): AsyncLocalStorage<TaskTags> {
-  const existing: unknown = Reflect.get(globalThis, HOST_TAGS_STORE);
-  if (existing instanceof AsyncLocalStorage) return existing;
-  const store = new AsyncLocalStorage<TaskTags>();
-  Reflect.set(globalThis, HOST_TAGS_STORE, store);
-  return store;
+/** The host tags of every plugin UI tool call now executing, by its tool call ID. */
+interface HostTagCalls {
+  readonly tags: Map<string, TaskTags>;
+  /** The ordinal of the last tool call ID handed out. */
+  seq: number;
+}
+
+function isHostTagCalls(value: unknown): value is HostTagCalls {
+  return isPlainObject(value) && value.tags instanceof Map && typeof value.seq === "number";
 }
 
 /**
- * Run `body` with `tags` as the host tags of the plugin UI call now executing, so a task row
- * `body` registers through `Agent`, `Bash`, or `Fleet` carries them
- * (specs/plugin-ui.md#tool-functions). A task a later turn starts outside `body` carries none.
+ * The host tag calls of the process, whichever module copy recorded them: a registry of one copy
+ * reads what a plugin UI controller of another recorded, and tool call IDs stay unique across them.
  */
-export function withHostTags<T>(tags: TaskTags, body: () => T): T {
-  return hostTagStore().run(tags, body);
+function hostTagCalls(): HostTagCalls {
+  const existing: unknown = Reflect.get(globalThis, HOST_TAG_CALLS);
+  if (isHostTagCalls(existing)) return existing;
+  const calls: HostTagCalls = { tags: new Map(), seq: 0 };
+  Reflect.set(globalThis, HOST_TAG_CALLS, calls);
+  return calls;
 }
 
-/** The host tags of the plugin UI call executing on this async chain, or none outside one. */
-export function currentHostTags(): TaskTags | undefined {
-  return hostTagStore().getStore();
+/**
+ * Run one tool call of the plugin UI call `uiId` under a fresh tool call ID `ui:<uiId>/<n>`,
+ * recording `tags` for that ID until `body` settles, so a task row the tool call registers by that
+ * ID carries them (specs/plugin-ui.md#tool-functions). Only the ID carries them: a task a later
+ * turn, timer or notification starts registers under another ID, and carries none.
+ */
+export async function withHostTagCall<T>(
+  uiId: string,
+  tags: TaskTags,
+  body: (toolCallId: string) => Promise<T>,
+): Promise<T> {
+  const calls = hostTagCalls();
+  calls.seq += 1;
+  const toolCallId = `ui:${uiId}/${calls.seq}`;
+  calls.tags.set(toolCallId, tags);
+  try {
+    return await body(toolCallId);
+  } finally {
+    calls.tags.delete(toolCallId);
+  }
+}
+
+/** The host tags of the plugin UI tool call `toolCallId` while it executes, or none. */
+export function hostTagsOfCall(toolCallId: string | undefined): TaskTags | undefined {
+  return toolCallId === undefined ? undefined : hostTagCalls().tags.get(toolCallId);
 }
