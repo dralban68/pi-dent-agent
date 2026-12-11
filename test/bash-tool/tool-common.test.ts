@@ -38,16 +38,21 @@ test("progress lines: the pending line is bounded, so a chunk costs O(chunk)", (
 });
 
 test(
-  "killTreeWindows: a taskkill that cannot start does not escape as an uncaught exception",
+  "killTreeWindows: a taskkill that cannot start is reported and does not escape as an uncaught exception",
   { skip: process.platform === "win32" ? "taskkill exists on Windows" : false },
   async () => {
     const uncaught: unknown[] = [];
+    const reports: string[] = [];
     const onUncaught = (error: unknown) => uncaught.push(error);
     process.on("uncaughtException", onUncaught);
     try {
-      killTreeWindows(process.pid);
+      killTreeWindows(process.pid, (message) => {
+        reports.push(message);
+      });
       await new Promise((res) => setTimeout(res, 300));
       assert.deepEqual(uncaught, [], `no uncaught exception: ${String(uncaught[0])}`);
+      assert.equal(reports.length, 1, reports.join("\n"));
+      assert.match(reports[0] ?? "", /process termination failed: spawn taskkill/);
     } finally {
       process.off("uncaughtException", onUncaught);
     }
