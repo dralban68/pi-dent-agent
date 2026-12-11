@@ -2470,6 +2470,7 @@ interface MergeEntry {
 }
 
 /** Evaluate the call's hits in the call's order (specs/search-tool.md#evaluation). */
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: Search hit evaluation
 export async function evaluate(call: Call): Promise<FindEvaluation> {
   const newest = call.settings.order === "newest";
   const limit = call.settings.limit ?? FIND_LIMIT;

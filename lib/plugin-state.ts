@@ -476,6 +476,7 @@ function snapshotOf(entries: Record<string, unknown>): Map<string, string> {
  * at watch start are snapshotted and not emitted; subsequent changes from both
  * own-process and cross-process writes emit in ascending UTF-16 code-unit order.
  */
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: plugin state watcher
 export function watchPluginState(
   target: PluginStateTarget,
   listener: PluginStateChangeListener,

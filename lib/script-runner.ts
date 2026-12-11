@@ -194,11 +194,13 @@ function groupIsEmpty(pid: number): boolean {
   }
 }
 
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: script run lifecycle
 export function runScript(req: ScriptRunRequest): ScriptRunHandle {
   let cancel: (reason: "killed" | "aborted") => void = () => {};
   /** The run's start; absent until the run is created. */
   let started: number | undefined;
   let stderrLine: (line: string) => boolean = () => false;
+  // oxlint-disable-next-line max-lines-per-function -- accepted size debt: script run promise executor
   const promise = new Promise<ScriptRunResult>((resolve) => {
     /** Whether the result was built: nothing reaches the capture after it. */
     let finished = false;

@@ -797,6 +797,7 @@ export interface AskUserRuntimeOptions {
   env?: Readonly<Record<string, string | undefined>>;
 }
 
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: ask-user runtime closure
 export function askUserRuntime(options: AskUserRuntimeOptions = {}): AskUserRuntime {
   const createEditor = options.editor ?? hostEditor;
   const sessions = new Map<string, AskSession>();

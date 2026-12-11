@@ -201,6 +201,7 @@ function listPluginScripts(root: string, diagnostics: Diagnostic[]): InventoryRe
  * diagnostics belonging to no candidate. Synchronous; changes nothing on disk, registers
  * nothing with the host, imports and runs no plugin file, and reports nothing through the host.
  */
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: plugin inventory reader
 export function readPluginInventory(cwd: string): PluginInventory {
   if (typeof cwd !== "string" || !isAbsolute(cwd)) {
     throw new Error("readPluginInventory: cwd must be an absolute path");

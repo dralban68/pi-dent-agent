@@ -359,6 +359,7 @@ export class PluginUiController {
     return [...names];
   }
 
+  // oxlint-disable-next-line max-lines-per-function -- accepted size debt: plugin UI run tools builder
   private buildRunTools(id: string, ctx: PluginUiCommandContext): ScriptRunTools | undefined {
     if (!this.toolDeps) return undefined;
     const allow = this.toolDeps.toolsAllow?.() ?? DEFAULT_TOOLS_ALLOW;
@@ -415,6 +416,7 @@ export class PluginUiController {
       }
       return reply;
     };
+    // oxlint-disable-next-line max-lines-per-function -- accepted size debt: plugin UI tool invoke
     const invoke = async (
       name: string,
       args: unknown,
@@ -611,6 +613,7 @@ export class PluginUiController {
     }
   }
 
+  // oxlint-disable-next-line max-lines-per-function -- accepted size debt: plugin UI run handler
   private handleRun(rawJson: string, ctx: PluginUiCommandContext): void {
     let parsed: unknown;
     try {

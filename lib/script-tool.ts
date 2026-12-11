@@ -380,6 +380,7 @@ function describeWithHostPackages(): string {
   return scriptDescription(Object.keys(host.aliases), host.notes);
 }
 
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: Script tool definition
 export function makeScriptTool(deps: ScriptToolDeps) {
   return defineTool({
     name: "Script",
@@ -390,6 +391,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
     parameters: scriptParameterSchema,
     // specs/script-tool.md#bound-tools: a call can reach every callable tool.
     reachesTools: () => "all",
+    // oxlint-disable-next-line max-lines-per-function -- accepted size debt: Script tool execute
     async execute(
       toolCallId: string,
       params: ScriptToolParams,

@@ -1802,6 +1802,7 @@ export class DispatchEngine {
   }
 
   /** One Agent invocation. */
+  // oxlint-disable-next-line max-lines-per-function -- accepted size debt: Agent invocation
   async dispatch(call: DispatchCall): Promise<ToolResult> {
     const { host } = call;
     // Reassignable so a `resume` task ID can be replaced by its session path (specs/agent-tool.md#resume).
@@ -2130,6 +2131,7 @@ export class DispatchEngine {
     return undefined;
   }
 
+  // oxlint-disable-next-line max-lines-per-function -- accepted size debt: dispatch plan resolution
   private resolvePlan(
     params: AgentToolParams,
     host: HostSession,
@@ -2363,6 +2365,7 @@ export class DispatchEngine {
   }
 
   /** One dispatch, from child session creation to settlement. */
+  // oxlint-disable-next-line max-lines-per-function -- accepted size debt: dispatch lifecycle
   private async runDispatch(
     registry: TaskRegistry,
     registryRow: AgentTaskRow,
@@ -3056,6 +3059,7 @@ export class DispatchEngine {
       sessionPath = session.sessionFile;
       if (sessionPath) registry.amend(registryRow, { sessionPath });
 
+      // oxlint-disable-next-line max-lines-per-function -- accepted size debt: child session event subscriber
       unsubscribe = session.subscribe((event) => {
         // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- default: an event type this extension does not track only re-arms the idle timer
         switch (event.type) {
