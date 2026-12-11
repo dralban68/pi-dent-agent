@@ -374,16 +374,16 @@ const scriptDent = Object.freeze({
   ...(data.uiCall === true ? { ui: Object.freeze({ send: sendUiMessage }) } : {}),
   ...(scriptState === undefined ? {} : { state: scriptState }),
 });
-Object.defineProperty(globalThis, "tools", {
-  value: scriptTools,
-  writable: true,
-  configurable: true,
-});
-Object.defineProperty(globalThis, "dent", {
-  value: scriptDent,
-  writable: true,
-  configurable: true,
-});
+/**
+ * An own property that stays writable and configurable, for a global or builtin member the worker
+ * replaces in place (specs/script-tool.md#execution-model).
+ */
+function defineWritable(target: object, name: string, value: unknown): void {
+  Object.defineProperty(target, name, { value, writable: true, configurable: true });
+}
+
+defineWritable(globalThis, "tools", scriptTools);
+defineWritable(globalThis, "dent", scriptDent);
 
 // --- cwd-observing process proxy --------------------------------------------
 let cwd = data.cwd;
@@ -762,21 +762,9 @@ void (async () => {
   // lockstep, including the entry proxy's cwd/chdir.
   const realProcess: NodeJS.Process = nativeRequire("node:process");
   const scriptExit = (code?: number) => postExit(code);
-  Object.defineProperty(realProcess, "cwd", {
-    value: () => cwd,
-    configurable: true,
-    writable: true,
-  });
-  Object.defineProperty(realProcess, "chdir", {
-    value: changeDir,
-    configurable: true,
-    writable: true,
-  });
-  Object.defineProperty(realProcess, "exit", {
-    value: scriptExit,
-    configurable: true,
-    writable: true,
-  });
+  defineWritable(realProcess, "cwd", () => cwd);
+  defineWritable(realProcess, "chdir", changeDir);
+  defineWritable(realProcess, "exit", scriptExit);
   // stdout/stderr: patch the `write` method ON THE REAL STREAM OBJECTS rather
   // than replacing the properties — the worker realm's internals read private
   // symbols such as `process.stdout[kStdioWantsMoreDataCallback]`, which a
@@ -785,11 +773,7 @@ void (async () => {
     stream: typeof process.stdout | typeof process.stderr,
     type: "stdout" | "stderr",
   ): void => {
-    Object.defineProperty(stream, "write", {
-      value: captureWrite(type),
-      configurable: true,
-      writable: true,
-    });
+    defineWritable(stream, "write", captureWrite(type));
   };
   patchWrite(realProcess.stdout, "stdout");
   patchWrite(realProcess.stderr, "stderr");
