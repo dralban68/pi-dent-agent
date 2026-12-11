@@ -1,14 +1,6 @@
 {
   "version": 1,
   "suppressions": {
-    "lib/plugins.ts": {
-      "types": {
-        "PluginCommand": {},
-        "PluginManifest": {},
-        "PluginMcpOAuth": {},
-        "PluginMcpServer": {}
-      }
-    },
     "lib/registry.ts": {
       "exports": {
         "RegistryNotLiveError": {}
