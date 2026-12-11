@@ -10,7 +10,12 @@ import { resolveCwdParam } from "./cwd-param.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { type LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
 import { runScript, type ScriptRunHandle, type ScriptRunResult } from "./script-runner.ts";
-import { type BackgroundToolDeps, settleInBackground } from "./background.ts";
+import {
+  type BackgroundToolDeps,
+  settledResult,
+  settleInBackground,
+  settleRunRow,
+} from "./background.ts";
 import { callBoundTool } from "./script-tool-calls.ts";
 import { lookupPlugin } from "./lookup.ts";
 import { ScriptToolLog } from "./script-tool-log.ts";
@@ -574,11 +579,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
           const formatted = formatResult(result, outputPath, toolCallsOf(), row.browserKill);
           emitThrown(formatted.thrown);
           appendOutput(formatted.suffix);
-          registry.settle(row, {
-            status: settleStatus(result.exitReason),
-            result: formatted.text,
-            resultPath: outputPath,
-          });
+          settleRunRow(registry, row, settleStatus(result.exitReason), formatted.text, outputPath);
           return formatted;
         };
         const handle: ScriptRunHandle = killedBeforeRun
@@ -599,11 +600,11 @@ export function makeScriptTool(deps: ScriptToolDeps) {
 
         if (!background) {
           const formatted = settleRun(await handle.promise);
-          return {
-            content: [{ type: "text", text: formatted.text }],
-            details: { taskId: row.taskId, outputPath, ...formatted.details },
-            ...(formatted.isError ? { isError: true } : {}),
-          };
+          return settledResult(
+            formatted.text,
+            { taskId: row.taskId, outputPath, ...formatted.details },
+            formatted.isError,
+          );
         }
 
         settleInBackground(handle.promise, registry, row, "Script", settleRun);

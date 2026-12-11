@@ -9,7 +9,12 @@ import { Type, type Static } from "typebox";
 import type { ToolResult } from "./engine.ts";
 import type { HostSession } from "./host.ts";
 import type { BashTaskRow } from "./registry.ts";
-import { type BackgroundToolDeps, settleInBackground } from "./background.ts";
+import {
+  type BackgroundToolDeps,
+  settledResult,
+  settleInBackground,
+  settleRunRow,
+} from "./background.ts";
 import { resolveCwdParam } from "./cwd-param.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { renderCardCall } from "./tool-card.ts";
@@ -866,20 +871,16 @@ export function makeBashTool(deps: BashToolDeps) {
           params.command,
           row.browserKill,
         );
-        registry.settle(row, {
-          status: taskStatusOf(outcome),
-          result: formatted.body,
-          resultPath: outputPath,
-        });
+        settleRunRow(registry, row, taskStatusOf(outcome), formatted.body, outputPath);
         return formatted;
       };
       if (!background) {
         const formatted = settleRun(await run.promise);
-        return {
-          content: [{ type: "text", text: formatted.body }],
-          details: { taskId: row.taskId, ...formatted.details },
-          ...(formatted.isError ? { isError: true } : {}),
-        };
+        return settledResult(
+          formatted.body,
+          { taskId: row.taskId, ...formatted.details },
+          formatted.isError,
+        );
       }
 
       settleInBackground(run.promise, registry, row, "Bash", settleRun);
