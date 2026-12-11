@@ -90,17 +90,26 @@ function literal(value: unknown): string {
     : "Json";
 }
 
+/**
+ * The members joined with the operator of `kind`: a member of the other operator is parenthesized, and a single
+ * member stands alone. Undefined when there are no members.
+ */
+function joinMembers(members: readonly Typed[], kind: "union" | "intersection"): Typed | undefined {
+  const [only] = members;
+  if (only === undefined) return undefined;
+  if (members.length === 1) return only;
+  const other = kind === "union" ? "intersection" : "union";
+  const texts = members.map((m) => (m.kind === other ? `(${m.text})` : m.text));
+  return { text: texts.join(kind === "union" ? " | " : " & "), kind };
+}
+
 /** A union of member texts: duplicates dropped, intersections parenthesized; `never` when empty. */
 function union(members: readonly Typed[]): Typed {
   const kept: Typed[] = [];
   for (const member of members) {
     if (!kept.some((k) => k.text === member.text)) kept.push(member);
   }
-  const [only] = kept;
-  if (only === undefined) return atom("never");
-  if (kept.length === 1) return only;
-  const texts = kept.map((m) => (m.kind === "intersection" ? `(${m.text})` : m.text));
-  return { text: texts.join(" | "), kind: "union" };
+  return joinMembers(kept, "union") ?? atom("never");
 }
 
 function unsupportedSuffix(schema: Record<string, unknown>): string {
@@ -161,11 +170,7 @@ function baseType(schema: Record<string, unknown>, ctx: TypingContext): Typed {
   }
   if (Object.hasOwn(schema, "allOf")) {
     const members = (arrayOf(schema, "allOf") ?? []).map((member) => typeOf(member, ctx));
-    const [only] = members;
-    if (only === undefined) return atom("Json");
-    if (members.length === 1) return only;
-    const texts = members.map((m) => (m.kind === "union" ? `(${m.text})` : m.text));
-    return { text: texts.join(" & "), kind: "intersection" };
+    return joinMembers(members, "intersection") ?? atom("Json");
   }
   const type = schema.type;
   if (Array.isArray(type)) {
