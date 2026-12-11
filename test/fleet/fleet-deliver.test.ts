@@ -1107,3 +1107,52 @@ test("reports a throwing isIdle read once until a read succeeds, and keeps the s
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// specs/session-store.md#session-records: when the host's notify throws too, the report goes to stderr once.
+test("writes a stale endpoint's idle-read failure to stderr once when notify throws too", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-dent-fleet-idle-stale-"));
+  const stderrWrite = process.stderr.write;
+  let stderr = "";
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderr += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    const fleet = new FleetCoordinator(emptyBoot(dir), { dbPath: join(dir, "fleet.sqlite") });
+    fleet.registerEndpoint(
+      {
+        sessionId: "target-dead",
+        cwd: () => dir,
+        isIdle: () => {
+          throw new Error("This extension ctx is stale");
+        },
+        abortTurn: () => {},
+        deliverTurn: () => {},
+        notify: () => {
+          throw new Error("This extension ctx is stale");
+        },
+      },
+      "idle",
+    );
+    registerSender(fleet, "sender-dead", dir);
+    const tool = makeFleetTool({ fleet, hostProvider: () => stubHost("sender-dead", dir) });
+    for (const body of ["one", "two", "three"]) {
+      const res = await tool.execute(
+        "tc",
+        { action: "send", target: "target-dead", body } as never,
+        undefined,
+        undefined,
+        undefined as never,
+      );
+      assert.equal(res.details.status, "pending", "a stale session stays running");
+    }
+    assert.equal(
+      stderr,
+      "pi-dent: Fleet could not read whether session target-dead is idle: This extension ctx is stale\n",
+    );
+    fleet.close();
+  } finally {
+    process.stderr.write = stderrWrite;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
