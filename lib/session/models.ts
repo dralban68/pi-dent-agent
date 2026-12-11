@@ -1,31 +1,66 @@
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRef } from "../billing-text.ts";
+import type { BootSnapshot } from "../engine.ts";
 import {
   type ModelGuidance,
   guidanceActive,
   guidedModels,
   modelCatalog,
 } from "../model-guidance.ts";
-import { serializeDescriptor } from "../model-string.ts";
+import {
+  ModelStringError,
+  resolveContextFromConfig,
+  resolveModelString,
+  serializeDescriptor,
+} from "../model-string.ts";
 import { VIRTUAL_MODEL_API, checkProviderCredentials } from "../providers/credentials.ts";
+
+interface ReachableModels {
+  boot: BootSnapshot;
+  active: ModelRef | undefined;
+  modelClasses: Record<string, string>;
+}
+
+// specs/session-tool.md#result
+function reachableModels(
+  inventory: readonly Model<Api>[],
+  guidance: ModelGuidance,
+  reach: ReachableModels,
+) {
+  const selectors = [
+    ...Object.values(reach.modelClasses),
+    ...reach.boot.agents.map((agent) => agent.model),
+  ];
+  const ctx = resolveContextFromConfig(reach.boot.config, inventory);
+  const keys = new Set(
+    guidedModels(guidance, inventory).map((model) => `${model.provider}/${model.id}`),
+  );
+  if (reach.active) keys.add(`${reach.active.provider}/${reach.active.id}`);
+  for (const selector of selectors) {
+    if (selector === undefined) continue;
+    try {
+      const { model } = resolveModelString(selector, ctx);
+      keys.add(`${model.provider}/${model.id}`);
+    } catch (error) {
+      if (!(error instanceof ModelStringError)) throw error;
+    }
+  }
+  return inventory.filter(
+    (model) => model.api !== VIRTUAL_MODEL_API && keys.has(`${model.provider}/${model.id}`),
+  );
+}
 
 // specs/session-tool.md#result: check each candidate provider once, in the result's order.
 async function providerReport(
   registry: ModelRegistry | undefined,
   guidance: ModelGuidance,
+  reach: ReachableModels,
   signal: AbortSignal | undefined,
 ) {
   const inventory = registry?.getAll?.() ?? [];
-  const guided = guidedModels(guidance, inventory);
-  const keys = new Set(guided.map((model) => `${model.provider}/${model.id}`));
   const candidates = new Map(
-    inventory
-      .filter(
-        (model) =>
-          model.api !== VIRTUAL_MODEL_API &&
-          (keys.size === 0 || keys.has(`${model.provider}/${model.id}`)),
-      )
-      .map((model) => [model.provider, model]),
+    reachableModels(inventory, guidance, reach).map((model) => [model.provider, model]),
   );
   const checks = await Promise.all(
     [...candidates]
@@ -49,11 +84,12 @@ async function providerReport(
 export async function reportSessionModels(
   registry: ModelRegistry | undefined,
   guidance: ModelGuidance,
+  reach: ReachableModels,
   signal: AbortSignal | undefined,
 ) {
   // The inventory is always a list; a missing one matches nothing (specs/model-string.md#resolution).
   const available = registry?.getAvailable() ?? [];
-  const credentialsRead = providerReport(registry, guidance, signal);
+  const credentialsRead = providerReport(registry, guidance, reach, signal);
   const isActive = guidanceActive(guidance, available);
   const guided = isActive ? guidedModels(guidance, available) : [];
   const catalog = modelCatalog(guidance, available);

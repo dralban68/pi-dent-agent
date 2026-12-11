@@ -54,10 +54,12 @@ non-empty, a `Model guidance:` line followed by that model catalog, then, when `
 `null`, a `billing (local zone <timeZone>):` line followed by the billing report's text
 ([billing.md, billing report](billing.md#billing-report)), then the usage lines.
 
-On each call, `Session` MUST check the providers of the guided models of the inventory when
-[model guidance](model-guidance.md#guided-models) is active for the inventory, otherwise the
-providers of the inventory. It MUST apply the credential decision in
-[agent-tool.md, model and thinking](agent-tool.md#model-thinking). A known missing provider is
+On each call, `Session` MUST check only the providers of the invoking session's current model,
+resolved `modelClasses` targets, and resolved agent definition models, plus the providers of the
+[guided models](model-guidance.md#guided-models) when guidance is active for the inventory.
+Selectors that do not resolve to an inventory model contribute no provider. `Session` MUST apply
+[the pre-prompt auth check](agent-tool.md#model-thinking) to the invoking session's runtime only.
+A known missing provider is
 listed once as `<provider> (provider-not-configured)` under `unconfiguredProviders:`; this
 heading is omitted when the list is empty. An unknown result is not marked. A failed check's
 warning MUST follow the provider credential lines, or the model lines when no provider is
