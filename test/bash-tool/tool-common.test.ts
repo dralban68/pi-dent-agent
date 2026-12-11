@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ProgressLines, killTreeWindows } from "../../lib/tool-common.ts";
+import { ProgressLines, failureReporter, killTreeWindows } from "../../lib/tool-common.ts";
 
 test("progress lines: an entry keeps a long line's first 500 code points and its length", () => {
   const lines = new ProgressLines();
@@ -58,3 +58,25 @@ test(
     }
   },
 );
+
+// specs/bash-tool.md#timeout-delivery and #output-capture: a failure to start the termination is
+// reported even when an output-event failure was reported first, and each kind is reported once.
+test("failureReporter: each kind reports its first failure, and termination outlives an output event", () => {
+  const warnings: string[] = [];
+  const report = failureReporter(
+    {
+      notify: (message) => {
+        warnings.push(message);
+      },
+    },
+    "pi-dent: Bash t1: ",
+  );
+  report.outputEvent("output display failed: broken excerpt");
+  report.outputEvent("output display failed: second");
+  report.termination("process termination failed: spawn taskkill ENOENT");
+  report.termination("process termination failed: second");
+  assert.deepEqual(warnings, [
+    "pi-dent: Bash t1: output display failed: broken excerpt",
+    "pi-dent: Bash t1: process termination failed: spawn taskkill ENOENT",
+  ]);
+});

@@ -429,6 +429,11 @@ export interface BashRunRequest {
    * a failed progress entry, partial result, or excerpt.
    */
   report: (message: string) => void;
+  /**
+   * Reports the run's failure to start its process termination once, apart from `report`'s
+   * failures (specs/bash-tool.md#timeout-delivery).
+   */
+  reportTermination: (message: string) => void;
   /** The progress entry projection (specs/bash-tool.md#output-capture). */
   onLine?: (line: string) => void;
   onPartial?: (text: string) => void;
@@ -541,7 +546,7 @@ export function runBash(
     const pid = child?.pid;
     if (pid === undefined) return;
     if (process.platform === "win32") {
-      killTreeWindows(pid, req.report);
+      killTreeWindows(pid, req.reportTermination);
       return;
     }
     signalGroup(pid, "SIGTERM");
@@ -824,9 +829,10 @@ export function makeBashTool(deps: BashToolDeps) {
         // Creating the output file never fails the call (specs/bash-tool.md#output-capture).
       }
 
-      // A host callback failure is reported once, through the session's warning
-      // channel (specs/bash-tool.md#output-capture): a UI notification where the
-      // session has one, stderr where it has none; capture never stops for it.
+      // A host callback failure and a failure to start the termination are each reported
+      // once, through the session's warning channel (specs/bash-tool.md#output-capture and
+      // #timeout-delivery): a UI notification where the session has one, stderr where it has
+      // none; capture never stops for a report, and neither failure suppresses the other.
       const reportFailure = failureReporter(host, `pi-dent: Bash ${row.taskId}: `);
       const request: BashRunRequest = {
         shell: shell.path,
@@ -836,7 +842,8 @@ export function makeBashTool(deps: BashToolDeps) {
         output,
         outputPath,
         timeoutMs,
-        report: reportFailure,
+        report: reportFailure.outputEvent,
+        reportTermination: reportFailure.termination,
         onLine: (line) => {
           registry.progress(row, line);
         },
