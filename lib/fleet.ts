@@ -32,7 +32,6 @@ import {
  * for a waited-query reply and nothing else (specs/session-store.md#membership-lifecycle).
  */
 
-export type FleetAction = "list" | "send" | "query" | "status";
 export type FleetScope = "repo" | "machine" | "children";
 export type FleetListFormat = "compact" | "full" | "json";
 export type FleetDeliverMode = "steer" | "followUp";
@@ -236,12 +235,12 @@ function bootLockIsFree(bootId: string): Promise<boolean> {
 }
 
 /** The warning of a boot lock its boot window could not hold (specs/session-store.md#membership-lifecycle). */
-export function bootLockHeldWarning(bootId: string, error: unknown): string {
+function bootLockHeldWarning(bootId: string, error: unknown): string {
   return `pi-dent: Fleet boot lock ${bootLockName(bootId)} could not be held: ${errorMessage(error)}; this session may vanish from the fleet`;
 }
 
 /** The warning of a boot lock check that failed (specs/session-store.md#membership-lifecycle). */
-export function bootLockCheckWarning(bootId: string, error: unknown): string {
+function bootLockCheckWarning(bootId: string, error: unknown): string {
   return `pi-dent: Fleet boot lock ${bootLockName(bootId)} could not be checked: ${errorMessage(error)}; records of other threads' boot windows are kept until a check succeeds`;
 }
 
@@ -2196,7 +2195,7 @@ export class FleetCoordinator {
  * A listed session's kind, relative to the listing process: `instance` when
  * this process owns it, else `machine` (specs/fleet-tool.md#list).
  */
-export function fleetSessionKind(session: FleetSessionRecord): "instance" | "machine" {
+function fleetSessionKind(session: FleetSessionRecord): "instance" | "machine" {
   return session.ownerPid === process.pid ? "instance" : "machine";
 }
 
@@ -2260,7 +2259,7 @@ export function formatFleetList(
 }
 
 /** The one reply text of a query whose boot window holds no live host (specs/fleet-tool.md#query). */
-export const NO_LIVE_SESSION_QUERY_TEXT = "no live session to answer the query";
+const NO_LIVE_SESSION_QUERY_TEXT = "no live session to answer the query";
 
 /**
  * The query answer of one boot window (specs/fleet-tool.md#query): the query runs as a dispatch on

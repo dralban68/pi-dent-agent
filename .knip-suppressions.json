@@ -1,17 +1,6 @@
 {
   "version": 1,
   "suppressions": {
-    "lib/fleet.ts": {
-      "exports": {
-        "NO_LIVE_SESSION_QUERY_TEXT": {},
-        "bootLockCheckWarning": {},
-        "bootLockHeldWarning": {},
-        "fleetSessionKind": {}
-      },
-      "types": {
-        "FleetAction": {}
-      }
-    },
     "lib/plugin-dependencies.ts": {
       "types": {
         "PluginDependencyPackage": {},
