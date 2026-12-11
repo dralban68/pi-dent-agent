@@ -622,7 +622,8 @@ one record with no attempt (`status: "failed"`, `stopReason: "error"`, empty usa
 - Success: `content[0].text` is the final assistant text (or `"(no output)"`); `isError` unset.
 - Error: `isError: true`; text is `Agent <stopReason>: <message>` with the message fallback
   chain attempt error message → final assistant text → `<stopReason>`, followed, when the last
-  record's `sessionPath` names a file that exists when the dispatch settles, by
+  record's `sessionPath` names a file that exists when the dispatch settles, or a path that cannot
+  be examined (so the failure meets whoever opens it), by
   `\nSession: <sessionPath>` (a line break, then `Session: `, then the path). A record carries
   the `sessionPath` the child session was assigned even when no file was written; the host writes
   a fresh session's file with its first user message, so a dispatch cancelled or failed before its
@@ -749,7 +750,8 @@ The unresolved-`resume` text is `resume must be an absolute path to an Agent ses
 task ID of an agent task of this session; received <value>.`, `<value>` being the received value
 as a JSON string literal, then a line break and the resumable-task list. A resumable task is an
 `agent` row of the invoking session's own task registry whose `sessionPath` names an existing
-regular file and that is not `running`; of rows whose `sessionPath` values are the same file (real paths equal, as for
+regular file, or a path that cannot be examined (so resuming it reports the failure), and that is
+not `running`; of rows whose `sessionPath` values are the same file (real paths equal, as for
 consumption below), only the newest is a resumable task. The list is the line
 `This session has no resumable agent tasks.` when there is none; otherwise the line
 `Resumable agent tasks, newest first:` followed by one line per task, newest first, at most 5:
@@ -841,8 +843,10 @@ own, and a `--no-session` directory is protected through its recorded path. A re
 process is gone protects nothing. If the store cannot be opened or read, or a record of a live
 session has a null `agents_dir`, the sweep MUST delete no agent directory and MUST NOT report
 failure. An agent directory whose last activity is not older MUST be left whole, so no file inside
-it is deleted. An agent directory the sweep cannot delete MUST be left in place; no failure is
-reported.
+it is deleted. An entry, or a directory's listing, whose modification time the sweep cannot read
+makes its agent directory's last activity unknown: that directory MUST be left whole, and no
+failure is reported. An agent directory the sweep cannot delete MUST be left in place; no failure
+is reported.
 
 `Script` output files ([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery)) and `Bash`
 output files ([bash-tool.md, output capture](bash-tool.md#output-capture)) live inside an agent directory, so they are
@@ -852,7 +856,8 @@ finished, whether or not it deleted anything, and at no other time, pi-dent MUST
 session files that no longer exist. When a session ends,
 or on reload, pi-dent MUST set the modification time of its agent directory to the current time when
 it exists, before the session's record is deleted or released, so the directory's age counts from
-the end of the session. `PI_DENT_SESSION_TTL_DAYS` MUST be a positive integer in decimal digits; any other value
+the end of the session. A failure to set it is not reported: the sweep also reads the time of every
+entry inside, so the directory keeps at least the age of its last write. `PI_DENT_SESSION_TTL_DAYS` MUST be a positive integer in decimal digits; any other value
 MUST produce one diagnostic and the default applies.
 
 > Note (non-normative): an agent directory is pruned as a unit because it also holds files its

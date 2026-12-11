@@ -6,14 +6,13 @@ import {
   readSync,
   closeSync,
   readdirSync,
-  realpathSync,
   rmSync,
   statSync,
-  type Stats,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { mayBeFile, realPath, statOrUndefined } from "./fs-probe.ts";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
@@ -113,6 +112,7 @@ import { readLocalZone } from "./billing-text.ts";
 import type { AgentToolParams } from "./tools.ts";
 import {
   type Diagnostic,
+  errorCode,
   errorMessage,
   firstLine,
   isNonNegativeInteger,
@@ -312,30 +312,8 @@ const inFlightSessions = new Set<string>();
  * A file's real path, symbolic links and `..` segments resolved (specs/agent-tool.md#resume); a path that cannot be resolved compares as resolved. Two rows name
  * one session file when this yields one value for both.
  */
-function realPath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
-}
-
 function planError(code: PlanFailureCode, message: string): PlanError {
   return new PlanError(code, message);
-}
-
-/**
- * A path's `stat`, or none when the path does not exist or cannot be examined.
- * A failure reads as absent: the dispatch caller reports it as its pre-start
- * rejection; the resume filter and the cancelled-result text do not (see below).
- */
-function statOrUndefined(path: string): Stats | undefined {
-  try {
-    return statSync(path);
-    // ast-grep-ignore: no-catch-return-silently -- unreported failure: to fix: the resumable-task filter and the cancelled-result text drop a stat failure instead of reporting it
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -1015,15 +993,17 @@ export function readBootSnapshot(cwd = process.cwd()): BootSnapshot {
 /**
  * Whether any of `dir`, every entry inside it at any depth, or `extra` paths has a
  * modification time of `cutoff` or later. Stops at the first one; symlinks are not
- * followed; unreadable entries count as old.
+ * followed; an entry or listing that cannot be read counts as recent, so the
+ * directory is left whole (specs/agent-tool.md#retention-sweep).
  */
 function isActiveSince(dir: string, cutoff: number, extra: readonly string[] = []): boolean {
   const recent = (path: string): boolean => {
     try {
       return lstatSync(path).mtimeMs >= cutoff;
-      // ast-grep-ignore: no-catch-return-silently -- unreported failure: to fix: an entry the sweep cannot examine counts as old, so its directory is pruned, partly when rmSync then fails
-    } catch {
-      return false;
+    } catch (error) {
+      // Absent is old; an unreadable time leaves the directory whole, unreported
+      // (specs/agent-tool.md#retention-sweep).
+      return errorCode(error) !== "ENOENT";
     }
   };
   const visit = (path: string): boolean => {
@@ -1031,9 +1011,10 @@ function isActiveSince(dir: string, cutoff: number, extra: readonly string[] = [
     let entries;
     try {
       entries = readdirSync(path, { withFileTypes: true });
-      // ast-grep-ignore: no-catch-return-silently -- unreported failure: to fix: a directory the sweep cannot read counts as old, so its parent is pruned
-    } catch {
-      return false;
+    } catch (error) {
+      // A directory removed meanwhile has no newer entry; an unreadable listing leaves the
+      // directory whole, unreported (specs/agent-tool.md#retention-sweep).
+      return errorCode(error) !== "ENOENT";
     }
     return entries.some((entry) => {
       const child = join(path, entry.name);
@@ -1147,7 +1128,7 @@ export function closeMainSessionDir(sessionFile: string | undefined, sessionId: 
   try {
     const now = new Date();
     utimesSync(dir, now, now);
-    // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
+    // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep: a failure to set the time is not reported
   } catch {
     // Absent or unwritable.
   }
@@ -1574,7 +1555,7 @@ function unresolvedResumeText(registry: TaskRegistry, value: string): string {
       (entry): entry is { row: ResumableRow; index: number } =>
         isResumableRow(entry.row) &&
         entry.row.status !== "running" &&
-        statOrUndefined(entry.row.sessionPath)?.isFile() === true,
+        mayBeFile(entry.row.sessionPath),
     )
     .toSorted((a, b) => b.row.startedAt - a.row.startedAt || b.index - a.index);
   const seen = new Set<string>();
@@ -3608,7 +3589,7 @@ export class DispatchEngine {
       text = `Agent ${outcome.stopReason}: ${message}`;
       // Only a file that exists is named: a fresh session cancelled or failed before its first
       // prompt was assigned a path the host never wrote (specs/agent-tool.md#result-contract).
-      if (sessionPath && statOrUndefined(sessionPath)?.isFile()) {
+      if (sessionPath && mayBeFile(sessionPath)) {
         text += `\nSession: ${sessionPath}`;
       }
     } else {
