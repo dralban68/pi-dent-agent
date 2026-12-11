@@ -32,6 +32,7 @@ import {
   consumedBytes,
   currentLineage,
   entryItems,
+  readAt,
   readSessionBytes,
   readSessionHeaderFile,
   readSessionLineAt,
@@ -2561,17 +2562,7 @@ function readBytesAt(path: string, start: number, length: number): Buffer | unde
     return;
   }
   try {
-    const buffer = Buffer.alloc(length);
-    let filled = 0;
-    while (filled < length) {
-      const read = readSync(fd, buffer, filled, length - filled, start + filled);
-      if (read === 0) break;
-      filled += read;
-    }
-    return buffer.subarray(0, filled);
-    // ast-grep-ignore: no-catch-return-silently -- probe: undefined means unreadable
-  } catch {
-    return;
+    return readAt(fd, start, length);
   } finally {
     closeSync(fd);
   }
