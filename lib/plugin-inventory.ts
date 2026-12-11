@@ -25,7 +25,7 @@ import { errorCode, errorMessage, isPlainObject, type Diagnostic } from "./util.
  */
 
 /** One resource of a plugin, as the inventory lists it (specs/plugin.md#shape). */
-export interface InventoryResource {
+interface InventoryResource {
   name: string;
   description: string | null;
   /** The file's path relative to the plugin root, its segments joined by `/`, links unresolved. */
@@ -33,13 +33,13 @@ export interface InventoryResource {
 }
 
 /** A manifest `author` object, `name` and `email` each a string or null (specs/plugin.md#shape). */
-export interface InventoryPluginAuthor {
+interface InventoryPluginAuthor {
   name: string | null;
   email: string | null;
 }
 
 /** One valid plugin-declared HTTPS MCP server in the inventory (specs/plugin.md#shape). */
-export interface InventoryMcpServer {
+interface InventoryMcpServer {
   name: string;
   url: string;
   headerNames: string[];
@@ -82,7 +82,7 @@ export interface InventoryCandidate {
 }
 
 /** One configuration layer, per specs/plugin.md#shape. */
-export interface InventoryLayer {
+interface InventoryLayer {
   layer: "bundled" | "global" | "project";
   file: string;
   state: "missing" | "dropped" | "read";

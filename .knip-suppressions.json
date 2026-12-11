@@ -1,14 +1,6 @@
 {
   "version": 1,
   "suppressions": {
-    "lib/plugin-inventory.ts": {
-      "types": {
-        "InventoryLayer": {},
-        "InventoryMcpServer": {},
-        "InventoryPluginAuthor": {},
-        "InventoryResource": {}
-      }
-    },
     "lib/plugin-ui.ts": {
       "types": {
         "PluginUiCancelTagPayload": {}
