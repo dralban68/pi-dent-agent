@@ -126,11 +126,11 @@ import {
  * liveness deadlines, cooperative cancellation, result spill, and observation.
  */
 
-export type StopReason = "stop" | "error" | "aborted" | "timeout";
+type StopReason = "stop" | "error" | "aborted" | "timeout";
 export type FailurePhase = "plan-resolution" | "startup" | "execution";
 
 /** Failure codes per specs/agent-tool.md#dispatch-plan, specs/agent-tool.md#child-session, and specs/agent-tool.md#result-contract. */
-export type PlanFailureCode =
+type PlanFailureCode =
   | "missing-tool-authority"
   | "missing-model"
   | "missing-model-class"
@@ -138,11 +138,11 @@ export type PlanFailureCode =
   | "unsupported-thinking"
   | "unguided-model"
   | "invalid-plan";
-export type StartupFailureCode = "missing-runtime" | "missing-model";
-export type ExecutionFailureCode = "invalid-turn" | "timeout" | "aborted" | "execution-error";
+type StartupFailureCode = "missing-runtime" | "missing-model";
+type ExecutionFailureCode = "invalid-turn" | "timeout" | "aborted" | "execution-error";
 export type FailureCode = PlanFailureCode | StartupFailureCode | ExecutionFailureCode;
 
-export interface TraceEvent {
+interface TraceEvent {
   kind: "tool_call" | "tool_result";
   agent: string;
   toolCallId: string;
@@ -150,7 +150,7 @@ export interface TraceEvent {
   isError?: boolean;
 }
 
-export interface UsageAggregate {
+interface UsageAggregate {
   input: number;
   output: number;
   cacheRead: number;
@@ -160,7 +160,7 @@ export interface UsageAggregate {
   turns: number;
 }
 
-export function emptyUsage(): UsageAggregate {
+function emptyUsage(): UsageAggregate {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 };
 }
 
@@ -231,7 +231,7 @@ class PlanError extends Error {
 }
 
 /** One tool of the dispatching session that an inherited extension source provided. */
-export interface InheritedTool {
+interface InheritedTool {
   readonly name: string;
   readonly source: string;
 }
@@ -285,12 +285,6 @@ export interface DispatchPlan {
       };
   readonly task: string;
   readonly descriptor: Descriptor;
-}
-
-export interface SettledResult {
-  isError: boolean;
-  text: string;
-  records: AttemptRecord[];
 }
 
 const REFUSAL_PATTERN = /cannot assist with that request/i;
@@ -406,7 +400,7 @@ function isUsableToolDefinition(value: unknown): value is ToolDefinition {
  * payload order, each skip reported once, and no name taken from a pi-dent child tool, a pi built-in
  * tool, a tool the child's loaded extensions registered, or an earlier entry.
  */
-export function suppliedChildTools(
+function suppliedChildTools(
   entries: unknown,
   childToolNames: ReadonlySet<string>,
   registeredToolNames: ReadonlySet<string>,
@@ -734,7 +728,7 @@ export const DEFAULT_AGENT_PROMPT =
   "You are a general-purpose agent dispatched by another agent to carry out the task in the user message. Work autonomously with your tools, stay within the task's scope, and end with a complete report of what you did and found.";
 
 /** The `customType` of the agent record entry (specs/agent-tool.md#resume). */
-export const AGENT_RECORD_TYPE = "pi-dent-agent";
+const AGENT_RECORD_TYPE = "pi-dent-agent";
 
 /** An agent record: a catalog key, a prompt text, or neither for the default prompt. */
 export type AgentRecord = { agent: string } | { prompt: string } | Record<string, never>;
@@ -1285,7 +1279,7 @@ function installedProvider(runtime: ModelRuntime, id: string): unknown {
  * Make the child's runtime hold the dispatching session's extension providers as
  * it holds them now, and drop the copies it no longer holds (specs/agent-tool.md#child-session).
  */
-export function syncExtensionProviders(
+function syncExtensionProviders(
   runtime: ModelRuntime,
   providers: readonly HostExtensionProvider[],
   warn: (message: string) => void,
