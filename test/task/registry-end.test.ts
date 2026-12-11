@@ -133,6 +133,52 @@ test("end reports nothing when every untaken result has a task record", () => {
   assert.deepEqual(reported, []);
 });
 
+// specs/task-registry.md#registry-end: a child session's task record is never rebuilt
+// (specs/task-record.md#rebuild), so its row's lost result is reported.
+test("end names a child registry's recorded row that no live registry takes over", () => {
+  const root = new TaskRegistry(() => undefined);
+  const agent = root.register({ kind: "agent", cohort: "c1", label: "agent", background: false });
+  const reported: string[] = [];
+  const child = new TaskRegistry(
+    () => undefined,
+    undefined,
+    (message) => reported.push(message),
+  );
+  root.attach(agent, child);
+  const recorded = child.register({ kind: "agent", cohort: "c2", label: "bg", background: true });
+  recorded.recordPath = "/child.agents/report-3.task.json";
+
+  root.end();
+  child.end();
+
+  assert.deepEqual(reported, [
+    `task results were not delivered: no live session to take over ${recorded.taskId}`,
+  ]);
+});
+
+// specs/task-registry.md#registry-end
+test("end names a recorded row adopted into a main session's registry", () => {
+  const reported: string[] = [];
+  const root = new TaskRegistry(
+    () => undefined,
+    undefined,
+    (message) => reported.push(message),
+  );
+  const agent = root.register({ kind: "agent", cohort: "c1", label: "agent", background: true });
+  agent.recordPath = "/main.agents/report-4.task.json";
+  const child = new TaskRegistry(() => undefined);
+  root.attach(agent, child);
+  const adopted = child.register({ kind: "agent", cohort: "c2", label: "bg", background: true });
+  adopted.recordPath = "/child.agents/report-5.task.json";
+  child.end();
+
+  root.end();
+
+  assert.deepEqual(reported, [
+    `task results were not delivered: no live session to take over ${adopted.taskId}`,
+  ]);
+});
+
 test("end adopts through a dead intermediate registry", () => {
   const { root } = fixture();
   const outer = root.register({ kind: "agent", cohort: "c1", label: "outer", background: true });

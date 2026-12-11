@@ -296,13 +296,17 @@ export class TaskRegistry {
 
   /**
    * specs/task-registry.md#registry-end: the rows no live task registry takes over lose their
-   * result, so `end` names them once, through the same sink as a refused notification. A row with
-   * a task record is left out: the next start of the session rebuilds it from that record
-   * (specs/task-record.md#rebuild).
+   * result, so `end` names them once, through the same sink as a refused notification. A main
+   * session's own row with a task record is left out: the next start of the session rebuilds it
+   * from that record; a child session's record, adopted or not, is never read
+   * (specs/task-record.md#rebuild). A main session's registry is the one never attached as
+   * `children`: a child session's always is, at its creation.
    */
   private reportUndeliveredResults(): void {
+    const rebuilt = (row: TaskRow): boolean =>
+      this.adopter === undefined && !row.orphan && recorded(row);
     const dropped = this.owned.filter(
-      (row) => (row.status === "running" || !row.consumed) && !recorded(row),
+      (row) => (row.status === "running" || !row.consumed) && !rebuilt(row),
     );
     if (dropped.length === 0) return;
     const taskIds = dropped.map((row) => row.taskId).join(", ");
