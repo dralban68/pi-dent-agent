@@ -4,13 +4,13 @@ import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import { defineTool, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { ToolResult } from "./engine.ts";
-import type { HostSession } from "./host.ts";
-import type { ScriptTaskRow, TaskRegistry } from "./registry.ts";
+import type { ScriptTaskRow } from "./registry.ts";
 import { hostPackages, scriptImports } from "./bundled.ts";
 import { resolveCwdParam } from "./cwd-param.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { type LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
 import { runScript, type ScriptRunHandle, type ScriptRunResult } from "./script-runner.ts";
+import { type BackgroundToolDeps, settleInBackground } from "./background.ts";
 import { callBoundTool } from "./script-tool-calls.ts";
 import { lookupPlugin } from "./lookup.ts";
 import { ScriptToolLog } from "./script-tool-log.ts";
@@ -23,7 +23,6 @@ import {
   labelFallback,
   rejectCall,
   renderToolCardResult,
-  settleBackgroundFailure,
   textError,
 } from "./tool-common.ts";
 import { errorCode, errorMessage } from "./util.ts";
@@ -102,18 +101,9 @@ export function resolveScriptTimeout(
   return timeout;
 }
 
-interface ScriptToolDeps {
+interface ScriptToolDeps extends BackgroundToolDeps {
   /** The live catalog a `plugin` source resolves from (specs/plugin.md#live-catalog). */
   catalog: LivePluginCatalog;
-  registry: () => TaskRegistry;
-  hostProvider: () => HostSession | undefined;
-  cohortFor: (toolCallId: string) => string;
-  /**
-   * The agent directory of the session that invokes the task (specs/agent-tool.md#child-session); output files go under its `output/` (specs/script-tool.md#timeout-delivery).
-   */
-  agentDir: (host: HostSession) => string;
-  /** Extra environment variables for the script worker, merged over process.env (never mutating it). */
-  extraEnv?: () => Record<string, string> | undefined;
   /** `script.tools.allow` (specs/script-tool.md#configuration); absent gives the default. */
   toolsAllow?: () => readonly string[];
 }
@@ -580,6 +570,17 @@ export function makeScriptTool(deps: ScriptToolDeps) {
           if (thrown !== "") request.onOutput?.("stderr", thrown);
           flushProgress();
         };
+        const settleRun = (result: ScriptRunResult) => {
+          const formatted = formatResult(result, outputPath, toolCallsOf(), row.browserKill);
+          emitThrown(formatted.thrown);
+          appendOutput(formatted.suffix);
+          registry.settle(row, {
+            status: settleStatus(result.exitReason),
+            result: formatted.text,
+            resultPath: outputPath,
+          });
+          return formatted;
+        };
         const handle: ScriptRunHandle = killedBeforeRun
           ? {
               promise: Promise.resolve(notRun),
@@ -597,15 +598,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         runCancel = () => handle.cancel("killed");
 
         if (!background) {
-          const result = await handle.promise;
-          const formatted = formatResult(result, outputPath, toolCallsOf(), row.browserKill);
-          emitThrown(formatted.thrown);
-          appendOutput(formatted.suffix);
-          registry.settle(row, {
-            status: settleStatus(result.exitReason),
-            result: formatted.text,
-            resultPath: outputPath,
-          });
+          const formatted = settleRun(await handle.promise);
           return {
             content: [{ type: "text", text: formatted.text }],
             details: { taskId: row.taskId, outputPath, ...formatted.details },
@@ -613,21 +606,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
           };
         }
 
-        void handle.promise
-          .then((result) => {
-            const formatted = formatResult(result, outputPath, toolCallsOf(), row.browserKill);
-            emitThrown(formatted.thrown);
-            appendOutput(formatted.suffix);
-            registry.settle(row, {
-              status: settleStatus(result.exitReason),
-              result: formatted.text,
-              resultPath: outputPath,
-            });
-          })
-          .catch((error: unknown) => {
-            // No unhandled rejection from a background run.
-            settleBackgroundFailure(registry, row, "Script", error);
-          });
+        settleInBackground(handle.promise, registry, row, "Script", settleRun);
         return {
           content: [
             {
