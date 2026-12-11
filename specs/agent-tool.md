@@ -859,7 +859,7 @@ The source session file records, as lines of JSON objects, the facts a continuat
 | recorded working directory | `cwd`, when a string, of the source's header (below).                                                                 |
 | recorded agent source      | `data` of the last entry of `type` `custom` with `customType` `pi-dent-agent` whose `data` is an agent source record. |
 
-The source's header is, as the host reads it, the first line holding a JSON value other than
+The source's header is, as the host reads it, the first line holding a JSON-compatible value other than
 `null`, `false`, the number `0` and `""`, when that value is an entry of `type` `session` with a
 string `id`; blank lines and lines that are not JSON can come before it. When the first such value
 is no such entry, the source has no header and records no working directory.
