@@ -28,7 +28,6 @@ export {
   TaskRow,
   type TaskKind,
   type TaskStatus,
-  type TerminalStatus,
 } from "./task-row.ts";
 
 export const SPILL_THRESHOLD = 8000;
@@ -39,7 +38,7 @@ const issuedTaskIds = new Set<string>();
 export const PROGRESS_CAP = 1000;
 
 /** Registering into a task registry that is not live must fail the invocation (specs/task-registry.md#ownership). */
-export class RegistryNotLiveError extends Error {
+class RegistryNotLiveError extends Error {
   constructor() {
     super("task registry is not live: the owning session has ended");
     this.name = "RegistryNotLiveError";
