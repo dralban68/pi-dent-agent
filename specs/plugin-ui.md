@@ -51,6 +51,9 @@ script execution and termination by [script-tool.md](script-tool.md).
   - a failure to start the Windows forced termination ([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery))
     reported as one `warning` diagnostic `plugin-ui: <namespace>: <failure>` instead of through a
     session's warning channel,
+  - a `dent.state.onChange` watch failure ([plugin-state.md, the `dent.state` binding](plugin-state.md#dent-state))
+    reported as one `warning` diagnostic `plugin-ui: <namespace>: state.onChange failed: <message>`
+    instead of on the call's `stderr`, `<message>` the error's message,
   - no time limit,
   - tool functions per [tool functions](#tool-functions), or the `tools` supplied by a run override ([extension event seam](#extension-event-seam)),
   - `dent.state` per [plugin-state.md, the `dent.state` binding](plugin-state.md#dent-state) (using the override's
