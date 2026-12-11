@@ -1574,6 +1574,20 @@ async function previewAt(call: Call, path: string, size: number): Promise<string
 }
 
 /**
+ * The order of specs/search-tool.md#sessions: descending session-file modification time,
+ * equal times by ascending session key.
+ */
+function byMtimeThenKey(
+  mtimes: ReadonlyMap<string, number | undefined>,
+): (one: Reached, other: Reached) => number {
+  return (one, other) => {
+    const delta = (mtimes.get(other.path) ?? 0) - (mtimes.get(one.path) ?? 0);
+    if (delta !== 0) return delta;
+    return compareStrings(one.key, other.key);
+  };
+}
+
+/**
  * The sessions of a `tree` listing in the order of specs/search-tool.md#sessions: the resolved
  * session first, then each session's children by descending modification time and
  * ascending key, each child followed in turn by its own children.
@@ -1588,11 +1602,7 @@ function treeListing(
       (session) =>
         session.stems.length === parent.stems.length + 1 && isBeneath(session.stems, parent.stems),
     );
-    return children.toSorted((one, other) => {
-      const delta = (mtimes.get(other.path) ?? 0) - (mtimes.get(one.path) ?? 0);
-      if (delta !== 0) return delta;
-      return compareStrings(one.key, other.key);
-    });
+    return children.toSorted(byMtimeThenKey(mtimes));
   };
   const ordered: Reached[] = [];
   const visit = (session: Reached): void => {
@@ -1622,11 +1632,7 @@ async function sessionsAction(call: Call, settings: Settings): Promise<ToolResul
   let ordered: Reached[];
   if (settings.scope === "project") {
     const first = sessions[0];
-    const rest = sessions.slice(1).toSorted((one, other) => {
-      const delta = (mtimes.get(other.path) ?? 0) - (mtimes.get(one.path) ?? 0);
-      if (delta !== 0) return delta;
-      return compareStrings(one.key, other.key);
-    });
+    const rest = sessions.slice(1).toSorted(byMtimeThenKey(mtimes));
     ordered = first === undefined ? rest : [first, ...rest];
   } else {
     // specs/search-tool.md#sessions: the session first, then each session's children by descending
