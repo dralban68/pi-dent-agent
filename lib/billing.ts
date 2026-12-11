@@ -16,13 +16,13 @@ import { type Diagnostic, errorMessage } from "./util.ts";
  * query outcome goes to the diagnostic sink (specs/billing.md#diagnostics).
  */
 
-export const QUERY_CHANNEL = "purse:query:v1";
-export const CHANGED_CHANNEL = "purse:changed:v1";
-export const REPLY_TIMEOUT_MS = 25_000;
+const QUERY_CHANNEL = "purse:query:v1";
+const CHANGED_CHANNEL = "purse:changed:v1";
+const REPLY_TIMEOUT_MS = 25_000;
 /** The longest a guidance computation waits for its cached query (specs/billing.md#cached-query). */
-export const CACHED_WAIT_MS = 500;
+const CACHED_WAIT_MS = 500;
 /** `maxWaitMs` of a report query (specs/billing.md#request-outcome). */
-export const REPORT_MAX_WAIT_MS = 5000;
+const REPORT_MAX_WAIT_MS = 5000;
 
 /** The part of the host event bus pi-dent uses. */
 export interface BillingBus {
@@ -40,7 +40,7 @@ export interface Timers {
   clear(handle: TimerHandle | undefined): void;
 }
 
-export const realTimers: Timers = {
+const realTimers: Timers = {
   set: (callback, ms) => {
     const timer = setTimeout(callback, ms);
     timer.unref?.();

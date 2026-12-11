@@ -49,37 +49,6 @@
         "BashRunRequest": {}
       }
     },
-    "lib/billing-entry.ts": {
-      "exports": {
-        "gravestSeverity": {}
-      },
-      "types": {
-        "BalanceItem": {},
-        "EntryStatus": {},
-        "PriceSchedule": {},
-        "Unit": {}
-      }
-    },
-    "lib/billing-text.ts": {
-      "exports": {
-        "compareAscii": {}
-      },
-      "types": {
-        "ReportLimit": {},
-        "ReportModel": {},
-        "ReportRecord": {}
-      }
-    },
-    "lib/billing.ts": {
-      "exports": {
-        "CACHED_WAIT_MS": {},
-        "CHANGED_CHANNEL": {},
-        "QUERY_CHANNEL": {},
-        "REPLY_TIMEOUT_MS": {},
-        "REPORT_MAX_WAIT_MS": {},
-        "realTimers": {}
-      }
-    },
     "lib/catalogs.ts": {
       "exports": {
         "agentFromMarkdown": {},
@@ -90,16 +59,6 @@
       "types": {
         "PluginResourceEntry": {},
         "RawMarkdown": {}
-      }
-    },
-    "lib/config.ts": {
-      "exports": {
-        "ABSENT": {}
-      },
-      "types": {
-        "LayerLoad": {},
-        "LayerRead": {},
-        "LivenessDeadlines": {}
       }
     },
     "lib/engine.ts": {

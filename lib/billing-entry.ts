@@ -6,7 +6,7 @@
  */
 
 export type Severity = "ok" | "low" | "critical" | "exhausted" | "unknown";
-export type EntryStatus =
+type EntryStatus =
   | "unknown-provider"
   | "free"
   | "no-adapter"
@@ -14,7 +14,7 @@ export type EntryStatus =
   | "partial"
   | "unavailable"
   | "not-collected";
-export type Unit =
+type Unit =
   | "percent"
   | "credits"
   | "tokens"
@@ -22,7 +22,7 @@ export type Unit =
   | "concurrent-requests"
   | "currency";
 
-export interface BalanceItem {
+interface BalanceItem {
   amount: number;
   currency: string;
   gatesUsage: boolean;
@@ -42,7 +42,7 @@ export interface LimitWindow {
   severity: Severity;
 }
 
-export interface PriceSchedule {
+interface PriceSchedule {
   multiplier: number;
   active: boolean;
   changesAt: number | null;
@@ -270,7 +270,7 @@ export function isCounted(window: LimitWindow): boolean {
   return window.windowSeconds === null || window.windowSeconds >= 3600;
 }
 
-export function gravestSeverity(severities: Iterable<Severity>): Severity | undefined {
+function gravestSeverity(severities: Iterable<Severity>): Severity | undefined {
   let best: Severity | undefined;
   for (const severity of severities) {
     const g = gravity(severity);

@@ -29,7 +29,7 @@ export function billingProviders(providers: Iterable<string>): string[] {
   return [...new Set(providers)].toSorted(compareAscii);
 }
 
-export function compareAscii(a: string, b: string): number {
+function compareAscii(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
@@ -306,7 +306,7 @@ export interface ModelRef {
   id: string;
 }
 
-export interface ReportModel {
+interface ReportModel {
   model: string;
   input: number | null;
   output: number | null;
@@ -316,7 +316,7 @@ export interface ReportModel {
   severity: Severity;
 }
 
-export interface ReportLimit {
+interface ReportLimit {
   label: string | null;
   unit: string | null;
   currency: string | null;
@@ -329,7 +329,7 @@ export interface ReportLimit {
   severity: Severity;
 }
 
-export interface ReportRecord {
+interface ReportRecord {
   provider: string;
   state: string;
   status: string;
