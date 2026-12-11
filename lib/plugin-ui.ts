@@ -256,6 +256,10 @@ interface ActiveUiCall {
   cancelReason?: string;
 }
 
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
 function formatThrownError(
   error: { name: string; message: string; stack: string } | undefined,
 ): string {
@@ -305,11 +309,16 @@ export class PluginUiController {
     const space = trimmed.search(/\s/);
     const subcommand = space === -1 ? trimmed : trimmed.slice(0, space);
     const payload = space === -1 ? "" : trimmed.slice(space).trim();
-    if (subcommand === "run") {
-      this.handleRun(payload, ctx);
-    } else if (subcommand === "cancel") {
-      this.handleCancel(payload);
+    if (subcommand !== "run" && subcommand !== "cancel") return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(payload);
+    } catch {
+      this.reportCommandProblem(`${subcommand} payload is not valid JSON; no effect`);
+      return;
     }
+    if (subcommand === "run") this.handleRun(parsed, ctx);
+    else this.handleCancel(parsed);
   }
 
   /** Cancel every executing UI call tagged with `checkId` (specs/plugin-ui.md#extension-event-seam). */
@@ -613,18 +622,15 @@ export class PluginUiController {
     }
   }
 
+  /** Report a malformed `/dent-ui` payload as one warning (specs/plugin-ui.md#run, specs/plugin-ui.md#cancel). */
+  private reportCommandProblem(text: string): void {
+    this.live.report({ level: "warning", message: `plugin-ui: /dent-ui ${text}` });
+  }
+
   // oxlint-disable-next-line max-lines-per-function -- accepted size debt: plugin UI run handler
-  private handleRun(rawJson: string, ctx: PluginUiCommandContext): void {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(rawJson);
-      // ast-grep-ignore: no-catch-return-silently -- unreported failure: to fix
-    } catch {
-      return;
-    }
-    if (!isPlainObject(parsed) || typeof parsed.id !== "string" || parsed.id === "") {
-      return;
-    }
+  private handleRun(parsed: unknown, ctx: PluginUiCommandContext): void {
+    if (!isPlainObject(parsed) || typeof parsed.id !== "string" || parsed.id === "")
+      return this.reportCommandProblem("run payload needs a non-empty string id; no effect");
     const id = parsed.id;
     const emitLine = (line: string): void => {
       try {
@@ -834,17 +840,10 @@ export class PluginUiController {
     }
   }
 
-  private handleCancel(rawJson: string): void {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(rawJson);
-      // ast-grep-ignore: no-catch-return-silently -- unreported failure: to fix
-    } catch {
-      return;
-    }
-    if (!isPlainObject(parsed) || !Array.isArray(parsed.ids)) return;
+  private handleCancel(parsed: unknown): void {
+    if (!isPlainObject(parsed) || !isStringArray(parsed.ids))
+      return this.reportCommandProblem("cancel payload needs an ids array of strings; no effect");
     for (const id of parsed.ids) {
-      if (typeof id !== "string") continue;
       const entry = this.active.get(id);
       if (!entry) continue;
       entry.cancelReason = "UI call was cancelled";

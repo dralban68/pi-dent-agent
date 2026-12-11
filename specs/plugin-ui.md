@@ -22,7 +22,10 @@ script execution and termination by [script-tool.md](script-tool.md).
 `/dent-ui run <json>` starts one plugin UI call for a plugin script.
 
 - `<json>` MUST be parsed as JSON. When parsing fails, or the value is not a plain object with a
-  non-empty string `id`, the command MUST do nothing and start no script.
+  non-empty string `id`, the command MUST start no script, send no `reply`, and report one `warning`
+  diagnostic ([config-file.md, diagnostics](config-file.md#diagnostics)) with the text
+  `plugin-ui: /dent-ui run payload is not valid JSON; no effect` or
+  `plugin-ui: /dent-ui run payload needs a non-empty string id; no effect`.
 - Otherwise the command MUST validate, in order, emitting one `reply` with `ok: false` ([UI feed](#ui-feed))
   and starting no script on the first failure:
   1. `id` is already the `id` of an executing plugin UI call.
@@ -85,7 +88,11 @@ request checks and the texts it replies with.
   names an executing plugin UI call the command MUST cancel that call as a `Task` kill cancels a
   `Script` run ([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery): terminating the worker and its
   spawned process tree).
-- The command answers nothing directly. An unknown `id`, or a malformed `<json>`, changes nothing.
+- The command answers nothing directly. An unknown `id` changes nothing. A `<json>` that is not
+  JSON, or whose `ids` is not an array of strings, changes nothing and MUST report one `warning`
+  diagnostic ([config-file.md, diagnostics](config-file.md#diagnostics)) with the text
+  `plugin-ui: /dent-ui cancel payload is not valid JSON; no effect` or
+  `plugin-ui: /dent-ui cancel payload needs an ids array of strings; no effect`.
 
 ## 4. Bindings {#bindings}
 
