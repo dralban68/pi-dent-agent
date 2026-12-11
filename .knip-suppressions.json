@@ -1,13 +1,4 @@
 {
   "version": 1,
-  "suppressions": {
-    "lib/registry.ts": {
-      "exports": {
-        "RegistryNotLiveError": {}
-      },
-      "types": {
-        "TerminalStatus": {}
-      }
-    }
-  }
+  "suppressions": {}
 }
