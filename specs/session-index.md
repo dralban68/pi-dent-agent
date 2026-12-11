@@ -186,7 +186,8 @@ any other step:
    and the lines it adds, without reading bytes consumed before.
 
 - A file that is absent, or not readable as a session file, has no catch-up: every row of its
-  `path` MUST be deleted, in one transaction.
+  `path` MUST be deleted, in one transaction, and no failure is reported for the read that found
+  it unreadable.
 - One transaction MUST extend the consumed bytes by at most 8388608 bytes, or by one line when
   that line alone is longer; a catch-up with more to consume uses further transactions.
 - A catch-up is complete when a transaction of it leaves no line feed between `consumed` and

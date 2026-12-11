@@ -112,14 +112,14 @@ export function readRecord(path: string): TaskRecord | undefined {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
-    // ast-grep-ignore: no-catch-return-silently -- specs/task-record.md#rebuild
+    // ast-grep-ignore: no-catch-return-silently -- specs/task-record.md#rebuild: an unreadable record is skipped the same way, and specs/task-record.md#lifecycle: no record failure fails the dispatch
   } catch {
     return undefined;
   }
   let value: unknown;
   try {
     value = JSON.parse(text);
-    // ast-grep-ignore: no-catch-return-silently -- specs/task-record.md#rebuild
+    // ast-grep-ignore: no-catch-return-silently -- specs/task-record.md#rebuild: a record that is no JSON object is skipped, with no row and no failure reported
   } catch {
     return undefined;
   }
