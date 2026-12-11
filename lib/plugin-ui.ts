@@ -636,10 +636,7 @@ export class PluginUiController {
       );
     };
 
-    if (this.active.has(id)) {
-      emitReplyError(`UI call "${id}" is already running`);
-      return;
-    }
+    if (this.active.has(id)) return emitReplyError(`UI call "${id}" is already running`);
     if (typeof parsed.namespace !== "string" || parsed.namespace === "") {
       emitReplyError("Invalid plugin namespace");
       return;
@@ -741,6 +738,8 @@ export class PluginUiController {
         uiCall: true,
         pluginNamespace: plugin.name,
         reportTermination: (failure) =>
+          this.live.report({ level: "warning", message: `plugin-ui: ${plugin.name}: ${failure}` }),
+        reportStateWatchFailure: (failure) =>
           this.live.report({ level: "warning", message: `plugin-ui: ${plugin.name}: ${failure}` }),
         stateWorkspaceRoot,
         ...(stateUserRoot === undefined ? {} : { stateUserRoot }),
