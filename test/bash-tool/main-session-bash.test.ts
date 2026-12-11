@@ -112,6 +112,8 @@ function makeCtx(project: string, notified: Notified[]): ExtensionContext {
     cwd: project,
     mode: "print",
     hasUI: false,
+    // The project is trusted, so its own settings file is read (specs/bash-tool.md#execution-model).
+    isProjectTrusted: () => true,
     ui: {
       notify: (message: string, level?: string) => {
         if (!LOCAL_LINK_NOTICE.test(message)) notified.push({ message, level: level ?? "info" });

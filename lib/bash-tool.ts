@@ -4,11 +4,13 @@ import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { constants as osConstants, homedir } from "node:os";
 import { delimiter, join, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { SettingsManager, defineTool, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { defineTool, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import type { ToolResult } from "./engine.ts";
 import type { HostSession } from "./host.ts";
 import type { BashTaskRow } from "./registry.ts";
+import type { BashSettings } from "./settings.ts";
+export { readBashSettings, type BashSettings } from "./settings.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { renderCardCall } from "./tool-card.ts";
 import {
@@ -93,38 +95,6 @@ export interface BashToolDeps extends BackgroundToolDeps {
    * reporter: a settings file that cannot be read is reported there, so the read cannot be silent.
    */
   settings: (cwd: string) => BashSettings;
-}
-
-/** The two host settings Bash reads at each call (specs/bash-tool.md#execution-model). */
-export interface BashSettings {
-  shellPath?: string | undefined;
-  shellCommandPrefix?: string | undefined;
-}
-
-/**
- * The settings files read, and their failures reported (specs/bash-tool.md#execution-model): a file that cannot
- * be read or parsed contributes neither setting and is passed to `report` once per file
- * in `reported`, so one boot window reports each file once. The message is
- * `<file>: <error>`; the reporting layer prefixes `pi-dent: `. The project's own file is read only
- * when `projectTrusted` is set (the session's trust, as the host applies it); it is untrusted when
- * absent.
- */
-export function readBashSettings(
-  cwd: string,
-  report: (message: string) => void,
-  reported: Set<string>,
-  projectTrusted = false,
-): BashSettings {
-  const manager = SettingsManager.create(cwd, getAgentDir(), { projectTrusted });
-  const failures = manager.drainErrors();
-  const settings = manager.getSettings();
-  for (const failure of failures) {
-    const file = failure.path ?? `${failure.scope} settings`;
-    if (reported.has(file)) continue;
-    reported.add(file);
-    report(`${file}: ${failure.error.message}`);
-  }
-  return { shellPath: settings.shellPath, shellCommandPrefix: settings.shellCommandPrefix };
 }
 
 function expandHome(path: string): string {

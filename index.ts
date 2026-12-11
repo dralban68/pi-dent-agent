@@ -7,7 +7,6 @@ import type {
   ExtensionContext,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { SettingsManager, getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import { highlightCode as hostHighlightCode } from "@earendil-works/pi-coding-agent";
 import {
@@ -68,7 +67,8 @@ import {
 } from "./lib/tools.ts";
 import { makeScriptTool } from "./lib/script-tool.ts";
 import { DEFAULT_TOOLS_ALLOW } from "./lib/script-tool-types.ts";
-import { makeBashTool, readBashSettings } from "./lib/bash-tool.ts";
+import { makeBashTool } from "./lib/bash-tool.ts";
+import { readBashSettings, settingsFor } from "./lib/settings.ts";
 import { makeSearchTool, searchRuntime } from "./lib/search-tool.ts";
 import { makeMarkdownTool, markdownRuntime } from "pi-dent-markdown";
 import { pruneSessionIndex } from "./lib/session-index.ts";
@@ -431,9 +431,7 @@ export default function (pi: ExtensionAPI) {
           sources,
           // The session's settings, read with its trust: an untrusted project's own settings must
           // not decide whether the proxy registers plugin MCP servers (specs/plugin.md#mcp-servers).
-          SettingsManager.create(host.cwd(), getAgentDir(), {
-            projectTrusted: currentProjectTrusted,
-          }).getExtensionPaths(),
+          settingsFor(host.cwd(), currentProjectTrusted).getExtensionPaths(),
           (message) => reportDiagnostic({ level: "warning", message }),
         );
         return new PluginUiToolProxy({

@@ -44,6 +44,8 @@ function hostAt(root: string, notified: string[]) {
     },
     model: undefined,
     thinkingLevel: undefined,
+    // The project is trusted, so its own settings file is read (specs/agent-tool.md#compaction).
+    isProjectTrusted: () => true,
     modelRegistry: { getAll: () => [], getAvailable: () => [] },
     ui: {
       notify: (message: string) => {
