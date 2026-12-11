@@ -16,10 +16,10 @@ import {
   hostFromContext,
   type BootSnapshot,
   type ToolResult,
-} from "../../lib/engine.ts";
-import { engineDeps } from "../support/engine-deps.ts";
-import type { HostExtensionProvider, HostSession } from "../../lib/host.ts";
-import { must } from "../support/must.ts";
+} from "../../../lib/engine.ts";
+import { engineDeps } from "../../support/engine-deps.ts";
+import type { HostExtensionProvider, HostSession } from "../../../lib/host.ts";
+import { must } from "../../support/must.ts";
 
 /**
  * specs/agent-tool.md#child-session: the child's model runtime holds the dispatching

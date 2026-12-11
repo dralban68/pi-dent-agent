@@ -16,11 +16,11 @@ import {
   agentsDirFor,
   type BootSnapshot,
   type ToolResult,
-} from "../../lib/engine.ts";
-import type { HostSession } from "../../lib/host.ts";
-import { AgentTaskRow } from "../../lib/task-row.ts";
-import { engineDeps } from "../support/engine-deps.ts";
-import { must } from "../support/must.ts";
+} from "../../../lib/engine.ts";
+import type { HostSession } from "../../../lib/host.ts";
+import { AgentTaskRow } from "../../../lib/task-row.ts";
+import { engineDeps } from "../../support/engine-deps.ts";
+import { must } from "../../support/must.ts";
 
 const agentDir = mkdtempSync(join(tmpdir(), "pi-dent-credentials-host-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
