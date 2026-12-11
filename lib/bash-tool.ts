@@ -8,7 +8,8 @@ import { SettingsManager, defineTool, getAgentDir } from "@earendil-works/pi-cod
 import { Type, type Static } from "typebox";
 import type { ToolResult } from "./engine.ts";
 import type { HostSession } from "./host.ts";
-import type { BashTaskRow, TaskRegistry } from "./registry.ts";
+import type { BashTaskRow } from "./registry.ts";
+import { type BackgroundToolDeps, settleInBackground } from "./background.ts";
 import { resolveCwdParam } from "./cwd-param.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { renderCardCall } from "./tool-card.ts";
@@ -23,7 +24,6 @@ import {
   failureReporter,
   rejectCall,
   renderToolCardResult,
-  settleBackgroundFailure,
   signalGroup,
   textError,
 } from "./tool-common.ts";
@@ -84,16 +84,7 @@ export const bashParameterSchema = Type.Object(
 );
 export type BashToolParams = Static<typeof bashParameterSchema>;
 
-export interface BashToolDeps {
-  registry: () => TaskRegistry;
-  hostProvider: () => HostSession | undefined;
-  cohortFor: (toolCallId: string) => string;
-  /**
-   * The agent directory of the session that invokes the task (specs/agent-tool.md#child-session); the output file goes under its `output/` (specs/script-tool.md#timeout-delivery).
-   */
-  agentDir: (host: HostSession) => string;
-  /** Extra environment variables for the shell, merged over the built environment. */
-  extraEnv?: () => Record<string, string> | undefined;
+export interface BashToolDeps extends BackgroundToolDeps {
   /**
    * The host settings the call reads (specs/bash-tool.md#execution-model), `readBashSettings` bound to the boot window's
    * reporter: a settings file that cannot be read is reported there, so the read cannot be silent.
@@ -866,8 +857,7 @@ export function makeBashTool(deps: BashToolDeps) {
         return reject(`Bash error: ${errorMessage(error)}`);
       }
 
-      if (!background) {
-        const outcome = await run.promise;
+      const settleRun = (outcome: BashRunOutcome) => {
         const formatted = formatBashOutcome(
           outcome,
           output,
@@ -881,6 +871,10 @@ export function makeBashTool(deps: BashToolDeps) {
           result: formatted.body,
           resultPath: outputPath,
         });
+        return formatted;
+      };
+      if (!background) {
+        const formatted = settleRun(await run.promise);
         return {
           content: [{ type: "text", text: formatted.body }],
           details: { taskId: row.taskId, ...formatted.details },
@@ -888,26 +882,7 @@ export function makeBashTool(deps: BashToolDeps) {
         };
       }
 
-      void run.promise
-        .then((outcome) => {
-          const formatted = formatBashOutcome(
-            outcome,
-            output,
-            outputPath,
-            timeoutMs,
-            params.command,
-            row.browserKill,
-          );
-          registry.settle(row, {
-            status: taskStatusOf(outcome),
-            result: formatted.body,
-            resultPath: outputPath,
-          });
-        })
-        .catch((error: unknown) => {
-          // No unhandled rejection from a background run.
-          settleBackgroundFailure(registry, row, "Bash", error);
-        });
+      settleInBackground(run.promise, registry, row, "Bash", settleRun);
       return {
         content: [
           {
