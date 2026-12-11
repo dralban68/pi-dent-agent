@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { errorCode, errorMessage } from "./util.ts";
+import { NO_TAGS, parseTags, type TaskTags } from "./task-tags.ts";
 
 /**
  * Task record per specs/task-record.md: the small JSON file a session writes
@@ -23,6 +24,8 @@ export interface TaskRecord {
   status: TaskRecordStatus;
   settledAt?: number | undefined;
   resultPath?: string | undefined;
+  /** The task row's tags, written when it has some (specs/task-record.md#format). */
+  tags?: TaskTags | undefined;
 }
 
 /** `<taskId>.task.json` (specs/task-record.md#format). */
@@ -62,6 +65,7 @@ export function writeRunningRecord(
     cohort: string;
     startedAt: number;
     sessionPath: string;
+    tags?: TaskTags | undefined;
   },
 ): string {
   const record: TaskRecord = {
@@ -74,6 +78,8 @@ export function writeRunningRecord(
     status: "running",
   };
   if (fields.model !== undefined) record.model = fields.model;
+  const tags = fields.tags ?? NO_TAGS;
+  if (Object.keys(tags).length > 0) record.tags = { ...tags };
   const path = join(dir, recordFileName(fields.taskId));
   writeAtomic(path, JSON.stringify(record));
   return path;
@@ -150,6 +156,9 @@ export function readRecord(path: string): TaskRecord | undefined {
   // A settled record carries its settlement time (specs/task-record.md#rebuild).
   if (status !== "running" && record.settledAt === undefined) return undefined;
   if (record.resultPath !== undefined && typeof record.resultPath !== "string") return undefined;
+  // A `tags` of another type skips the record (specs/task-record.md#format).
+  const tags = record.tags === undefined ? undefined : parseTags(record.tags);
+  if (record.tags !== undefined && tags === undefined) return undefined;
 
   const parsed: TaskRecord = {
     taskId,
@@ -163,6 +172,7 @@ export function readRecord(path: string): TaskRecord | undefined {
   if (record.model !== undefined) parsed.model = record.model;
   if (record.settledAt !== undefined) parsed.settledAt = record.settledAt;
   if (record.resultPath !== undefined) parsed.resultPath = record.resultPath;
+  if (tags !== undefined) parsed.tags = tags;
   return parsed;
 }
 
