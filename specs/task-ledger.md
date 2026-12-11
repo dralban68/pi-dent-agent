@@ -42,7 +42,7 @@ in this order:
 
 A ledger file of another format version (`tasks-v<n>.sqlite`) MUST NOT be read, changed, or
 deleted. No ledger row is ever deleted: the ledger keeps every row for as long as the file
-exists, and a `task_tags` row goes only with its ledger row ([ledger tag row](#tag-row)).
+exists, and the `task_tags` rows of a ledger row with it ([ledger tag row](#tag-row)).
 
 ## 2. Schema {#schema}
 
@@ -205,10 +205,10 @@ One per tag of a ledger row's task row ([task-registry.md, tags](task-registry.m
 - The `register` write ([write rules](#write-rules)) MUST insert one `task_tags` row per tag of
   the task row ([task-registry.md, tags](task-registry.md#tags)), in the transaction that inserts the
   ledger row.
-- No other write inserts or changes a `task_tags` row, and a rebuild inserts none. Whenever the
-  ledger deletes a ledger row — in the sweep or in any other delete of the ledger — it MUST delete
-  that row's `task_tags` rows in the same transaction, and the sweep MUST also delete every
-  `task_tags` row whose `row_id` names no ledger row ([sweep](#sweep)).
+- No other write inserts or changes a `task_tags` row, and a rebuild inserts none. pi-dent-agent
+  MUST NOT delete the `task_tags` rows of a ledger row. A `task_tags` row whose `row_id` names no
+  ledger row can come only from a change made to the file outside pi-dent-agent; the sweep MUST
+  delete every such row ([sweep](#sweep)).
 - A ledger row inserted before the table existed, or by an older pi-dent-agent, has no `task_tags`
   row and reads as a row without tags. pi-dent-agent MUST NOT backfill tags.
 - A reader filters by tag in SQL, served by the index `task_tags_key_value`: pi-dent-agent offers
