@@ -612,10 +612,7 @@ function formAnswerOf(entry: unknown, question: AskQuestion): AskAnswer | undefi
 }
 
 /** specs/ask-user-question-tool.md#form-request: parses the text the editor returned, or `undefined` when it is not a valid form answer. */
-function parseFormAnswer(
-  text: string,
-  questions: readonly AskQuestion[],
-): FormAnswer | undefined {
+function parseFormAnswer(text: string, questions: readonly AskQuestion[]): FormAnswer | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

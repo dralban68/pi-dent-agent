@@ -14,13 +14,7 @@ type EntryStatus =
   | "partial"
   | "unavailable"
   | "not-collected";
-type Unit =
-  | "percent"
-  | "credits"
-  | "tokens"
-  | "requests"
-  | "concurrent-requests"
-  | "currency";
+type Unit = "percent" | "credits" | "tokens" | "requests" | "concurrent-requests" | "currency";
 
 interface BalanceItem {
   amount: number;

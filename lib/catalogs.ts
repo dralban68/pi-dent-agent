@@ -276,10 +276,7 @@ function agentFromMarkdown(
 }
 
 /** Skill entry from one file under specs/skill.md#skill-files skip/warning rules (scope rules excluded). */
-function skillFromMarkdown(
-  raw: RawMarkdown,
-  diagnostics: Diagnostic[],
-): SkillEntry | undefined {
+function skillFromMarkdown(raw: RawMarkdown, diagnostics: Diagnostic[]): SkillEntry | undefined {
   const { frontmatter, body, file } = raw;
   const unknown = unknownFrontmatterKeys(frontmatter, ["name", "description"]);
   if (unknown.length > 0) {
