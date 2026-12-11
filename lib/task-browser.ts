@@ -321,7 +321,7 @@ export function listEntries(registry: TaskRegistry, filter: ListFilter = "all"):
 }
 
 /** The title's counts: those of the whole task tree under either filter (specs/task-browser.md#list-page). */
-export function treeCounts(registry: TaskRegistry): { running: number; total: number } {
+function treeCounts(registry: TaskRegistry): { running: number; total: number } {
   const entries = flattenTree(collectAllTasks(registry));
   return {
     running: entries.filter((entry) => entry.row.status === "running").length,
@@ -1231,7 +1231,7 @@ export class TaskBrowserState {
 }
 
 /** The TUI surface the overlay needs. */
-export interface TaskBrowserTui {
+interface TaskBrowserTui {
   requestRender(): void;
   terminal: { rows: number };
 }

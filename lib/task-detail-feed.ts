@@ -37,7 +37,7 @@ const MAX_EVENTS = 200;
 const MAX_CONTENT_LINES = 200;
 
 /** One `events` entry of the payload (specs/task.md#task-detail-feed). */
-export interface TaskDetailEvent {
+interface TaskDetailEvent {
   time: string;
   kind: string;
   summary: string;
@@ -69,7 +69,7 @@ export interface TaskDetailPayload {
 }
 
 /** What one payload is built from: the watched row, when found, and the session's state. */
-export interface TaskDetailSource {
+interface TaskDetailSource {
   taskId: string;
   row: TaskRow | undefined;
   /** Whether the kill key applies to `row` (specs/task-browser.md#kill-key). */
@@ -101,7 +101,7 @@ function eventOf(event: SessionEvent): TaskDetailEvent {
 }
 
 /** The `pi-dent-task` payload of one source (specs/task.md#task-detail-feed), without the serialization. */
-export function taskDetailPayload(source: TaskDetailSource): TaskDetailPayload {
+function taskDetailPayload(source: TaskDetailSource): TaskDetailPayload {
   const { taskId, row } = source;
   if (row === undefined) return { piDent: "task/1", taskId, found: false };
   const toolCalls = toolCallsOf(row);
@@ -143,7 +143,7 @@ export function taskDetailPayload(source: TaskDetailSource): TaskDetailPayload {
 }
 
 /** Starts a timer that calls `tick` every interval; returns the stop. */
-export interface DetailTicker {
+interface DetailTicker {
   start(tick: () => void): () => void;
 }
 

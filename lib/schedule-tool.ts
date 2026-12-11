@@ -25,14 +25,14 @@ export const SCHEDULE_UNAVAILABLE_TEXT =
 
 export const SCHEDULE_STATUS_KEY = "pi-dent-schedule";
 /** The `customType` of a scheduled message (specs/schedule-tool.md#insertion). */
-export const SCHEDULE_CUSTOM_TYPE = "pi-dent-schedule";
+const SCHEDULE_CUSTOM_TYPE = "pi-dent-schedule";
 /** A preview is cut to this many characters (specs/schedule-tool.md#list). */
 const PREVIEW_LENGTH = 120;
 
 /** The `action` values, in schema order. */
 export const SCHEDULE_ACTIONS = ["create", "list", "cancel"] as const;
 
-export type ScheduleAction = (typeof SCHEDULE_ACTIONS)[number];
+type ScheduleAction = (typeof SCHEDULE_ACTIONS)[number];
 
 // specs/schedule-tool.md#parameter-schema: every field but `action` is optional, and a null value counts as
 // absent, so a null passes the schema and the checks treat it as absent.
@@ -115,7 +115,7 @@ export interface ScheduleWindow {
 }
 
 /** One entry of a scheduled message's `details.schedules` (specs/schedule-tool.md#insertion). */
-export interface ScheduledOccurrence {
+interface ScheduledOccurrence {
   scheduleId: string;
   createdAt: number;
   dueAt: number;
@@ -137,7 +137,7 @@ export interface ScheduleClock {
   after(ms: number, tick: () => void): () => void;
 }
 
-export interface ScheduleSession {
+interface ScheduleSession {
   schedules: Schedule[];
   /** The creation order of its next schedule (specs/schedule-tool.md#schedule). */
   order: number;
@@ -154,8 +154,8 @@ export interface ScheduleStore {
   ids: Set<string>;
 }
 
-export type ScheduleStartReason = "startup" | "reload" | "new" | "resume" | "fork";
-export type ScheduleShutdownReason = "quit" | "reload" | "new" | "resume" | "fork";
+type ScheduleStartReason = "startup" | "reload" | "new" | "resume" | "fork";
+type ScheduleShutdownReason = "quit" | "reload" | "new" | "resume" | "fork";
 
 export interface ScheduleRuntime {
   clock: ScheduleClock;

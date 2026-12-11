@@ -50,7 +50,7 @@ import { errorMessage, isPlainObject } from "./util.ts";
 export const SEARCH_DB_ENV = "PI_DENT_SEARCH_DB";
 
 /** The environment variable that names the session store's file (specs/session-store.md#location). */
-export const STORE_DB_ENV = "PI_DENT_FLEET_DB";
+const STORE_DB_ENV = "PI_DENT_FLEET_DB";
 
 /** The index file's name under `~/.pi/pi-dent/` (specs/session-index.md#location). */
 export const INDEX_FILE_NAME = "search-v3.sqlite";
@@ -261,7 +261,7 @@ export interface IndexItemRow {
 }
 
 /** The outcome of a catch-up (specs/session-index.md#catch-up). */
-export type CatchUpStatus = "complete" | "incomplete" | "failed-write" | "unusable" | "not-session";
+type CatchUpStatus = "complete" | "incomplete" | "failed-write" | "unusable" | "not-session";
 
 /** What a catch-up reports (specs/session-index.md#catch-up and specs/session-index.md#failures). */
 export interface CatchUpOutcome {
@@ -427,7 +427,7 @@ export type ResetOutcome =
   | { status: "unusable"; reason: string };
 
 /** What a continuation of catch-up reports (specs/search-tool.md#coverage). */
-export interface ContinuationOutcome {
+interface ContinuationOutcome {
   status: "complete" | "stopped" | "failed-write" | "unusable";
   reason: string | undefined;
 }
@@ -1703,7 +1703,7 @@ export async function pruneSessionIndex(options: SessionIndexOptions = {}): Prom
 // ---------------------------------------------------------------------------
 
 /** The FTS5 query of the trigrams: one quoted single-trigram term per trigram, joined by AND. */
-export function trigramQuery(trigrams: readonly string[]): string | undefined {
+function trigramQuery(trigrams: readonly string[]): string | undefined {
   if (trigrams.length === 0) return;
   return trigrams.map((trigram) => `"${trigram.split('"').join('""')}"`).join(" AND ");
 }

@@ -2,7 +2,7 @@ import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { AgentTaskRow, type TaskRegistry, type TaskRow } from "./registry.ts";
 import { identityPaint, type TaskPaint } from "./task-row.ts";
 
-export { formatElapsed, labelText, plainText, type TaskPaint } from "./task-row.ts";
+export { formatElapsed, type TaskPaint } from "./task-row.ts";
 
 /**
  * Task tree widget per specs/task.md#task-tree-widget: renders the content of the
@@ -129,7 +129,7 @@ export function renderTaskTree(
 }
 
 /** The TUI surface the widget needs. */
-export interface TaskWidgetTui {
+interface TaskWidgetTui {
   requestRender(): void;
 }
 
