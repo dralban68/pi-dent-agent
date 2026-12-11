@@ -1171,7 +1171,7 @@ export function hostFromContext(
     configuredModels: () => ctx.modelRegistry.getAvailable() ?? [],
     contextWindow: () => ctx.model?.contextWindow,
     compaction: () => {
-      const { compaction, errors } = readMainCompaction(ctx.cwd);
+      const { compaction, errors } = readMainCompaction(ctx.cwd, ctx.isProjectTrusted());
       // Each settings file that cannot be read contributes nothing and is named
       // in one warning (specs/agent-tool.md#compaction).
       for (const error of errors) ctx.ui.notify(error, "warning");
@@ -1303,11 +1303,14 @@ function childCompaction(inherited: CompactionSettings | undefined): Required<Co
  * The main session's compaction settings (specs/agent-tool.md#compaction): the settings
  * files of its working directory, and one warning text per file that cannot be read.
  */
-function readMainCompaction(cwd: string): {
+function readMainCompaction(
+  cwd: string,
+  projectTrusted: boolean,
+): {
   compaction: CompactionSettings | undefined;
   errors: string[];
 } {
-  const manager = SettingsManager.create(cwd, getAgentDir());
+  const manager = SettingsManager.create(cwd, getAgentDir(), { projectTrusted });
   const errors = manager
     .drainErrors()
     .map((failure) =>
@@ -1534,6 +1537,12 @@ export interface EngineDeps {
    */
   bashSettings: (cwd: string) => BashSettings;
   /**
+   * Whether the session's project is trusted (the host's trust, specs/bash-tool.md#execution-model):
+   * the settings of an untrusted project are not read. Children and queries take their parent's.
+   * Untrusted when absent.
+   */
+  projectTrusted?: (() => boolean) | undefined;
+  /**
    * Reports a task notification the host did not deliver (specs/task-registry.md#cohorts) and the
    * results a registry end leaves untaken (specs/task-registry.md#registry-end) through the boot
    * window's UI. A child engine is given the dispatching session's warning channel instead,
@@ -1584,6 +1593,8 @@ export class DispatchEngine {
    * session calls `Bash` first.
    */
   private readonly bashSettings: (cwd: string) => BashSettings;
+  /** The session's project trust, read when settings are (specs/bash-tool.md#execution-model). */
+  private readonly projectTrusted: () => boolean;
   private current: TaskRegistry;
 
   /** The main session's billing service, shared by every child engine (specs/billing.md#queries). */
@@ -1610,6 +1621,7 @@ export class DispatchEngine {
     this.hostProvider = hostProvider;
     this.deps = { ...deps, reportWarning: deps.reportWarning ?? deps.reportNotification };
     this.bashSettings = deps.bashSettings;
+    this.projectTrusted = deps.projectTrusted ?? (() => false);
     // Without one from the extension instance, the engine's own catalog reports its reads through
     // the boot window's warnings (specs/plugin.md#live-catalog).
     const reportWarning = this.deps.reportWarning;
@@ -1688,6 +1700,7 @@ export class DispatchEngine {
       // boot window's settings.
       {
         bashSettings: this.bashSettings,
+        projectTrusted: this.projectTrusted,
         reportWarning: this.deps.reportWarning,
         builtinExtensions: this.deps.builtinExtensions,
         liveCatalog: this.liveCatalog,
@@ -2275,7 +2288,11 @@ export class DispatchEngine {
     // child's settings (specs/agent-tool.md#model-thinking). A fresh dispatch leaves it to the host.
     const runLevel =
       sessionPolicy.kind === "resume"
-        ? resumeRunLevel(thinking, SettingsManager.create(cwd, getAgentDir()), selected.model)
+        ? resumeRunLevel(
+            thinking,
+            SettingsManager.create(cwd, getAgentDir(), { projectTrusted: this.projectTrusted() }),
+            selected.model,
+          )
         : thinking;
 
     return {
@@ -2600,7 +2617,9 @@ export class DispatchEngine {
         }
       }
 
-      const settingsManager = SettingsManager.create(plan.cwd, getAgentDir());
+      const settingsManager = SettingsManager.create(plan.cwd, getAgentDir(), {
+        projectTrusted: this.projectTrusted(),
+      });
       // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers): the child loads the
       // host's MCP extension even when no server connected in the parent yet, and registers
       // nothing when settings disable it. A Fleet query child registers none, so it plans no
@@ -3346,6 +3365,7 @@ export class DispatchEngine {
         // (specs/task-registry.md#registry-end).
         const childDeps: EngineDeps = {
           bashSettings: this.bashSettings,
+          projectTrusted: this.projectTrusted,
           reportWarning: this.deps.reportWarning,
           reportNotification: opts.fleetQuery === true ? undefined : notifyWarning,
           builtinExtensions: this.deps.builtinExtensions,

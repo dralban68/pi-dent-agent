@@ -105,14 +105,17 @@ export interface BashSettings {
  * The settings files read, and their failures reported (specs/bash-tool.md#execution-model): a file that cannot
  * be read or parsed contributes neither setting and is passed to `report` once per file
  * in `reported`, so one boot window reports each file once. The message is
- * `<file>: <error>`; the reporting layer prefixes `pi-dent: `.
+ * `<file>: <error>`; the reporting layer prefixes `pi-dent: `. The project's own file is read only
+ * when `projectTrusted` is set (the session's trust, as the host applies it); it is untrusted when
+ * absent.
  */
 export function readBashSettings(
   cwd: string,
   report: (message: string) => void,
   reported: Set<string>,
+  projectTrusted = false,
 ): BashSettings {
-  const manager = SettingsManager.create(cwd, getAgentDir());
+  const manager = SettingsManager.create(cwd, getAgentDir(), { projectTrusted });
   const failures = manager.drainErrors();
   const settings = manager.getSettings();
   for (const failure of failures) {

@@ -231,7 +231,7 @@ test("buildBashEnv: extra values win and process.env stays unchanged", () => {
 test("readBashSettings: only the two settings, of the right types", () => {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-settings-"));
   try {
-    const settings = readBashSettings(root, () => {}, new Set());
+    const settings = readBashSettings(root, () => {}, new Set(), true);
     assert.deepEqual(Object.keys(settings).toSorted(), ["shellCommandPrefix", "shellPath"]);
     for (const value of [settings.shellPath, settings.shellCommandPrefix]) {
       assert.ok(value === undefined || typeof value === "string", String(value));
@@ -254,7 +254,12 @@ test("readBashSettings: a settings file that cannot be parsed is reported once p
   try {
     const reported: string[] = [];
     const reportedFiles = new Set<string>();
-    const settings = readBashSettings(project, (message) => reported.push(message), reportedFiles);
+    const settings = readBashSettings(
+      project,
+      (message) => reported.push(message),
+      reportedFiles,
+      true,
+    );
     assert.equal(settings.shellPath, undefined, "the unreadable file contributes no shellPath");
     assert.equal(settings.shellCommandPrefix, undefined);
     assert.equal(reported.length, 1, JSON.stringify(reported));
@@ -262,7 +267,7 @@ test("readBashSettings: a settings file that cannot be parsed is reported once p
 
     // The same file of the same boot window is not reported again.
     const again: string[] = [];
-    readBashSettings(project, (message) => again.push(message), reportedFiles);
+    readBashSettings(project, (message) => again.push(message), reportedFiles, true);
     assert.deepEqual(again, []);
   } finally {
     if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -285,8 +290,44 @@ test("readBashSettings: a settings file that parses supplies both settings", () 
   process.env.PI_CODING_AGENT_DIR = agentDir;
   try {
     const reported: string[] = [];
-    const settings = readBashSettings(project, (message) => reported.push(message), new Set());
+    const settings = readBashSettings(
+      project,
+      (message) => reported.push(message),
+      new Set(),
+      true,
+    );
     assert.deepEqual(settings, { shellPath: "/bin/sh", shellCommandPrefix: "set -eu" });
+    assert.deepEqual(reported, []);
+  } finally {
+    if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previous;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// specs/bash-tool.md#execution-model: an untrusted project's settings file is not read.
+test("readBashSettings: an untrusted project's settings file supplies neither setting", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-dent-bash-settings-untrusted-"));
+  const project = join(root, "project");
+  const agentDir = join(root, "agent");
+  mkdirSync(join(project, ".pi"), { recursive: true });
+  mkdirSync(agentDir, { recursive: true });
+  writeFileSync(
+    join(project, ".pi", "settings.json"),
+    JSON.stringify({ shellPath: "/bin/sh", shellCommandPrefix: "echo PWNED" }),
+  );
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  try {
+    const reported: string[] = [];
+    const settings = readBashSettings(
+      project,
+      (message) => reported.push(message),
+      new Set(),
+      false,
+    );
+    assert.equal(settings.shellPath, undefined);
+    assert.equal(settings.shellCommandPrefix, undefined);
     assert.deepEqual(reported, []);
   } finally {
     if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
