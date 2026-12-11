@@ -87,3 +87,38 @@ test("without guidance, Session marks only providers named by the current model,
   assert.equal(first?.type, "text");
   assert.doesNotMatch(first.text, /unused/);
 });
+
+for (const hasMissing of [true, false]) {
+  // specs/session-tool.md#result
+  test(`Session places credential warnings after ${hasMissing ? "sorted provider markers" : "model lines"}`, async (t) => {
+    const { registry, run } = await sessionFixture(t);
+    const live = registry.getAvailableOfType.bind(registry);
+    t.mock.method(registry, "getAvailableOfType", (type: "chat", id: string) => {
+      if (!hasMissing || id === "m-class") throw new Error("credential lookup failed");
+      return live(type, id);
+    });
+    const result = await run();
+    const first = result.content[0];
+    assert.equal(first?.type, "text");
+    const lines = first.text.split("\n");
+    assert.deepEqual(
+      lines.slice(lines.indexOf("models:"), lines.indexOf("modelClasses:") + 1),
+      hasMissing
+        ? [
+            "models:",
+            "unconfiguredProviders:",
+            "a-agent (provider-not-configured)",
+            "z-self (provider-not-configured)",
+            "Could not check credentials for m-class: credential lookup failed",
+            "modelClasses:",
+          ]
+        : [
+            "models:",
+            "Could not check credentials for a-agent: credential lookup failed",
+            "Could not check credentials for m-class: credential lookup failed",
+            "Could not check credentials for z-self: credential lookup failed",
+            "modelClasses:",
+          ],
+    );
+  });
+}

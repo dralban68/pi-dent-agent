@@ -18,6 +18,7 @@ import {
   type ToolResult,
 } from "../../lib/engine.ts";
 import type { HostSession } from "../../lib/host.ts";
+import { AgentTaskRow } from "../../lib/task-row.ts";
 import { engineDeps } from "../support/engine-deps.ts";
 import { must } from "../support/must.ts";
 
@@ -36,6 +37,7 @@ writeFileSync(
   JSON.stringify({
     providers: {
       "env-config": { ...configModel, apiKey: `$${keyName}` },
+      "child-config": { ...configModel, apiKey: "child-runtime-key" },
       ollama: configModel,
       "opencode-go": { baseUrl: "http://local.invalid/v1" },
     },
@@ -71,11 +73,23 @@ function fixture(t: TestContext) {
   return { root, boot };
 }
 
-async function hostFixture(t: TestContext, provider = "opencode-go") {
+async function hostFixture(
+  t: TestContext,
+  provider = "opencode-go",
+  options: { providerConfig?: object; auth?: object } = {},
+) {
   const { root, boot } = fixture(t);
+  const authPath = join(root, "auth.json");
+  if (options.auth) writeFileSync(authPath, JSON.stringify(options.auth));
+  const parentModelsPath = options.providerConfig ? join(root, "models.json") : modelsPath;
+  if (options.providerConfig)
+    writeFileSync(
+      parentModelsPath,
+      JSON.stringify({ providers: { [provider]: options.providerConfig } }),
+    );
   const runtime = await ModelRuntime.create({
-    modelsPath,
-    authPath: join(root, "auth.json"),
+    modelsPath: parentModelsPath,
+    authPath,
     refreshOnCreate: false,
   });
   const registry = new ModelRegistry(runtime);
@@ -163,6 +177,146 @@ test("a models.json environment key lets the child answer", async (t) => {
     cohortId: "cohort",
   });
   assert.equal(textOf(result)?.split("\n")[0], "answered using configured key");
+});
+
+// specs/agent-tool.md#model-thinking
+test("a child runtime with credentials can answer even when the dispatching runtime has none", async (t) => {
+  const { host, engine, runtime } = await hostFixture(t, "child-config", {
+    providerConfig: configModel,
+  });
+  assert.equal(await runtime.checkAuth("child-config"), undefined);
+  stream.setResponses([() => fauxAssistantMessage("child used its own key")]);
+  const result = await engine.dispatch({
+    host,
+    params: { task: "answer" },
+    toolCallId: "call",
+    cohortId: "cohort",
+  });
+  assert.equal(textOf(result)?.split("\n")[0], "child used its own key");
+});
+
+// specs/agent-tool.md#model-thinking
+test("expired but stored OAuth passes the pre-prompt credential check", async (t) => {
+  const { host, engine, warnings } = await hostFixture(t, "openai-codex", {
+    auth: { "openai-codex": { type: "oauth", access: "expired", refresh: "unused", expires: 1 } },
+  });
+  const result = await engine.dispatch({
+    host,
+    params: { task: "answer" },
+    toolCallId: "call",
+    cohortId: "cohort",
+  });
+  // The separate child fixture is unsigned-in, so its unchanged host prompt reports no key.
+  assert.match(textOf(result) ?? "", /^Agent error: No API key found for openai-codex/);
+  assert.deepEqual(warnings, []);
+});
+
+// specs/agent-tool.md#model-thinking
+test("an extension-registered provider is not rejected by the credential check", async (t) => {
+  setEnvironment(t, keyName);
+  const { host, engine, runtime } = await hostFixture(t, "env-config");
+  await runtime.registerProvider("env-config", { name: "Extension-managed provider" });
+  const result = await engine.dispatch({
+    host,
+    params: { task: "answer" },
+    toolCallId: "call",
+    cohortId: "cohort",
+  });
+  assert.match(textOf(result) ?? "", /^Agent error: No API key found for env-config/);
+});
+
+// specs/agent-tool.md#model-thinking
+test("credential checking does not reject a virtual model before its router can run", async (t) => {
+  const { host, engine, runtime, model } = await hostFixture(t, "env-config");
+  await runtime.registerVirtualModel({
+    provider: "test-router",
+    id: "virtual",
+    name: "Virtual",
+    route: () => ({ model, thinkingLevel: "off" }),
+  });
+  const result = await engine.dispatch({
+    host,
+    params: { task: "answer", model: "test-router/virtual" },
+    toolCallId: "call",
+    cohortId: "cohort",
+  });
+  assert.match(
+    textOf(result) ?? "",
+    /virtual model test-router\/virtual is not available to the child: virtual models are not inherited/,
+  );
+});
+
+// specs/agent-tool.md#model-thinking
+test("setting the key after a rejection allows the next call on the same engine", async (t) => {
+  setEnvironment(t, keyName);
+  const { host, engine } = await hostFixture(t, "env-config");
+  const dispatch = (toolCallId: string) =>
+    engine.dispatch({ host, params: { task: "answer" }, toolCallId, cohortId: toolCallId });
+  assert.match(textOf(await dispatch("missing")) ?? "", /^Agent error: provider-not-configured: /);
+  process.env[keyName] = "new-key";
+  stream.setResponses([() => fauxAssistantMessage("answered after adding key")]);
+  assert.equal(textOf(await dispatch("configured"))?.split("\n")[0], "answered after adding key");
+});
+
+// specs/agent-tool.md#resume
+test("a waiting credential check revalidates a resume source another call claimed", async (t) => {
+  setEnvironment(t, keyName, "fixture-key");
+  const { host, engine, registry } = await hostFixture(t, "env-config");
+  stream.setResponses([() => fauxAssistantMessage("original")]);
+  await engine.dispatch({
+    host,
+    params: { task: "original" },
+    toolCallId: "original",
+    cohortId: "original",
+  });
+  const original = engine.registry.rows[0];
+  assert.ok(original instanceof AgentTaskRow);
+  const resume = must(original.sessionPath);
+  const awaitCredential = Promise.withResolvers<void>();
+  const checkStarted = Promise.withResolvers<void>();
+  const live = registry.getAvailableOfType.bind(registry);
+  let first = true;
+  t.mock.method(
+    registry,
+    "getAvailableOfType",
+    async (type: "chat", id: string, options?: { signal?: AbortSignal }) => {
+      if (first) {
+        first = false;
+        checkStarted.resolve();
+        await awaitCredential.promise;
+      }
+      return live(type, id, options);
+    },
+  );
+  const started = Promise.withResolvers<void>();
+  const reply = Promise.withResolvers<ReturnType<typeof fauxAssistantMessage>>();
+  stream.setResponses([
+    () => {
+      started.resolve();
+      return reply.promise;
+    },
+  ]);
+  const continueSession = (toolCallId: string) =>
+    engine.dispatch({
+      host,
+      params: { task: "continue", resume },
+      toolCallId,
+      cohortId: toolCallId,
+    });
+  const slow = continueSession("slow-check");
+  await checkStarted.promise;
+  const fast = continueSession("fast-check");
+  await started.promise;
+  awaitCredential.resolve();
+  try {
+    assert.match(
+      textOf(await slow) ?? "",
+      /^Agent error: session already has an in-flight dispatch: /,
+    );
+  } finally {
+    reply.resolve(fauxAssistantMessage("continued"));
+  }
+  assert.equal(textOf(await fast)?.split("\n")[0], "continued");
 });
 
 for (const cause of ["kill", "registry end"]) {
