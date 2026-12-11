@@ -37,7 +37,8 @@ Each file is `<name>.md`; a tool spec (`<name>-tool.md`) links its resource spec
   frontmatter fails to parse, registered without a description, and a plugin file decoded with
   `U+FFFD` in place of an invalid UTF-8 sequence; a plugin `scripts` listing that leaves out a
   dangling symbolic link or a name containing `\`; a plugin state watch read that fails with no
-  `onError` given; a dangling symbolic link, an invalid basename, or an unreadable or uncontained
+  `onError` given; a plugin state watch listener's exception with no `onError` given
+  ([plugin-state.md, watching](plugin-state.md#watching)); a dangling symbolic link, an invalid basename, or an unreadable or uncontained
   plugin command file in discovery; a bounded buffer dropping its oldest entries.
 - `../docs/concepts.md` is non-normative; a change to a key term or its relationships updates it.
 
