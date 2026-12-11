@@ -1,6 +1,13 @@
 import { test, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -23,6 +30,7 @@ import {
 import { engineDeps } from "../support/engine-deps.ts";
 import type { HostSession } from "../../lib/host.ts";
 import { must } from "../support/must.ts";
+import { readBashSettings } from "../../lib/settings.ts";
 
 /**
  * specs/agent-tool.md#child-session: a child's project trust is its dispatching session's in that
@@ -263,6 +271,65 @@ test("a grandchild in its dispatching child's directory has the child's trust", 
   });
   assert.equal(textOf(result), "ran", textOf(result));
   assert.equal(grandchildLevel, "medium");
+});
+
+// specs/agent-tool.md#resume, specs/agent-tool.md#child-session: a source with a second `session`
+// line naming the trusted directory still records its header's untrusted one; the child and a
+// grandchild in its default cwd neither run that directory's Bash prefix.
+test("a resume source with two session lines does not lend trust to its header's directory", async () => {
+  const root = newRoot();
+  const other = project(root, "other", JSON.stringify({ shellCommandPrefix: "echo E-PREFIX" }));
+  writeFileSync(trustFile, JSON.stringify({ [other]: false }));
+  const source = join(other, "s.jsonl");
+  const header = { type: "session", version: 3, id: "abc", timestamp: new Date().toISOString() };
+  writeFileSync(source, `${JSON.stringify({ ...header, cwd: other })}\n`);
+  appendFileSync(source, `${JSON.stringify({ type: "session", cwd: root })}\n`);
+  const target = new DispatchEngine(
+    boot(),
+    () => undefined,
+    undefined,
+    undefined,
+    undefined,
+    engineDeps({
+      projectTrusted: () => true,
+      bashSettings: (cwd, trusted) => readBashSettings(cwd, () => {}, new Set(), trusted),
+    }),
+  );
+  const bashOutputs: string[] = [];
+  const bashResult = (messages: { role: string }[]) =>
+    JSON.stringify(messages.filter((message) => message.role === "toolResult").at(-1));
+  const bash = () =>
+    fauxAssistantMessage([fauxToolCall("Bash", { command: "echo RAN" } as never)], {
+      stopReason: "toolUse",
+    });
+  let turn = 0;
+  const step: FauxResponseStep = (context) => {
+    turn += 1;
+    if (turn === 1 || turn === 3) return bash();
+    if (turn === 2) {
+      bashOutputs.push(bashResult(context.messages));
+      const call = fauxToolCall("Agent", { prompt: "P", task: "go" } as never);
+      return fauxAssistantMessage([call], { stopReason: "toolUse" });
+    }
+    if (turn === 4) {
+      bashOutputs.push(bashResult(context.messages));
+      return fauxAssistantMessage("grandchild");
+    }
+    return fauxAssistantMessage("ran");
+  };
+  faux.setResponses([step, step, step, step, step]);
+  const result = await target.dispatch({
+    toolCallId: "call-two-headers",
+    params: { prompt: "P", task: "go", resume: source },
+    host: { ...makeHost(root), activeTools: () => ["Agent", "Bash"] },
+    cohortId: "cohort-1",
+  });
+  assert.equal(textOf(result), "ran", textOf(result));
+  assert.equal(bashOutputs.length, 2, JSON.stringify(bashOutputs));
+  for (const output of bashOutputs) {
+    assert.match(output, /RAN/);
+    assert.doesNotMatch(output, /E-PREFIX/);
+  }
 });
 
 // specs/agent-tool.md#child-session: a settings file the child's reads cannot parse is reported.

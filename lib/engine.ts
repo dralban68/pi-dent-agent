@@ -296,7 +296,6 @@ export interface DispatchPlan {
     | {
         readonly kind: "resume";
         readonly resume: string;
-        readonly cwdOverride?: string | undefined;
         /** Persisted facts read at plan time, before the dispatch appends anything (specs/agent-tool.md#resume). */
         readonly persistedModel?: { readonly provider: string; readonly id: string } | undefined;
         readonly persistedThinking?: ThinkingLevel | undefined;
@@ -787,6 +786,8 @@ function sameAgentRecord(a: AgentRecord | undefined, b: AgentRecord): boolean {
 /** Persisted session facts read from a retained session file. */
 interface PersistedSession {
   cwd?: string;
+  /** Whether the line the host reads as the header was met (specs/agent-tool.md#resume). */
+  headerRead?: boolean;
   model?: { provider: string; id: string };
   thinking?: ThinkingLevel;
   agent?: AgentRecord;
@@ -830,8 +831,12 @@ function applyPersistedLine(result: PersistedSession, line: string): void {
   } catch {
     return;
   }
+  // The header is the first truthy JSON value, as the host's header scan takes it.
+  const first = result.headerRead !== true && Boolean(entry);
+  if (first) result.headerRead = true;
   if (!isPlainObject(entry)) return;
-  if (entry.type === "session" && typeof entry.cwd === "string") result.cwd = entry.cwd;
+  const header = first && entry.type === "session" && typeof entry.id === "string";
+  if (header && typeof entry.cwd === "string") result.cwd = entry.cwd;
   if (
     entry.type === "model_change" &&
     typeof entry.provider === "string" &&
@@ -2138,7 +2143,6 @@ export class DispatchEngine {
       sessionPolicy = {
         kind: "resume",
         resume: resumePath,
-        cwdOverride: cwd,
         persistedModel: persisted?.model,
         persistedThinking: persisted?.thinking,
         persistedAgent: persisted?.agent,
@@ -2525,11 +2529,9 @@ export class DispatchEngine {
               agentsDir,
               plan.cwd,
             )
-          : SessionManager.open(
-              plan.sessionPolicy.resume,
-              undefined,
-              plan.sessionPolicy.cwdOverride,
-            );
+          : // plan.cwd, never the host's own header read, so trust is decided and applied for one
+            // directory (specs/agent-tool.md#child-session).
+            SessionManager.open(plan.sessionPolicy.resume, undefined, plan.cwd);
       sessionPath = manager.getSessionFile();
       claimSessionFile(sessionPath);
 
