@@ -377,16 +377,22 @@ async function writeStoreAtomic(
   }
 }
 
-async function waitForInProcessWatchersReady(storeFile: string): Promise<void> {
+/** Await every in-process watcher of `storeFile`; none when the store has no watcher. */
+async function eachInProcessWatcher(
+  storeFile: string,
+  awaiter: (entry: ActiveWatcherEntry) => Promise<void>,
+): Promise<void> {
   const watchers = inProcessWatchers.get(storeFile);
   if (!watchers) return;
-  await Promise.all([...watchers].map((entry) => entry.ready));
+  await Promise.all([...watchers].map(awaiter));
+}
+
+async function waitForInProcessWatchersReady(storeFile: string): Promise<void> {
+  await eachInProcessWatcher(storeFile, (entry) => entry.ready);
 }
 
 async function notifyInProcessWatchers(storeFile: string): Promise<void> {
-  const watchers = inProcessWatchers.get(storeFile);
-  if (!watchers) return;
-  await Promise.all([...watchers].map((entry) => entry.refresh()));
+  await eachInProcessWatcher(storeFile, (entry) => entry.refresh());
 }
 
 /** Read one entry, distinguishing absent keys from stored values (specs/plugin-state.md#module-api). */
