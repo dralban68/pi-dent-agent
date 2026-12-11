@@ -26,7 +26,7 @@ interface Fixture {
   cleanup: () => void;
 }
 
-function makeFixture(): Fixture {
+function makeFixture(options?: { warn?: (message: string) => void }): Fixture {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-script-runner-"));
   const pluginRoot = join(root, "plug");
   mkdirSync(join(pluginRoot, "scripts"), { recursive: true });
@@ -46,6 +46,7 @@ function makeFixture(): Fixture {
     contextWindow: () => undefined,
     compaction: () => undefined,
     notify: () => {},
+    ...(options?.warn === undefined ? {} : { warn: options.warn }),
   };
   const registry = new TaskRegistry(() => host);
   const tool = makeScriptTool({
@@ -378,6 +379,68 @@ test("duration: the run ends at settlement, so the drain is not in durationMs", 
     f.cleanup();
   }
 });
+
+/** The script spawns one child that outlives the run, and records its PID. */
+const LONG_LIVED_CHILD = `
+  import { spawn } from "node:child_process";
+  import { writeFileSync } from "node:fs";
+  const c = spawn("sh", ["-c", "sleep 30"]);
+  writeFileSync("c.pid", String(c.pid));
+  await new Promise(() => {});
+`;
+
+// specs/script-tool.md#timeout-delivery: on Windows the signals of the termination rule are one
+// taskkill /T /F of the spawned tree, and a failure to start it MUST be reported as one `warning`
+// through the session's warning channel, naming the failure and its error; a later such failure in
+// the same call is dropped. The platform is faked to win32 so the runner's termination goes
+// through taskkill, which cannot start on this machine (ENOENT): the child survives, so the
+// settlement signals twice (SIGTERM, then SIGKILL after the drain), each a failed taskkill start,
+// and the session hears exactly one warning.
+test(
+  "windows termination: a taskkill that cannot start is one prefixed warning",
+  { skip: process.platform === "win32" ? "taskkill exists on Windows" : false },
+  async () => {
+    const warnings: string[] = [];
+    const f = makeFixture({
+      warn: (message) => {
+        warnings.push(message);
+      },
+    });
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, "platform", {
+      value: "win32",
+      writable: true,
+      configurable: true,
+    });
+    try {
+      const ac = new AbortController();
+      const promise = call(f, { code: LONG_LIVED_CHILD }, ac.signal);
+      await waitFor(() => existsSync(join(f.root, "c.pid")));
+      const started = Date.now();
+      ac.abort();
+      const r = await promise;
+      const wallMs = Date.now() - started;
+      assert.equal(r.details.exitReason, "aborted");
+      // The child cannot die (taskkill never starts), so the settlement drains the full
+      // 200 ms SIGTERM grace and 100 ms SIGKILL grace: two termination attempts, each a
+      // failed taskkill start. The bound is a lower one: the graces are fixed timeouts.
+      assert.ok(wallMs > 250, `termination drain took ${wallMs} ms, expected both graces`);
+      assert.equal(warnings.length, 1, warnings.join("\n"));
+      assert.match(
+        warnings[0] ?? "",
+        /^pi-dent: Script [0-9a-f]{8}: process termination failed: spawn taskkill/,
+      );
+    } finally {
+      Object.defineProperty(process, "platform", {
+        value: originalPlatform,
+        writable: true,
+        configurable: true,
+      });
+      killSurvivors(readPids(f.root));
+      f.cleanup();
+    }
+  },
+);
 
 const TRUNCATION_MARKER = "\n... [truncated] ...\n";
 const CAP = 1048576;
