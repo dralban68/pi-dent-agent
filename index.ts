@@ -209,27 +209,16 @@ const NO_SHELL_NOTICE =
   "pi-dent: the tool selection names `bash`, which is disabled, and omits `Bash`: the session has no shell tool";
 
 /**
- * specs/ask-user-question-tool.md#activation: in a session without a user interface the
- * tool leaves the active tool set before the session's first model request, every
- * other tool's activity unchanged; with one, its activity stays as the host set it.
+ * specs/ask-user-question-tool.md#activation and specs/schedule-tool.md#activation: in a
+ * session without a user interface the named tool leaves the active tool set before the
+ * session's first model request, every other tool's activity unchanged; in a user session,
+ * its activity stays as the host set it.
  */
-function hideAskUserQuestionWithoutUi(pi: ExtensionAPI, ctx: ExtensionContext): void {
+function deactivateWithoutUi(pi: ExtensionAPI, ctx: ExtensionContext, name: string): void {
   if (ctx.hasUI) return;
   const active = pi.getActiveTools();
-  if (!active.includes(ASK_USER_TOOL_NAME)) return;
-  pi.setActiveTools(active.filter((name) => name !== ASK_USER_TOOL_NAME));
-}
-
-/**
- * specs/schedule-tool.md#activation: in an agent session (no user interface) `Schedule`
- * leaves the active tool set before the session's first model request, every other
- * tool's activity unchanged; in a user session, its activity stays as the host set it.
- */
-function hideScheduleWithoutUi(pi: ExtensionAPI, ctx: ExtensionContext): void {
-  if (ctx.hasUI) return;
-  const active = pi.getActiveTools();
-  if (!active.includes(SCHEDULE_TOOL_NAME)) return;
-  pi.setActiveTools(active.filter((name) => name !== SCHEDULE_TOOL_NAME));
+  if (!active.includes(name)) return;
+  pi.setActiveTools(active.filter((toolName) => toolName !== name));
 }
 
 /**
@@ -722,8 +711,8 @@ export default function (pi: ExtensionAPI) {
     deactivateBuiltinBash(pi, ctx);
     // specs/ask-user-question-tool.md#activation and specs/schedule-tool.md#activation:
     // hidden in print and JSON mode (agent sessions) before the first model request.
-    hideAskUserQuestionWithoutUi(pi, ctx);
-    hideScheduleWithoutUi(pi, ctx);
+    deactivateWithoutUi(pi, ctx, ASK_USER_TOOL_NAME);
+    deactivateWithoutUi(pi, ctx, SCHEDULE_TOOL_NAME);
     // specs/codemode.md#default-activation: on when the host left it to the default. Runs last
     // among the session-start tool fixes, so a host without the read surface cannot skip them.
     activateDefaultCodemode(pi);
