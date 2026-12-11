@@ -30,7 +30,7 @@
     "knip:gate": "knip --check-suppressions",
     "clones": "jscpd --config .jscpd.json --fail-on-new-clones --no-tips && node scripts/check-clones.ts",
     "clones:semantic": "jscpd --config .jscpd-semantic.json --no-tips",
-    "lint": "oxlint .",
+    "lint": "oxlint --type-aware . && pnpm check:decoration && pnpm knip:gate && pnpm clones && pnpm sg && pnpm sg:test",
     "fmt": "oxfmt .",
     "fmt:check": "oxfmt --check .",
     "sg": "ast-grep scan --error=unused-suppression --report-style short --globs '!node_modules/**' --globs '!test/**' --globs '!perf/**' --globs '!.pi/**' index.ts lib scripts && node scripts/check-sg-suppressions.ts",
