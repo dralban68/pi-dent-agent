@@ -360,7 +360,9 @@ call  >  agent model (static only)  >  persisted (resume source)  >  dispatching
   Absence from the host's available-model snapshot alone does not establish that credentials are
   missing. A model whose provider passes the host's pre-prompt auth check MUST NOT be rejected.
   Extension-registered providers, virtual models, and indeterminate checks MUST NOT cause a
-  credential rejection. If the check
+  credential rejection. A provider whose model catalogue is filtered by its credentials (one that
+  defines a model filter, such as `openai` and `github-copilot` in pi 1.7) is indeterminate: an
+  empty filtered catalogue does not establish that credentials are missing, so it is never rejected. If the check
   fails, the tool MUST report `Could not check credentials for <provider>: <error>` to the
   dispatching session and proceed without a credential rejection. The tool MUST NOT report a
   credential-check warning when the check was aborted.
