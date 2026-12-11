@@ -1334,19 +1334,18 @@ export class TaskBrowserOverlay {
   }
 
   private refresh(): void {
-    try {
-      this.state.refresh();
-      this.syncTimer();
-      this.options.tui.requestRender();
-    } catch (error) {
-      this.report(error);
-    }
+    this.renderAfter(() => this.state.refresh());
   }
 
   /** 1000 ms tick (specs/task-browser.md#common-rendering): advance durations and re-read a running row's session file. */
   private onTick(): void {
+    this.renderAfter(() => this.state.tick());
+  }
+
+  /** Follow one state change with the timer and a render; a failure is reported, never thrown. */
+  private renderAfter(change: () => void): void {
     try {
-      this.state.tick();
+      change();
       this.syncTimer();
       this.options.tui.requestRender();
     } catch (error) {
