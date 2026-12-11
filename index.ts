@@ -68,7 +68,7 @@ import {
 import { makeScriptTool } from "./lib/script-tool.ts";
 import { DEFAULT_TOOLS_ALLOW } from "./lib/script-tool-types.ts";
 import { makeBashTool } from "./lib/bash-tool.ts";
-import { readBashSettings, settingsFor } from "./lib/settings.ts";
+import { contextTrusted, readBashSettings, settingsFor } from "./lib/settings.ts";
 import { makeSearchTool, searchRuntime } from "./lib/search-tool.ts";
 import { makeMarkdownTool, markdownRuntime } from "pi-dent-markdown";
 import { pruneSessionIndex } from "./lib/session-index.ts";
@@ -295,14 +295,14 @@ export default function (pi: ExtensionAPI) {
   let currentSessionKind: SessionKind | undefined;
   // specs/bash-tool.md#execution-model: one settings reader per boot window, shared by the main session's
   // Bash and every child session's, so each unreadable file is reported once per boot window.
-  // The session's project trust, read at each call: an untrusted project's settings file supplies
-  // neither setting (specs/bash-tool.md#execution-model).
-  const bashSettings = (cwd: string) =>
+  // Each caller passes its session's project trust: an untrusted project's settings file supplies
+  // neither setting (specs/bash-tool.md#execution-model, specs/agent-tool.md#child-session).
+  const bashSettings = (cwd: string, projectTrusted: boolean) =>
     readBashSettings(
       cwd,
       (message) => reportDiagnostic({ level: "warning", message }),
       window.settingsWarnings,
-      currentProjectTrusted,
+      projectTrusted,
     );
   // One per main session: every dispatch, child and Fleet query of it adds to this tally
   // (specs/agent-tool.md#usage), whose status line follows it while an interactive TUI is open.
@@ -363,6 +363,7 @@ export default function (pi: ExtensionAPI) {
       ledger: ledgerScope,
       liveCatalog,
       projectTrusted: () => currentProjectTrusted,
+      settingsWarned: window.settingsWarnings,
     },
   );
   const cohorts = new CohortTracker();
@@ -691,8 +692,7 @@ export default function (pi: ExtensionAPI) {
         message: `fleet: the records of gone sessions could not be deleted: ${errorMessage(error)}`,
       });
     });
-    currentProjectTrusted =
-      typeof ctx.isProjectTrusted === "function" ? ctx.isProjectTrusted() : false;
+    currentProjectTrusted = contextTrusted(ctx);
     // specs/billing.md#diagnostics: the diagnostics held with no open session go out first.
     sessionUi = ctx.ui;
     for (const diagnostic of heldDiagnostics.splice(0)) showDiagnostic(diagnostic);
@@ -1135,7 +1135,7 @@ export default function (pi: ExtensionAPI) {
       agentDir: agentDirForHost,
       // specs/bash-tool.md#execution-model: a settings file that cannot be read is reported once
       // per boot window through this instance's diagnostics.
-      settings: bashSettings,
+      settings: (cwd) => bashSettings(cwd, currentProjectTrusted),
     }),
   );
   // The main session schedules into itself; a child never binds Schedule

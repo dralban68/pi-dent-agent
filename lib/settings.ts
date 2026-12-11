@@ -1,15 +1,76 @@
-import { SettingsManager, getAgentDir } from "@earendil-works/pi-coding-agent";
+import {
+  ProjectTrustStore,
+  SettingsManager,
+  getAgentDir,
+  hasTrustRequiringProjectResources,
+} from "@earendil-works/pi-coding-agent";
+import { resolvedPath } from "./fs-probe.ts";
+import { clampThinkingLevel, type Api } from "@earendil-works/pi-ai";
+import type { Model } from "@earendil-works/pi-ai/compat";
 import type { CompactionSettings } from "./host.ts";
+import type { ThinkingLevel } from "./model-string.ts";
+import { errorMessage } from "./util.ts";
 
 /**
  * The host's settings as the session's project trust admits them: every reader here passes
  * `projectTrusted` to the host's settings manager, so an untrusted project's `.pi/settings.json`
- * is not applied (specs/bash-tool.md#execution-model, specs/agent-tool.md#compaction).
+ * is not applied (specs/bash-tool.md#execution-model, specs/agent-tool.md#child-session).
  */
 
 /** The settings manager of `cwd`, read with the session's trust. */
 export function settingsFor(cwd: string, projectTrusted: boolean): SettingsManager {
   return SettingsManager.create(cwd, getAgentDir(), { projectTrusted });
+}
+
+/** A host context's project trust, untrusted when the host does not report one (specs/agent-tool.md#child-session). */
+export function contextTrusted(ctx: {
+  readonly isProjectTrusted?: (() => boolean) | undefined;
+}): boolean {
+  return typeof ctx.isProjectTrusted === "function" ? ctx.isProjectTrusted() : false;
+}
+
+/**
+ * The project trust of a child whose working directory is `cwd`, dispatched by a session in
+ * `ownCwd` whose trust is `ownTrusted` (specs/agent-tool.md#child-session): the dispatcher's own
+ * directory keeps its trust; another is trusted only when the dispatcher is and the host's stored
+ * decision for it trusts, or none is stored and it holds no trust-requiring resource. No prompt;
+ * a store that cannot be read is reported and leaves the child untrusted.
+ */
+export function childProjectTrust(
+  cwd: string,
+  ownCwd: string,
+  ownTrusted: boolean,
+  report: (message: string) => void,
+): boolean {
+  if (!ownTrusted) return false;
+  if (resolvedPath(cwd) === resolvedPath(ownCwd)) return true;
+  try {
+    return new ProjectTrustStore(getAgentDir()).get(cwd) ?? !hasTrustRequiringProjectResources(cwd);
+  } catch (error) {
+    report(`project trust of ${cwd} could not be read: ${errorMessage(error)}`);
+    return false;
+  }
+}
+
+/**
+ * `settingsFor`, each file it cannot read or parse passed to `report` as `<file>: <error>` once per
+ * file in `reported`, so one boot window reports each file once; the reporting layer prefixes
+ * `pi-dent: ` (specs/bash-tool.md#execution-model, specs/agent-tool.md#child-session).
+ */
+export function readSettings(
+  cwd: string,
+  projectTrusted: boolean,
+  report: (message: string) => void,
+  reported: Set<string>,
+): SettingsManager {
+  const manager = settingsFor(cwd, projectTrusted);
+  for (const failure of manager.drainErrors()) {
+    const file = failure.path ?? `${failure.scope} settings`;
+    if (reported.has(file)) continue;
+    reported.add(file);
+    report(`${file}: ${failure.error.message}`);
+  }
+  return manager;
 }
 
 /** The two host settings Bash reads at each call (specs/bash-tool.md#execution-model). */
@@ -19,12 +80,8 @@ export interface BashSettings {
 }
 
 /**
- * The settings files read, and their failures reported (specs/bash-tool.md#execution-model): a file that cannot
- * be read or parsed contributes neither setting and is passed to `report` once per file
- * in `reported`, so one boot window reports each file once. The message is
- * `<file>: <error>`; the reporting layer prefixes `pi-dent: `. The project's own file is read only
- * when `projectTrusted` is set (the session's trust, as the host applies it); it is untrusted when
- * absent.
+ * The Bash settings of `cwd` (specs/bash-tool.md#execution-model), read by `readSettings`. The
+ * project's own file is read only when `projectTrusted` is set; it is untrusted when absent.
  */
 export function readBashSettings(
   cwd: string,
@@ -32,15 +89,7 @@ export function readBashSettings(
   reported: Set<string>,
   projectTrusted = false,
 ): BashSettings {
-  const manager = settingsFor(cwd, projectTrusted);
-  const failures = manager.drainErrors();
-  const settings = manager.getSettings();
-  for (const failure of failures) {
-    const file = failure.path ?? `${failure.scope} settings`;
-    if (reported.has(file)) continue;
-    reported.add(file);
-    report(`${file}: ${failure.error.message}`);
-  }
+  const settings = readSettings(cwd, projectTrusted, report, reported).getSettings();
   return { shellPath: settings.shellPath, shellCommandPrefix: settings.shellCommandPrefix };
 }
 
@@ -64,4 +113,26 @@ export function readMainCompaction(
         : `pi-dent: ${failure.path}: ${failure.error.message}`,
     );
   return { compaction: manager.getSettings().compaction, errors };
+}
+
+/** The host's own default thinking level, when its settings set none (pi-coding-agent `DEFAULT_THINKING_LEVEL`). */
+const HOST_DEFAULT_THINKING_LEVEL: ThinkingLevel = "medium";
+
+/**
+ * The run level of a `resume` dispatch (specs/agent-tool.md#model-thinking): the effective level,
+ * else the default level (the per-model setting, else the default setting, else the host's
+ * default), clamped to the model as the host clamps every level it is given.
+ */
+export function resumeRunLevel(
+  effective: ThinkingLevel | undefined,
+  settings: SettingsManager,
+  model: Model<Api>,
+): ThinkingLevel {
+  // The host's own order and tests (an empty per-model value counts as none); its clamp also
+  // maps a level it does not know to the model's first supported one.
+  const level =
+    effective ??
+    (settings.getModelThinkingLevel(model.provider, model.id) ||
+      (settings.getDefaultThinkingLevel() ?? HOST_DEFAULT_THINKING_LEVEL));
+  return clampThinkingLevel(model, level);
 }

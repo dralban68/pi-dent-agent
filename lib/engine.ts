@@ -28,14 +28,13 @@ import {
   ModelRegistry,
   type ModelRuntime,
   SessionManager,
-  SettingsManager,
   createAgentSession,
   createCodemodeExtension,
   createMcpExtension,
   createToolSearchExtension,
   getAgentDir,
 } from "@earendil-works/pi-coding-agent";
-import { type Api, type AssistantMessage, clampThinkingLevel } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage } from "@earendil-works/pi-ai";
 import type { Model } from "@earendil-works/pi-ai/compat";
 import {
   type AgentDefinition,
@@ -116,7 +115,13 @@ import { makeScriptTool } from "./script-tool.ts";
 import { DEFAULT_TOOLS_ALLOW } from "./script-tool-types.ts";
 import { registerReadErrorHint } from "./output-file.ts";
 import { makeBashTool, type BashSettings } from "./bash-tool.ts";
-import { readMainCompaction, settingsFor } from "./settings.ts";
+import {
+  childProjectTrust,
+  contextTrusted,
+  readMainCompaction,
+  readSettings,
+  resumeRunLevel,
+} from "./settings.ts";
 import { makeSearchTool, searchRuntime } from "./search-tool.ts";
 import { makeMarkdownTool, markdownRuntime } from "pi-dent-markdown";
 import { readLocalZone } from "./billing-text.ts";
@@ -280,6 +285,8 @@ export interface DispatchPlan {
   readonly thinking?: ThinkingLevel | undefined;
   /** The level the child starts at: a resume's clamped run level, else `thinking` (specs/agent-tool.md#model-thinking). */
   readonly runLevel?: ThinkingLevel | undefined;
+  /** The child's project trust, for its settings reads (specs/agent-tool.md#child-session). */
+  readonly projectTrusted: boolean;
   readonly modelSource: "call" | "agent" | "persisted" | "inherited";
   readonly previousModel?: string | undefined;
   /** The agent record the dispatch appends to its session file (specs/agent-tool.md#resume). */
@@ -777,28 +784,6 @@ function sameAgentRecord(a: AgentRecord | undefined, b: AgentRecord): boolean {
   return a !== undefined && JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** The host's own default thinking level, when its settings set none (pi-coding-agent `DEFAULT_THINKING_LEVEL`). */
-const HOST_DEFAULT_THINKING_LEVEL: ThinkingLevel = "medium";
-
-/**
- * The run level of a `resume` dispatch (specs/agent-tool.md#model-thinking): the effective level,
- * else the default level (the per-model setting, else the default setting, else the host's
- * default), clamped to the model as the host clamps every level it is given.
- */
-function resumeRunLevel(
-  effective: ThinkingLevel | undefined,
-  settings: SettingsManager,
-  model: Model<Api>,
-): ThinkingLevel {
-  // The host's own order and tests (an empty per-model value counts as none); its clamp also
-  // maps a level it does not know to the model's first supported one.
-  const level =
-    effective ??
-    (settings.getModelThinkingLevel(model.provider, model.id) ||
-      (settings.getDefaultThinkingLevel() ?? HOST_DEFAULT_THINKING_LEVEL));
-  return clampThinkingLevel(model, level);
-}
-
 /** Persisted session facts read from a retained session file. */
 interface PersistedSession {
   cwd?: string;
@@ -1172,7 +1157,7 @@ export function hostFromContext(
     configuredModels: () => ctx.modelRegistry.getAvailable() ?? [],
     contextWindow: () => ctx.model?.contextWindow,
     compaction: () => {
-      const { compaction, errors } = readMainCompaction(ctx.cwd, ctx.isProjectTrusted());
+      const { compaction, errors } = readMainCompaction(ctx.cwd, contextTrusted(ctx));
       // Each settings file that cannot be read contributes nothing and is named
       // in one warning (specs/agent-tool.md#compaction).
       for (const error of errors) ctx.ui.notify(error, "warning");
@@ -1514,13 +1499,17 @@ export interface EngineDeps {
    * boot window's reporter and warned set, so a settings file that cannot be read is reported
    * once per boot window per file whichever session calls `Bash` first.
    */
-  bashSettings: (cwd: string) => BashSettings;
+  bashSettings: (cwd: string, projectTrusted: boolean) => BashSettings;
   /**
-   * Whether the session's project is trusted (the host's trust, specs/bash-tool.md#execution-model):
-   * the settings of an untrusted project are not read. Children and queries take their parent's.
-   * Untrusted when absent.
+   * Whether the session's project is trusted (specs/agent-tool.md#child-session): the settings of
+   * an untrusted project are not read. A child engine is given its plan's. Untrusted when absent.
    */
   projectTrusted?: (() => boolean) | undefined;
+  /**
+   * The boot window's settings files already reported (specs/agent-tool.md#child-session), shared
+   * with child and query engines. The engine's own when absent.
+   */
+  settingsWarned?: Set<string> | undefined;
   /**
    * Reports a task notification the host did not deliver (specs/task-registry.md#cohorts) and the
    * results a registry end leaves untaken (specs/task-registry.md#registry-end) through the boot
@@ -1571,9 +1560,11 @@ export class DispatchEngine {
    * extension instance's reader, so one warning per boot window per file appears whichever
    * session calls `Bash` first.
    */
-  private readonly bashSettings: (cwd: string) => BashSettings;
-  /** The session's project trust, read when settings are (specs/bash-tool.md#execution-model). */
+  private readonly bashSettings: (cwd: string, projectTrusted: boolean) => BashSettings;
+  /** The session's project trust, read when settings are (specs/agent-tool.md#child-session). */
   private readonly projectTrusted: () => boolean;
+  /** The boot window's settings files already reported (specs/agent-tool.md#child-session). */
+  private readonly warned: Set<string>;
   private current: TaskRegistry;
 
   /** The main session's billing service, shared by every child engine (specs/billing.md#queries). */
@@ -1601,6 +1592,7 @@ export class DispatchEngine {
     this.deps = { ...deps, reportWarning: deps.reportWarning ?? deps.reportNotification };
     this.bashSettings = deps.bashSettings;
     this.projectTrusted = deps.projectTrusted ?? (() => false);
+    this.warned = deps.settingsWarned ?? new Set();
     // Without one from the extension instance, the engine's own catalog reports its reads through
     // the boot window's warnings (specs/plugin.md#live-catalog).
     const reportWarning = this.deps.reportWarning;
@@ -1657,7 +1649,8 @@ export class DispatchEngine {
    * with local completion notification suppressed and isolated from the
    * session's public Task list (specs/fleet-tool.md#query). `ledger` is the target session's
    * ledger scope, this engine's own by default: a child session's query is run by the engine that
-   * dispatched it, with the child's scope (specs/task-ledger.md#parent-row, rule 2).
+   * dispatched it, with the child's scope (specs/task-ledger.md#parent-row, rule 2) and the child's
+   * project trust as `projectTrusted` (specs/agent-tool.md#child-session).
    */
   async runIsolatedQuery(
     host: HostSession,
@@ -1668,6 +1661,7 @@ export class DispatchEngine {
       body: string;
     },
     ledger: LedgerScope | undefined = this.deps.ledger,
+    projectTrusted: () => boolean = this.projectTrusted,
   ): Promise<{ text: string; isError: boolean }> {
     const queryEngine = new DispatchEngine(
       this.boot,
@@ -1679,7 +1673,8 @@ export class DispatchEngine {
       // boot window's settings.
       {
         bashSettings: this.bashSettings,
-        projectTrusted: this.projectTrusted,
+        projectTrusted,
+        settingsWarned: this.warned,
         reportWarning: this.deps.reportWarning,
         builtinExtensions: this.deps.builtinExtensions,
         liveCatalog: this.liveCatalog,
@@ -2271,10 +2266,13 @@ export class DispatchEngine {
     }
 
     // A continuation runs, records and reports one level: the run level, resolved here with the
-    // child's settings (specs/agent-tool.md#model-thinking). A fresh dispatch leaves it to the host.
+    // child's settings, read with the child's trust and their failures reported
+    // (specs/agent-tool.md#model-thinking, specs/agent-tool.md#child-session). A fresh dispatch leaves it to the host.
+    const warn = (message: string) => emitWarning(host.warn ?? host.notify, `pi-dent: ${message}`);
+    const trusted = childProjectTrust(cwd, host.cwd(), this.projectTrusted(), warn);
     const runLevel =
       sessionPolicy.kind === "resume"
-        ? resumeRunLevel(thinking, settingsFor(cwd, this.projectTrusted()), selected.model)
+        ? resumeRunLevel(thinking, readSettings(cwd, trusted, warn, this.warned), selected.model)
         : thinking;
 
     return {
@@ -2289,6 +2287,7 @@ export class DispatchEngine {
       modelLabel: serializeDescriptor({ ...finalDescriptor, thinking: runLevel }),
       thinking,
       runLevel,
+      projectTrusted: trusted,
       modelSource: selected.source,
       previousModel,
       sessionPolicy,
@@ -2599,7 +2598,7 @@ export class DispatchEngine {
         }
       }
 
-      const settingsManager = settingsFor(plan.cwd, this.projectTrusted());
+      const childSettings = readSettings(plan.cwd, plan.projectTrusted, notifyWarning, this.warned);
       // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers): the child loads the
       // host's MCP extension even when no server connected in the parent yet, and registers
       // nothing when settings disable it. A Fleet query child registers none, so it plans no
@@ -2611,7 +2610,7 @@ export class DispatchEngine {
           : planPluginMcpSession(
               this.boot.plugins,
               snapshot.extensions.sources,
-              settingsManager.getExtensionPaths(),
+              childSettings.getExtensionPaths(),
               (message) => this.deps.reportWarning?.(message),
             );
       const childGuidanceText = await dispatchChildGuidance(
@@ -2640,7 +2639,7 @@ export class DispatchEngine {
       const loader = new DefaultResourceLoader({
         cwd: plan.cwd,
         agentDir: getAgentDir(),
-        settingsManager,
+        settingsManager: childSettings,
         noExtensions: true,
         // The inherited sources, in the parent inventory's order (specs/agent-tool.md#tools): file
         // paths first, then `builtin:<name>` paths, each enabled explicitly. The
@@ -2744,7 +2743,7 @@ export class DispatchEngine {
       const childTools: ToolDefinition[] = [
         makeBashTool({
           ...childToolDeps,
-          settings: this.bashSettings,
+          settings: (bashCwd) => this.bashSettings(bashCwd, plan.projectTrusted),
         }),
         makeAgentTool({
           boot: this.boot,
@@ -2843,13 +2842,13 @@ export class DispatchEngine {
         customTools: childTools,
         resourceLoader: loader,
         sessionManager: manager,
-        settingsManager,
+        settingsManager: childSettings,
       };
       // The child's compaction is the dispatching session's, completed from the
       // defaults; the child's own working directory contributes none of it
       // (specs/agent-tool.md#compaction). Applied after the loader's reload, which re-reads the settings
       // files and would drop the override.
-      settingsManager.applyOverrides({ compaction: childCompaction(snapshot.compaction) });
+      childSettings.applyOverrides({ compaction: childCompaction(snapshot.compaction) });
       const created = await createAgentSession(sessionOptions);
       session = created.session;
       sessionBox.current = session;
@@ -2985,7 +2984,9 @@ export class DispatchEngine {
                 });
                 return true;
               },
-              runQuery: (query) => this.runIsolatedQuery(childHost, query, childLedger),
+              // The query's trust is the child's (specs/agent-tool.md#child-session).
+              runQuery: (query) =>
+                this.runIsolatedQuery(childHost, query, childLedger, () => plan.projectTrusted),
               // A warning of the boot window that runs the child: displayed, and never
               // a triggered model turn (specs/agent-tool.md#tools).
               notify: (text) => emitWarning(warningChannel, text),
@@ -3345,7 +3346,9 @@ export class DispatchEngine {
         // (specs/task-registry.md#registry-end).
         const childDeps: EngineDeps = {
           bashSettings: this.bashSettings,
-          projectTrusted: this.projectTrusted,
+          // A nested dispatch takes the child as its dispatching session (specs/agent-tool.md#child-session).
+          projectTrusted: () => plan.projectTrusted,
+          settingsWarned: this.warned,
           reportWarning: this.deps.reportWarning,
           reportNotification: opts.fleetQuery === true ? undefined : notifyWarning,
           builtinExtensions: this.deps.builtinExtensions,

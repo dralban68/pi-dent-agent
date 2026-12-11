@@ -378,7 +378,8 @@ call  >  agent model (static only)  >  persisted (resume source)  >  dispatching
 
 ### 3.5 Compaction and session policy {#compaction}
 
-- Compaction: the child's compaction settings are the dispatching session's, each field absent
+- Compaction: the child's compaction settings are the dispatching session's, read with its
+  project trust ([child session](#child-session)), each field absent
   from them taking its value from the defaults
   `{ enabled: true, reserveTokens: 16384, keepRecentTokens: 20000 }`. A settings file that
   cannot be read contributes nothing to them, and the dispatching session's UI MUST show one
@@ -461,6 +462,28 @@ The child MUST run in-process on the pi SDK:
   continues under the source session's ID). Every attempt is one prompt of that session,
   followed by its notification model turns (below); a model turn is one request to the model
   and the tool calls it leads to, as the host counts turns.
+- Project trust decides whether the host's settings manager applies the project settings file of
+  a session's working directory (`.pi/settings.json`) when pi-dent reads that session's settings:
+  the child session's own settings, the default level of a `resume` dispatch's run level
+  ([model and thinking](#model-thinking)), and the settings of the child's `Bash`
+  ([bash-tool.md, execution model](bash-tool.md#execution-model)). The main session's trust is the
+  one the host reports for it, untrusted when the host reports none. A child's trust MUST be the
+  dispatching session's when the child's working directory, symbolic links resolved, is the
+  dispatching session's working directory, symbolic links resolved. For any other working
+  directory the child MUST be trusted only when the dispatching session is trusted and the host's
+  stored trust decision for that directory (the nearest decision recorded for it or an ancestor)
+  is to trust, or no decision is recorded and the directory holds none of the project resources
+  the host gates by trust; otherwise the child is untrusted. pi-dent MUST NOT ask the user for a
+  decision. A trust store that cannot be read makes the child untrusted and MUST be reported as
+  the warning `pi-dent: project trust of <cwd> could not be read: <error>` through the warning
+  channel of [tools](#tools), `<cwd>` being the child's working directory and `<error>` the
+  error's message. A dispatch from a child applies this rule with the child as the dispatching
+  session.
+- A settings file that a read of the child's settings in the previous item cannot read or parse
+  contributes nothing and MUST be reported as the warning `pi-dent: <file>: <error>` through the
+  warning channel of [tools](#tools), at most once per boot window per file, the reports of
+  [bash-tool.md, execution model](bash-tool.md#execution-model) counting toward that limit. A
+  project settings file that the child's trust leaves unread is not reported.
 - An `Agent` dispatch's attempt MUST NOT end while its task registry holds a running row. When a
   model turn of the attempt ends with `stopReason` `stop` and such a row exists, the attempt
   waits; the completion notification of [task-registry.md, cohorts and completion notification](task-registry.md#cohorts) then

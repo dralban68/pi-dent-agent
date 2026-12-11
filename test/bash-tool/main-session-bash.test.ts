@@ -80,8 +80,12 @@ function makeProject(): { project: string; restore: () => void } {
   mkdirSync(join(root, "tmp"), { recursive: true });
   const prevHome = process.env.HOME;
   const prevTmpdir = process.env.TMPDIR;
+  const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
   const prevCwd = process.cwd();
   process.env.HOME = home;
+  // pi's agent dir, so the global settings file is the test's, not the machine's.
+  process.env.PI_CODING_AGENT_DIR = join(home, ".pi", "agent");
+  mkdirSync(process.env.PI_CODING_AGENT_DIR, { recursive: true });
   const restoreLedger = isolateTaskLedger(home);
   process.env.TMPDIR = join(root, "tmp");
   process.chdir(project);
@@ -94,6 +98,8 @@ function makeProject(): { project: string; restore: () => void } {
       restoreLedger();
       if (prevTmpdir === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = prevTmpdir;
+      if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
       rmSync(root, { recursive: true, force: true });
     },
   };
@@ -107,13 +113,13 @@ interface Notified {
 // specs/package.md#load-time-check notices follow the checkout's own .local-links, not the Bash rules tested here.
 const LOCAL_LINK_NOTICE = /^pi-dent: local links? /;
 
-function makeCtx(project: string, notified: Notified[]): ExtensionContext {
+function makeCtx(project: string, notified: Notified[], trusted = true): ExtensionContext {
   return {
     cwd: project,
     mode: "print",
     hasUI: false,
-    // The project is trusted, so its own settings file is read (specs/bash-tool.md#execution-model).
-    isProjectTrusted: () => true,
+    // A trusted project's own settings file is read (specs/bash-tool.md#execution-model).
+    isProjectTrusted: () => trusted,
     ui: {
       notify: (message: string, level?: string) => {
         if (!LOCAL_LINK_NOTICE.test(message)) notified.push({ message, level: level ?? "info" });
@@ -142,10 +148,17 @@ function makeCtx(project: string, notified: Notified[]): ExtensionContext {
   } as unknown as ExtensionContext;
 }
 
-async function sessionStart(stub: StubPi, project: string, notified: Notified[]): Promise<void> {
+async function sessionStart(
+  stub: StubPi,
+  project: string,
+  notified: Notified[],
+  trusted = true,
+): Promise<void> {
   const handlers = stub.handlers.get("session_start") ?? [];
   assert.ok(handlers.length > 0, "a session_start handler is registered");
-  for (const handler of handlers) await handler({ reason: "start" }, makeCtx(project, notified));
+  for (const handler of handlers) {
+    await handler({ reason: "start" }, makeCtx(project, notified, trusted));
+  }
 }
 
 /** The same context, but a later step throws (specs/bash-tool.md#builtin-suppression: removal comes first). */
@@ -336,3 +349,34 @@ test("a broken settings file warns once per boot window, naming the file (specs/
     restore();
   }
 });
+
+// specs/bash-tool.md#execution-model: the main session's Bash reads the project settings file only
+// when the host reports the session trusted; the global one applies either way.
+for (const trusted of [false, true]) {
+  test(`${trusted ? "a trusted" : "an untrusted"} main session's Bash runs the ${trusted ? "project's" : "global"} prefix`, async () => {
+    const { project, restore } = makeProject();
+    const stub = makeStubPi();
+    const notified: Notified[] = [];
+    try {
+      const agentDir = process.env.PI_CODING_AGENT_DIR ?? "";
+      writeFileSync(
+        join(agentDir, "settings.json"),
+        JSON.stringify({ shellCommandPrefix: "echo GLOBAL-PREFIX" }),
+      );
+      writeFileSync(
+        join(project, ".pi", "settings.json"),
+        JSON.stringify({ shellCommandPrefix: "echo PROJECT-PREFIX" }),
+      );
+      await factory(stub.pi);
+      await sessionStart(stub, project, notified, trusted);
+      const bash = stub.tools.find((tool) => tool.name === "Bash") as unknown as BashToolLike;
+      const result = await bash.execute("call-1", { command: "true" }, undefined, undefined);
+      const text = JSON.stringify(result.content);
+      assert.match(text, trusted ? /PROJECT-PREFIX/ : /GLOBAL-PREFIX/);
+      assert.doesNotMatch(text, trusted ? /GLOBAL-PREFIX/ : /PROJECT-PREFIX/);
+    } finally {
+      clearBootWindow(stub);
+      restore();
+    }
+  });
+}
