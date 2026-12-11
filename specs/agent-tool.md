@@ -474,7 +474,9 @@ The child MUST run in-process on the pi SDK:
   stored trust decision for that directory (the nearest decision recorded for it or an ancestor)
   is to trust, or no decision is recorded and the directory holds none of the project resources
   the host gates by trust; otherwise the child is untrusted. pi-dent MUST NOT ask the user for a
-  decision. A trust store that cannot be read makes the child untrusted and MUST be reported as
+  decision, and MUST NOT consult for that directory the host's other trust policies: a default
+  trust setting of the user, a command-line trust override, or an extension's trust handler. A
+  trust store that cannot be read makes the child untrusted and MUST be reported as
   the warning `pi-dent: project trust of <cwd> could not be read: <error>` through the warning
   channel of [tools](#tools), `<cwd>` being the child's working directory and `<error>` the
   error's message. A dispatch from a child applies this rule with the child as the dispatching
@@ -839,8 +841,13 @@ The source session file records, as lines of JSON objects, the facts a continuat
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | persisted model            | `provider` and `modelId` of the last entry of `type` `model_change`.                                                  |
 | persisted thinking         | `thinkingLevel` of the last entry of `type` `thinking_level_change` that is a valid level.                            |
-| recorded working directory | `cwd` of the last entry of `type` `session` that carries a string `cwd`.                                              |
+| recorded working directory | `cwd`, when a string, of the source's header (below).                                                                 |
 | recorded agent source      | `data` of the last entry of `type` `custom` with `customType` `pi-dent-agent` whose `data` is an agent source record. |
+
+The source's header is, as the host reads it, the first line holding a JSON value other than
+`null`, `false`, the number `0` and `""`, when that value is an entry of `type` `session` with a
+string `id`; blank lines and lines that are not JSON can come before it. When the first such value
+is no such entry, the source has no header and records no working directory.
 
 An agent source record is a JSON object with exactly one of a string `agent` (the agent catalog key) or a
 string `prompt` (the prompt text), or the empty object (the default prompt); an entry whose `data`
@@ -874,7 +881,8 @@ model becomes a precedence tier ([model and thinking](#model-thinking)) unless s
 thinking the session last ran with. The
 continuation appends to the source session file in place
 under its existing session ID: history is never copied and never rewritten, and later `resume`
-calls on the same path continue the same lineage. A concurrent `resume` check MUST follow [parameter schema](#parameter-schema). The `cwd` override
+calls on the same path continue the same lineage. A concurrent `resume` check MUST follow [parameter schema](#parameter-schema). The child session's
+working directory is the plan's resolved cwd, whether given or recorded; a `cwd` parameter
 rebinds execution without rewriting source history.
 
 ## 10. Retention sweep {#retention-sweep}
