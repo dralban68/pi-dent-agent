@@ -151,7 +151,11 @@ session (main or child)
   Both kinds of row also count tool calls beside the usage; a `bash` row has no count.
   Totals are summed from the rows when read. It seeds the usage tally at `session_start`, and
   `Task` `list` and `Session` show its figures. Unlike a task record, it serves neither rebuild
-  nor `resume`, and nothing deletes its rows.
+  nor `resume`, and it deletes no ledger row.
+- A task row can carry tags: a plugin UI call's `Agent` and `Bash` tasks get the host tags of the
+  call, and a task nested under a tagged task carries that task's tags. Tags reach the task feed,
+  the task detail feed, the task record and a `task_tags` table of the task ledger,
+  and change nothing else.
 - The browser stack is the open full-screen browsers, newest on top; the task browser is one of
   them, and only the top one takes keys.
 - The task browser's list page lists the running tasks of the task tree at open, and the whole

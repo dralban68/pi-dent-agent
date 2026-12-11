@@ -34,6 +34,7 @@ nesting, and registry changes. Task kinds, status meaning, and the task tree are
 | `background`  | boolean                                                                | `true` for background delivery, `false` for foreground delivery and for a `Fleet` query row.                                                                                                                                                                                              |
 | `cohort`      | string                                                                 | Cohort ID ([cohorts and completion notification](#cohorts)).                                                                                                                                                                                                                              |
 | `label`       | string                                                                 | Initial value set at `register`; replaced by `amend`.                                                                                                                                                                                                                                     |
+| `tags`        | object                                                                 | Tags of the row ([tags](#tags)), an object mapping each key to its value; `{}` when it has none.                                                                                                                                                                                          |
 | `status`      | `"running" \| "completed" \| "failed" \| "cancelled" \| "interrupted"` | `running` at registration; the terminal values are per [task.md, lifecycle](task.md#lifecycle).                                                                                                                                                                                           |
 | `startedAt`   | number                                                                 | Registration time, milliseconds since the Unix epoch.                                                                                                                                                                                                                                     |
 | `settledAt`   | number?                                                                | Settlement time, milliseconds since the Unix epoch; present once settled.                                                                                                                                                                                                                 |
@@ -68,11 +69,36 @@ label, never the raw `label`.
 Rows MUST be kept in registration order and MUST NOT be removed while the task registry
 exists; `end` moves running and unconsumed rows out by adoption ([registry end and adoption](#registry-end)).
 
+### 2.1 Tags {#tags}
+
+A tag is a key and a value, both strings. A task row holds at most one tag per key.
+
+- A key MUST match `^[a-z][a-z0-9]*([.-][a-z0-9]+)*$` and MUST be at most 64 characters. A value
+  is kept verbatim. Comparisons use the strings without normalization or case folding.
+- A key that starts with `dent.` is a host tag. Only pi-dent sets host tags: no tool parameter,
+  script binding, manifest key, configuration key or extension event MUST set, change or remove
+  one.
+- `register` sets the row's `tags`; no operation changes them afterwards: `amend`, `settle` and
+  adoption keep them ([operations](#operations)). A tag has no effect on execution, cancellation,
+  ownership, delivery or cost.
+- A task row whose task has a parent row takes every tag of that parent row's task row
+  ([task-ledger.md, parent row](task-ledger.md#parent-row), rules 1 and 2), whether or not the
+  task ledger is usable, so a task nested at any depth under a tagged task carries that task's
+  tags. A task row without one takes the host tags of the plugin UI call it is registered in
+  ([plugin-ui.md, tool functions](plugin-ui.md#tool-functions)), or none.
+- A `resume` dispatch is a new row and takes its tags by these rules, not from the row it
+  continues. A rebuilt row takes the tags of its task record
+  ([task-record.md, rebuild](task-record.md#rebuild)).
+- Tags appear in the task feed and the task detail feed ([task.md, task feed](task.md#task-feed),
+  [task.md, task detail feed](task.md#task-detail-feed)), in the task record
+  ([task-record.md, format](task-record.md#format)) and in the task ledger
+  ([task-ledger.md, ledger tag row](task-ledger.md#tag-row)), and in no other surface.
+
 ## 3. Operations {#operations}
 
 | Operation   | Contract                                                                                                                                                                                                                                                                                                         |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register`  | Appends a `running` row with a fresh `taskId`, the `label` given by the owning contract, `startedAt`, empty `progress`, and `consumed` per [cohorts and completion notification](#cohorts); returns it. MUST precede execution of the invocation.                                                                |
+| `register`  | Appends a `running` row with a fresh `taskId`, the `label` given by the owning contract, `startedAt`, empty `progress`, `tags` per [tags](#tags), and `consumed` per [cohorts and completion notification](#cohorts); returns it. MUST precede execution of the invocation.                                      |
 | `insert`    | Appends unchanged a row built by a rebuild ([task-record.md, rebuild](task-record.md#rebuild)); the row counts as registered at insertion.                                                                                                                                                                       |
 | `settle`    | Sets `status` (terminal), `result`, `resultPath?`, and `settledAt`; clears `cancel` and `children`. A no-op on a settled row.                                                                                                                                                                                    |
 | `progress`  | Appends one entry, `at` set to now, to `progress`, dropping the oldest entry beyond the progress cap of [task row](#task-row). A no-op on a settled row.                                                                                                                                                         |
@@ -80,7 +106,7 @@ exists; `end` moves running and unconsumed rows out by adoption ([registry end a
 | `cancel`    | Sets `browserKill` when the cancel is a browser kill ([task-browser.md, kill key](task-browser.md#kill-key)), then invokes the row's cancellation handler when `running`; a no-op on a settled row. Settlement remains the owning contract's and asynchronous: `cancelled` unless another outcome commits first. |
 | `cancelAll` | Invokes `cancel` on every running row, not as a browser kill.                                                                                                                                                                                                                                                    |
 | `attach`    | Sets or replaces `children` of a running `agent` row ([nesting](#nesting)); the row's task registry becomes the attaching task registry of the attached one.                                                                                                                                                     |
-| `amend`     | Replaces `label` and kind-specific fields other than `children` of a running row; a no-op on a settled row.                                                                                                                                                                                                      |
+| `amend`     | Replaces `label` and kind-specific fields other than `children` of a running row; a no-op on a settled row. `tags` are never replaced ([tags](#tags)).                                                                                                                                                           |
 | `end`       | Stops the task registry from being live; adopts every running and every unconsumed row into the nearest live attaching task registry ([registry end and adoption](#registry-end)); `cancelAll`, reporting the results no one takes over, when none exists.                                                       |
 | `get`       | Returns the row with a given `taskId`, or none.                                                                                                                                                                                                                                                                  |
 | `list`      | Returns every row in registration order.                                                                                                                                                                                                                                                                         |

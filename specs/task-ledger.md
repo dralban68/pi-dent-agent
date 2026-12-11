@@ -2,7 +2,7 @@
 
 This document specifies the task ledger: the database in which the pi-dent processes of one
 machine keep a permanent history of every task and of each main session's own usage. It owns the
-ledger's location, format and version, its two tables, when rows are written, how rows of ended
+ledger's location, format and version, its tables, when rows are written, how rows of ended
 processes are settled, concurrent access, failures, and the figures derived from the rows. The
 task row and task registry are owned by [task-registry.md](task-registry.md); the usage sum by
 [agent-tool.md, usage](agent-tool.md#usage); the surfaces that show ledger figures by
@@ -34,12 +34,15 @@ in this order:
    and set `user_version` to `1`, inside one transaction begun with `BEGIN IMMEDIATE`, so that of
    two processes opening an absent file the second finds the first's schema; a creation that
    fails is rolled back whole.
-4. When `user_version` is `1`: use the database.
+4. When `user_version` is `1`: use the database, creating the `task_tags` table and its index of
+   [schema](#schema) when the database has none, inside one transaction begun with
+   `BEGIN IMMEDIATE`.
 5. Otherwise: leave the file unchanged; the ledger is unusable ([failures](#failures)).
 6. Run the sweep of [sweep](#sweep).
 
 A ledger file of another format version (`tasks-v<n>.sqlite`) MUST NOT be read, changed, or
-deleted. No row is ever deleted: the ledger keeps every row for as long as the file exists.
+deleted. No ledger row is ever deleted: the ledger keeps every row for as long as the file
+exists, and a `task_tags` row goes only with its ledger row ([ledger tag row](#tag-row)).
 
 ## 2. Schema {#schema}
 
@@ -94,10 +97,18 @@ CREATE INDEX tasks_session ON tasks (session_id, task_id);
 CREATE INDEX tasks_parent ON tasks (parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX tasks_session_path ON tasks (session_path) WHERE session_path IS NOT NULL;
 CREATE INDEX tasks_running ON tasks (status) WHERE status = 'running';
+CREATE TABLE task_tags (
+  row_id TEXT NOT NULL,
+  key    TEXT NOT NULL,
+  value  TEXT NOT NULL,
+  PRIMARY KEY (row_id, key)
+) WITHOUT ROWID;
+CREATE INDEX task_tags_key_value ON task_tags (key, value);
 ```
 
 Times are milliseconds since the Unix epoch. A `tasks` row is a ledger row; a `sessions` row is a
-ledger session row. The ledger session ID of a session is its own session ID for a main session,
+ledger session row; a `task_tags` row is a ledger tag row ([ledger tag row](#tag-row)). The ledger
+session ID of a session is its own session ID for a main session,
 and for a child session the ledger session ID of the session that dispatched it, recursively.
 
 ### 2.1 Ledger session row {#session-row}
@@ -181,6 +192,32 @@ dispatch ([agent-tool.md, usage](agent-tool.md#usage)); for a `script` row, when
 passed the checks of [script-tool.md, validation](script-tool.md#validation); for a `bash` row, when it has
 passed those of [bash-tool.md, validation](bash-tool.md#validation).
 
+### 2.3 Ledger tag row {#tag-row}
+
+One per tag of a ledger row's task row ([task-registry.md, tags](task-registry.md#tags)):
+
+| Column   | Contract                                           |
+| -------- | -------------------------------------------------- |
+| `row_id` | The `row_id` of the ledger row the tag belongs to. |
+| `key`    | The tag's key, verbatim.                           |
+| `value`  | The tag's value, verbatim.                         |
+
+- The `register` write ([write rules](#write-rules)) MUST insert one `task_tags` row per tag of
+  the task row ([task-registry.md, tags](task-registry.md#tags)), in the transaction that inserts the
+  ledger row.
+- No other write inserts or changes a `task_tags` row, and a rebuild inserts none. Whenever the
+  ledger deletes a ledger row — in the sweep or in any other delete of the ledger — it MUST delete
+  that row's `task_tags` rows in the same transaction, and the sweep MUST also delete every
+  `task_tags` row whose `row_id` names no ledger row ([sweep](#sweep)).
+- A ledger row inserted before the table existed, or by an older pi-dent-agent, has no `task_tags`
+  row and reads as a row without tags. pi-dent-agent MUST NOT backfill tags.
+- A reader filters by tag in SQL, served by the index `task_tags_key_value`: pi-dent-agent offers
+  no filter by tag.
+
+The format version stays `1` ([location and format](#location)): a table changes nothing an older
+pi-dent-agent sharing the file reads or writes, which keeps working and writes ledger rows without
+tags.
+
 ## 3. Writes {#writes}
 
 Writes are applied in the process's ledger order ([concurrent access](#concurrent-access)); a ledger write MUST NOT change the
@@ -211,7 +248,7 @@ each setting `updated_at` to the time it is issued:
 
 | Moment                                                                                                                   | Write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register` ([task-registry.md, operations](task-registry.md#operations))                                                 | Insert the ledger row with the columns of [ledger row](#ledger-row), `status` `running`, `dispatched` `0`, and `resumes_id`, `settled_at`, and `result_path` null.                                                                                                                                                                                                                                                                                                                                            |
+| `register` ([task-registry.md, operations](task-registry.md#operations))                                                 | Insert the ledger row with the columns of [ledger row](#ledger-row), `status` `running`, `dispatched` `0`, and `resumes_id`, `settled_at`, and `result_path` null, and insert one ledger tag row per tag of the task row ([ledger tag row](#tag-row)), in the same transaction.                                                                                                                                                                                                                               |
 | An `amend` that changes the row's `label`, `agent`, `model`, or `sessionPath`; the creation of a `script` row's tool log | Set `label`, `agent`, `model`, and `session_path` to their new values.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | The task's pre-start checks pass ([ledger row](#ledger-row))                                                             | Set `dispatched` to `1` and `cwd` to the working directory the task runs in; for a `resume` dispatch, set `resumes_id`: for a `resume` given as a task ID or a session file stem ([agent-tool.md, continuation (`resume`)](agent-tool.md#resume)), the `row_id` of the resolved row; for a path, the `row_id` of the ledger row, other than this one, with the latest `started_at` among those whose `session_path` equals, as text, the session file path the `resume` resolves to. Null when there is none. |
 | An assistant message is added to the row's `usage` ([agent-tool.md, usage](agent-tool.md#usage))                         | Set the six usage columns to the row's usage sum and `tool_calls` to the row's `toolCalls`, whatever the ledger row's `status`.                                                                                                                                                                                                                                                                                                                                                                               |
@@ -244,7 +281,8 @@ differs from the checking process's start time by more than 1000 ms.
 
 The sweep MUST set, for every ledger row whose `status` is `running` and whose owner is gone,
 `status` to `interrupted`, `settled_at` to the row's `updated_at`, and then `updated_at` to the
-time of the sweep, in one transaction. It runs
+time of the sweep, in one transaction. In the same transaction it MUST delete every ledger tag
+row whose `row_id` names no ledger row ([ledger tag row](#tag-row)). It runs
 when the ledger is opened ([location and format](#location)), so a row left `running` by a process that ended is settled
 by the next opening of the ledger by any pi-dent process, whether or not its session starts again.
 
@@ -337,14 +375,14 @@ rounds down. A sum of `cost` values is the floating-point sum of the stored valu
 
 The ledger becomes unusable for an extension instance when, in that instance:
 
-| Condition                                                                                                                                                                | Reason                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| The ledger path names the local session store's file ([location and format](#location), step 1)                                                                          | `the task ledger file is the local session store file`                           |
-| The ledger path names the session index's file ([location and format](#location), step 1)                                                                                | `the task ledger file is the session index file`                                 |
-| The directory or the file cannot be created or opened                                                                                                                    | The error's message.                                                             |
-| `user_version` is neither `0` with no table nor `1`                                                                                                                      | `unsupported task ledger version <user_version>`                                 |
-| SQLite reports that the file is not a database or is malformed, at opening or in any statement                                                                           | `task ledger file is corrupt: <message>`, `<message>` being the error's message. |
-| Any other SQLite error, at opening, in creating the schema, in the sweep, in a read, or in a write, other than a busy database ([concurrent access](#concurrent-access)) | The error's message.                                                             |
+| Condition                                                                                                                                                                                         | Reason                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| The ledger path names the local session store's file ([location and format](#location), step 1)                                                                                                   | `the task ledger file is the local session store file`                           |
+| The ledger path names the session index's file ([location and format](#location), step 1)                                                                                                         | `the task ledger file is the session index file`                                 |
+| The directory or the file cannot be created or opened                                                                                                                                             | The error's message.                                                             |
+| `user_version` is neither `0` with no table nor `1`                                                                                                                                               | `unsupported task ledger version <user_version>`                                 |
+| SQLite reports that the file is not a database or is malformed, at opening or in any statement                                                                                                    | `task ledger file is corrupt: <message>`, `<message>` being the error's message. |
+| Any other SQLite error, at opening, in creating the schema or the `task_tags` table, in the sweep, in a read, or in a write, other than a busy database ([concurrent access](#concurrent-access)) | The error's message.                                                             |
 
 - The extension MUST NOT delete or replace a file that is corrupt or of another version, and
   MUST NOT execute a statement that writes to it; a write that fails is rolled back.
