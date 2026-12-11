@@ -1,12 +1,6 @@
 {
   "version": 1,
   "suppressions": {
-    "lib/plugin-dependencies.ts": {
-      "types": {
-        "PluginDependencyPackage": {},
-        "PluginProgram": {}
-      }
-    },
     "lib/plugin-inventory.ts": {
       "types": {
         "InventoryLayer": {},

@@ -10,13 +10,13 @@ import { type Diagnostic, isPlainObject } from "./util.ts";
  */
 
 /** One `packages` entry of a valid declaration (specs/plugin.md#plugin-dependencies). */
-export interface PluginDependencyPackage {
+interface PluginDependencyPackage {
   name: string;
   version: string;
 }
 
 /** One `programs` entry of a valid declaration, `purpose` trimmed and absent optional keys nulled. */
-export interface PluginProgram {
+interface PluginProgram {
   name: string;
   purpose: string | null;
   url: string | null;
