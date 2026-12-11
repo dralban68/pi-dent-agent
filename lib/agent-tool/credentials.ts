@@ -1,7 +1,7 @@
 import { ModelRegistry, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { type HostSession, emitWarning } from "../host.ts";
-import { checkProviderCredentials } from "../providers/credentials.ts";
+import { checkProviderCredentials } from "../credentials.ts";
 import type { TaskRegistry } from "../registry.ts";
 import type { AgentTaskRow } from "../task-row.ts";
 
@@ -46,8 +46,7 @@ export async function checkDispatchCredentials(
     // Read at the handoff; the provisional handler stays installed until delivery or settlement.
     get cancellation() {
       if (signal.aborted) return controller.signal.reason === "ended" ? "ended" : "cancelled";
-      if (!registry.holderLive(row)) return "ended";
-      return undefined;
+      return registry.holderLive(row) ? undefined : "ended";
     },
   };
 }

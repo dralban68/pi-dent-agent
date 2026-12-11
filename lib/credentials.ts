@@ -1,6 +1,6 @@
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { errorMessage } from "../util.ts";
+import { errorMessage } from "./util.ts";
 
 /** API id of pi's virtual models (pi's virtual-models module, not exported). */
 export const VIRTUAL_MODEL_API = "pi-virtual";
