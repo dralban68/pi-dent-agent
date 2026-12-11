@@ -774,6 +774,8 @@ export class PluginUiController {
         aliases: imports.aliases,
         uiCall: true,
         pluginNamespace: plugin.name,
+        reportTermination: (failure) =>
+          this.live.report({ level: "warning", message: `plugin-ui: ${plugin.name}: ${failure}` }),
         stateWorkspaceRoot,
         ...(stateUserRoot === undefined ? {} : { stateUserRoot }),
         ...(tools === undefined ? {} : { tools }),
