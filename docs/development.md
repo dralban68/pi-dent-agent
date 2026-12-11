@@ -86,7 +86,7 @@ concrete reason none is needed. `unreported failure: to fix` marks a known silen
 `rg 'unreported failure: to fix' index.ts lib` lists them.
 
 The silent-failure rules do not see: a lone `return void 0`, `return -1` or `return (null)`; a
-non-empty `return [x]` or `return { a: 1 }`; a lone `break`; a silent `return` nested in an `if` or
+non-empty `return [x]` or `return { a: 1 }`; any interpolated template, even one without the error; a lone `break`; a silent `return` nested in an `if` or
 `switch` inside the `catch`; `async` handlers, handlers returning other literals, named no-op
 handlers such as `.catch(noop)`, paren-less `.then` handlers and `.finally`. Review catches what
 they miss.
