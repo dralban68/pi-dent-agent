@@ -8,6 +8,7 @@ import { Writable } from "node:stream";
 import { isMcpServerToolName } from "./mcp/names.ts";
 import { mcpFailureFields } from "./plugin-ui/mcp-failure.ts";
 import { isJsonCompatible, renderReturn } from "./script-render.ts";
+import { serializeUiJson } from "./ui-payload.ts";
 import {
   deletePluginState,
   ensurePluginStateDataDir,
@@ -305,33 +306,6 @@ const scriptTools =
         },
       })
     : snapshotTools;
-const UI_PAYLOAD_CAP_BYTES = 262_144;
-/**
- * The message of a value that is not a JSON value, for its label (specs/plugin-ui.md#dent-ui); a
- * function gets the note on how to deliver it.
- */
-const nonJsonValueMessage = (value: unknown, label: string): string =>
-  typeof value === "function"
-    ? `${label} must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and return or export default its result)`
-    : `${label} must be a JSON-compatible value (got ${typeof value})`;
-const serializeUiJson = (value: unknown, label: string): string => {
-  if (!isJsonCompatible(value)) {
-    throw new Error(nonJsonValueMessage(value, label));
-  }
-  let json: string | undefined;
-  try {
-    json = JSON.stringify(value);
-  } catch {
-    throw new Error(nonJsonValueMessage(value, label));
-  }
-  if (typeof json !== "string") {
-    throw new Error(nonJsonValueMessage(value, label));
-  }
-  if (Buffer.byteLength(json, "utf8") > UI_PAYLOAD_CAP_BYTES) {
-    throw new Error(`${label} exceeds ${UI_PAYLOAD_CAP_BYTES} bytes`);
-  }
-  return json;
-};
 const sendUiMessage = (payload: unknown): void => {
   const json = serializeUiJson(payload, "UI message data");
   if (exitCalled) return;
@@ -361,10 +335,17 @@ const makeStateScopeBinding = (namespace: string, scope: PluginStateScope) => {
       if (typeof listener !== "function") {
         throw new TypeError("onChange listener must be a function");
       }
-      const watcher = watchPluginState(target, (key, value) => {
-        if (exitCalled) return;
-        listener(key, value);
-      });
+      // specs/plugin-state.md#dent-state: a watch failure is written to this call's stderr.
+      const watcher = watchPluginState(
+        target,
+        (key, value) => {
+          if (!exitCalled) listener(key, value);
+        },
+        (error) => {
+          if (!exitCalled)
+            captureWrite("stderr")(`pi-dent: state.onChange failed: ${error.message}\n`);
+        },
+      );
       activeStateWatchers.add(watcher);
       return () => {
         watcher.close();

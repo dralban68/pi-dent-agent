@@ -139,11 +139,16 @@ or throw the host operating system `Error` with its native `code` rather than `P
   - `set(key, value)` -> `Promise<void>`
   - `delete(key)` -> `Promise<void>`
   - `keys()` -> `Promise<string[]>` (lexicographic order)
-  - `onChange(listener)` -> `() => void` (synchronous; throws `TypeError("onChange listener must be a function")` when `listener` is not a function; takes no error callback, so watch-read errors on a corrupt store, and a listener's exception, are unreported)
+  - `onChange(listener)` -> `() => void` (synchronous; throws `TypeError("onChange listener must be a function")` when `listener` is not a function; takes no error callback; its watch failures are written as the bullet after this list states)
   - `dir` (getter returning the absolute path of the scope's `data` directory, creating it lazily
     on first access).
 - Active `onChange` watchers in a script MUST be closed automatically when the script settles and
   MUST NOT keep a finished script's worker alive.
+- Each watch failure of an `onChange` watcher (a watch read error, or a listener's exception) MUST be
+  written, while the script is running, to the call's `stderr` as one line
+  `pi-dent: state.onChange failed: <message>\n`, `<message>` the error's message, through the
+  channel [script-tool.md, execution model](script-tool.md#execution-model) gives script output.
+  A failure after the script settles or calls `process.exit` is not written.
 - When a plugin UI call's run override ([plugin-ui.md, extension event seam](plugin-ui.md#extension-event-seam)) supplies a
   `stateDir`, `dent.state` MUST use `<stateDir>/workspace` as `workspaceRoot` and
   `dent.state.user` MUST use `<stateDir>/user` as `userStateRoot`, in the place of the session's
