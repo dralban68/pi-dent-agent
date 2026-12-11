@@ -5,11 +5,11 @@
 // them; an entry that no longer matches anything is itself a failure, so the
 // list only shrinks.
 // Blind spots: files outside the listed paths (test/, evals/, perf/, configs),
-// other file types (JSON, YAML, images, lockfiles), files skipped as binary
-// (containing NUL), and glyph sequences whose parts are not
+// other file types (JSON, YAML, images, lockfiles), and glyph sequences whose parts are not
 // \p{Extended_Pictographic} themselves (ZWJ, variation selectors, skin-tone
 // modifiers); a sequence is checked part by part, so each part needs its own
-// ALLOWED entry.
+// ALLOWED entry. A file containing NUL is skipped as binary and reported on
+// stderr as `skipped (binary): <path>`; that does not fail the check.
 // Usage: pnpm check:decoration (node scripts/check-decoration.ts)
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -102,8 +102,17 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function run(): Promise<void> {
-  const root = resolve(import.meta.dirname, "..");
+/** Where the check writes: findings to `out`, skipped files and errors to `err`. */
+export interface Sink {
+  out(text: string): void;
+  err(text: string): void;
+}
+
+/**
+ * Scans the git-tracked, in-scope files of the repository at `root`. Returns the exit code:
+ * 0 when clean, 1 on a finding, a stale allowance or a file that cannot be read or listed.
+ */
+export async function checkDecoration(root: string, sink: Sink): Promise<number> {
   let listed: string;
   try {
     listed = (
@@ -113,10 +122,10 @@ async function run(): Promise<void> {
       })
     ).stdout;
   } catch (error) {
-    process.stderr.write(`check-decoration: git ls-files failed: ${message(error)}\n`);
-    process.exitCode = 1;
-    return;
+    sink.err(`check-decoration: git ls-files failed: ${message(error)}\n`);
+    return 1;
   }
+  let failed = false;
   const findings: Finding[] = [];
   const used = new Set<string>();
   for (const path of listed.split("\0").filter(inScope)) {
@@ -124,30 +133,40 @@ async function run(): Promise<void> {
     try {
       text = readFileSync(join(root, path), "utf8");
     } catch (error) {
-      process.stderr.write(`check-decoration: cannot read ${path}: ${message(error)}\n`);
-      process.exitCode = 1;
+      sink.err(`check-decoration: cannot read ${path}: ${message(error)}\n`);
+      failed = true;
       continue;
     }
-    if (text.includes("\0")) continue;
+    if (text.includes("\0")) {
+      sink.err(`skipped (binary): ${path}\n`);
+      continue;
+    }
     const scanned = scanDecoration(text, path, ALLOWED);
     findings.push(...scanned.findings);
     for (const key of scanned.used) used.add(key);
   }
   const stale = staleAllowances(ALLOWED, used);
-  if (findings.length === 0 && stale.length === 0) return;
+  if (findings.length === 0 && stale.length === 0 && !failed) return 0;
   for (const finding of findings) {
-    process.stdout.write(`${finding.file}:${finding.line}:${finding.column}: ${finding.char}\n`);
+    sink.out(`${finding.file}:${finding.line}:${finding.column}: ${finding.char}\n`);
   }
   for (const line of stale) {
-    process.stdout.write(`${line}\n`);
+    sink.out(`${line}\n`);
   }
-  process.stdout.write(`${GUIDANCE}\n`);
-  process.exitCode = 1;
+  if (findings.length > 0 || stale.length > 0) sink.out(`${GUIDANCE}\n`);
+  return 1;
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  run().catch((error: unknown) => {
-    process.stderr.write(`check-decoration: ${message(error)}\n`);
-    process.exitCode = 1;
-  });
+  checkDecoration(resolve(import.meta.dirname, ".."), {
+    out: (text) => process.stdout.write(text),
+    err: (text) => process.stderr.write(text),
+  })
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((error: unknown) => {
+      process.stderr.write(`check-decoration: ${message(error)}\n`);
+      process.exitCode = 1;
+    });
 }
