@@ -18,6 +18,7 @@ import { type ReturnValueRender } from "./script-render.ts";
 import { renderCardCall } from "./tool-card.ts";
 import {
   ProgressLines,
+  failureReporter,
   labelFallback,
   rejectCall,
   renderToolCardResult,
@@ -510,6 +511,10 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         };
         if (timeoutMs !== undefined) request.timeoutMs = timeoutMs;
         if (!background && signal !== undefined) request.signal = signal;
+        // specs/script-tool.md#timeout-delivery: a failure to start a spawned child's termination
+        // reaches the session's warning channel once, prefixed like the tool's other failures.
+        const reportFailure = failureReporter(host, `pi-dent: Script ${row.taskId}: `);
+        request.reportTermination = reportFailure.termination;
         // specs/script-tool.md#bound-tools: the callable tools are read once, after the checks of specs/script-tool.md#validation.
         const selection = selectTools(ctx?.tools ?? [], deps.toolsAllow?.() ?? DEFAULT_TOOLS_ALLOW);
         request.tools = {
