@@ -267,6 +267,7 @@ export function activateDefaultCodemode(pi: {
   pi.setActiveTools([...active, "codemode"]);
 }
 
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: extension entry registering every tool, command and hook
 export default function (pi: ExtensionAPI) {
   const window = openBootWindow();
   const boot = window.snapshot;
@@ -697,6 +698,7 @@ export default function (pi: ExtensionAPI) {
     return { block: true, reason: BASH_BLOCKED_REASON };
   });
 
+  // oxlint-disable-next-line max-lines-per-function -- accepted size debt: session_start handler
   pi.on("session_start", async (event, ctx) => {
     recap.abort();
     pluginUi.cancelAll("Session ended");

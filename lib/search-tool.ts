@@ -412,6 +412,7 @@ function invalid(message: string): Checked {
 }
 
 /** The first failing check of specs/search-tool.md#validation, or the settings the call runs with. */
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: Search call validation
 function checkCall(
   action: SearchAction,
   fields: Record<string, unknown>,

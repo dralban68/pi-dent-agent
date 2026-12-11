@@ -126,27 +126,6 @@
         "lib/plugins.ts"
       ],
       "rules": { "max-lines": "off" }
-    },
-    {
-      "files": [
-        "lib/search-tool.ts",
-        "lib/bash-tool.ts",
-        "lib/plugin-inventory.ts",
-        "lib/engine.ts",
-        "lib/script-tool.ts",
-        "lib/plugin-ui-proxy.ts",
-        "lib/search-eval.ts",
-        "lib/session-index.ts",
-        "lib/plugin-ui.ts",
-        "lib/schedule-tool.ts",
-        "lib/ask-user-question-tool.ts",
-        "index.ts",
-        "lib/plugin-state.ts",
-        "lib/tools.ts",
-        "lib/plugins.ts",
-        "lib/script-runner.ts"
-      ],
-      "rules": { "max-lines-per-function": "off" }
     }
   ]
 }

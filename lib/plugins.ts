@@ -127,6 +127,7 @@ function isValidOAuthCallbackUrl(value: unknown): value is string {
   }
 }
 
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: MCP server config parser
 function parseMcpServers(
   raw: unknown,
   manifestPath: string,

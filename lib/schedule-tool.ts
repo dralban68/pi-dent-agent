@@ -385,6 +385,7 @@ function actionOf(params: ScheduleToolParams): ScheduleAction | undefined {
   return SCHEDULE_ACTIONS.find((candidate) => candidate === params.action);
 }
 
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: schedule runtime closure
 export function scheduleRuntime(settings: {
   clock?: ScheduleClock;
   store?: ScheduleStore;

@@ -341,6 +341,7 @@ export class PluginUiToolProxy {
     return this.startPromise;
   }
 
+  // oxlint-disable-next-line max-lines-per-function -- accepted size debt: plugin UI proxy session start
   private async startSession(): Promise<AgentSession> {
     const { cwd, isProjectTrusted, extensions } = this.options;
     const settingsManager = SettingsManager.create(cwd, getAgentDir());

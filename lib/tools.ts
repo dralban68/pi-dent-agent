@@ -979,6 +979,7 @@ export interface FleetToolDeps {
   hostProvider: () => HostSession | undefined;
 }
 
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: Fleet tool definition
 export function makeFleetTool(deps: FleetToolDeps) {
   return defineTool({
     name: "Fleet",
@@ -989,6 +990,7 @@ export function makeFleetTool(deps: FleetToolDeps) {
     promptSnippet:
       "List, message, query, or check delivery status across local sessions and your agents",
     parameters: fleetParameterSchema,
+    // oxlint-disable-next-line max-lines-per-function -- accepted size debt: Fleet tool execute
     async execute(
       _toolCallId: string,
       params: FleetToolParams,

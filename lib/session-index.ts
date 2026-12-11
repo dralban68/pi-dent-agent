@@ -910,6 +910,7 @@ export class SessionIndex implements IndexView {
   }
 
   /** The body of one catch-up transaction (specs/session-index.md#catch-up, steps 1 to 4). */
+  // oxlint-disable-next-line max-lines-per-function -- accepted size debt: catch-up transaction body
   private stepBody(
     db: DatabaseSync,
     path: string,
