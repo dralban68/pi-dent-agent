@@ -495,13 +495,7 @@ function byNameCodeUnit(a: { name: string }, b: { name: string }): number {
 
 /** Plugin `agents/*.md` files in lexicographic order (symlinks to files included, as for commands). */
 function scanPluginAgents(root: string, diagnostics: Diagnostic[]): RawMarkdown[] {
-  const dir = join(root, "agents");
-  const files: RawMarkdown[] = [];
-  for (const name of markdownFileNames(dir, diagnostics, "agents")) {
-    const raw = readMarkdown(join(dir, name), diagnostics, "agents");
-    if (raw) files.push(raw);
-  }
-  return files;
+  return scanMarkdownDir(join(root, "agents"), diagnostics, "agents");
 }
 
 /** Skill directory names under a `skills/` folder in lexicographic order (specs/skill.md#skill-files). */
