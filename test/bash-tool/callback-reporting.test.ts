@@ -82,15 +82,18 @@ test("runBash: an excerpt failure is reported once and the raw output is still s
   rmSync(root, { recursive: true, force: true });
 });
 
-test("Bash: a progress entry failure reaches the session's warning channel", async () => {
+test("Bash: several failed progress entries reach the session's warning channel once", async () => {
   const warnings: string[] = [];
   const f = makeFixture({ host: { warn: (message) => warnings.push(message) } });
   try {
+    let attempts = 0;
     f.registry.progress = () => {
+      attempts += 1;
       throw new Error("projection broken");
     };
-    const result = await call(f, { command: "echo hi" });
+    const result = await call(f, { command: "printf 'a\\nb\\nc\\n'" });
     assert.equal(result.isError, undefined);
+    assert.equal(attempts, 3, "every line's entry was attempted");
     assert.equal(warnings.length, 1, warnings.join("\n"));
     assert.match(warnings[0] ?? "", /^pi-dent: Bash [0-9a-f]+: progress entry failed: /);
   } finally {
