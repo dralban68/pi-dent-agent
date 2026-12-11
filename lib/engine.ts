@@ -61,7 +61,8 @@ import {
   emitWarning,
   extensionProvidersOf,
 } from "./host.ts";
-import { VIRTUAL_MODEL_API, checkProviderCredentials } from "./providers/credentials.ts";
+import { VIRTUAL_MODEL_API } from "./providers/credentials.ts";
+import { checkDispatchCredentials } from "./agent-tool/credentials.ts";
 import { syncExtensionProviders } from "./providers/inheritance.ts";
 import { appendSessionMode, sessionKindForMain } from "./session-kind.ts";
 import type { BillingService } from "./billing.ts";
@@ -1287,24 +1288,6 @@ function sharedModelRuntime(): Promise<ModelRuntime> {
   return modelRuntimePromise;
 }
 
-// specs/agent-tool.md#model-thinking: a negative in the dispatching session is not enough
-// if the child's separate runtime can still run the provider.
-async function dispatchMissingCredentials(
-  host: HostSession,
-  model: Model<Api>,
-  signal?: AbortSignal,
-) {
-  for (const getRegistry of [
-    () => host.modelRegistry?.(),
-    async () => new ModelRegistry(await sharedModelRuntime()),
-  ]) {
-    const result = await checkProviderCredentials(getRegistry, model, signal);
-    if (result.warning) emitWarning(host.warn ?? host.notify, result.warning);
-    if (!result.missing) return false;
-  }
-  return true;
-}
-
 /** The compaction defaults of specs/agent-tool.md#compaction (pi's own defaults). */
 const COMPACTION_DEFAULTS: Required<CompactionSettings> = {
   enabled: true,
@@ -1385,12 +1368,7 @@ export function classifyAttempt(
   timedOutWhy = "",
 ): AttemptOutcome {
   if (abortedDuringRun && !timedOut) {
-    return {
-      status: "cancelled",
-      stopReason: "aborted",
-      failureCode: "aborted",
-      failurePhase: "execution",
-    };
+    return cancelledOutcome;
   }
   if (timedOut) {
     return {
@@ -1434,13 +1412,7 @@ export function classifyAttempt(
       return { status: "completed", stopReason: "stop", finalText };
     }
     if (stopReason === "aborted") {
-      return {
-        status: "cancelled",
-        stopReason: "aborted",
-        failureCode: "aborted",
-        failurePhase: "execution",
-        finalText,
-      };
+      return { ...cancelledOutcome, finalText };
     }
     return {
       status: "failed",
@@ -1458,6 +1430,13 @@ export function classifyAttempt(
     errorMessage: "the run closed with no committed error and no terminal candidate",
   };
 }
+
+const cancelledOutcome: AttemptOutcome = {
+  status: "cancelled",
+  stopReason: "aborted",
+  failureCode: "aborted",
+  failurePhase: "execution",
+};
 
 function mapStopReason(raw: string | undefined): StopReason {
   if (raw === "stop") return "stop";
@@ -1906,7 +1885,33 @@ export class DispatchEngine {
 
     // specs/agent-tool.md#model-thinking
     if (host.modelRegistry) {
-      if (await dispatchMissingCredentials(host, plan.model, call.signal)) {
+      const credentials = await checkDispatchCredentials(
+        registry,
+        row,
+        host,
+        plan.model,
+        sharedModelRuntime,
+        params.background ? undefined : call.signal,
+      );
+      if (credentials.cancellation) {
+        const record: AttemptRecord = {
+          ...cancelledOutcome,
+          agent: plan.agent,
+          usage: emptyUsage(),
+          trace: [],
+        };
+        return this.settleAndFormat(
+          registry,
+          row,
+          plan,
+          cancelledOutcome,
+          [record],
+          undefined,
+          undefined,
+          credentials.cancellation === "ended",
+        );
+      }
+      if (credentials.missing) {
         return rejection(
           `provider-not-configured: no credentials for ${plan.model.provider}; sign in with /login or set its API key`,
           "provider-not-configured",
@@ -3328,12 +3333,7 @@ export class DispatchEngine {
         // A cancellation requested while the dispatch was starting settles without
         // prompting an attempt (specs/agent-tool.md#cancellation).
         if (abortRequested) {
-          outcome = {
-            status: "cancelled",
-            stopReason: "aborted",
-            failureCode: "aborted",
-            failurePhase: "execution",
-          };
+          outcome = cancelledOutcome;
           records.push(buildRecord(outcome));
           break;
         }
