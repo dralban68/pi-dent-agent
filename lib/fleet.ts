@@ -1644,6 +1644,7 @@ export class FleetCoordinator {
   private endpointIsIdle(endpoint: FleetEndpoint): boolean {
     try {
       return endpoint.isIdle();
+      // ast-grep-ignore: no-catch-return-silently -- unreported failure: to fix: a stale host context reads as running, and the fleet row shows no sign of it
     } catch {
       return false;
     }

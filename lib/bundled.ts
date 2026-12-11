@@ -73,6 +73,7 @@ const ENV = "PI_DENT_SCRIPT_PACKAGES";
 function isFile(path: string): boolean {
   try {
     return statSync(path).isFile();
+    // ast-grep-ignore: no-catch-return-silently -- probe whose miss is the answer: a path that cannot be examined is no file
   } catch {
     return false;
   }

@@ -103,6 +103,7 @@ function isValidHttpsUrl(value: unknown): value is string {
   try {
     const parsed = new URL(value);
     return parsed.protocol === "https:" && parsed.hostname !== "";
+    // ast-grep-ignore: no-catch-return-silently -- probe whose miss is the answer: a url that does not parse is invalid, and the caller reports the entry as skipped
   } catch {
     return false;
   }
@@ -122,6 +123,7 @@ function isValidOAuthCallbackUrl(value: unknown): value is string {
       );
     }
     return false;
+    // ast-grep-ignore: no-catch-return-silently -- probe whose miss is the answer: a url that does not parse is invalid, and the caller reports the entry as skipped
   } catch {
     return false;
   }
@@ -486,6 +488,7 @@ function leadsInside(root: string, file: string): boolean {
       let rootReal: string;
       try {
         rootReal = realpathSync(root);
+        // ast-grep-ignore: no-catch-return-silently -- a root that does not resolve contains no plugin file, which is the answer
       } catch {
         // A root that does not resolve contains nothing.
         return false;

@@ -616,6 +616,7 @@ const FUNCTION_INTRINSIC_KEYS = new Set(["length", "name", "prototype"]);
 function hasTopLevelAwait(body: string): boolean {
   try {
     new vm.Script(`class __piDentProbe { static {\n${body}\n} }`);
+    // ast-grep-ignore: no-catch-return-silently -- probe whose miss is the answer: a body the plain script rejects takes the wrapper
   } catch {
     return true;
   }

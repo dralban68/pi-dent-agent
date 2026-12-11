@@ -43,6 +43,7 @@ export function localZoneFrom(candidate: unknown): string {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: candidate });
     return candidate;
+    // ast-grep-ignore: no-catch-return-silently -- specs/billing.md#billing-text: a zone the formatter rejects reads as UTC, the specified local zone
   } catch {
     return "UTC";
   }
@@ -52,6 +53,7 @@ export function localZoneFrom(candidate: unknown): string {
 export function readLocalZone(): string {
   try {
     return localZoneFrom(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    // ast-grep-ignore: no-catch-return-silently -- specs/billing.md#billing-text: a runtime zone that cannot be read reads as UTC, the specified local zone
   } catch {
     return "UTC";
   }

@@ -25,6 +25,12 @@ valid:
   - |
     try {
       work();
+    } catch {
+      return fail("work failed");
+    }
+  - |
+    try {
+      work();
     } catch (error) {
       throw error;
     }
@@ -71,6 +77,42 @@ invalid:
       work();
     } catch (error) {
       return null;
+    }
+  - |
+    try {
+      work();
+    } catch {
+      return true;
+    }
+  - |
+    try {
+      work();
+    } catch {
+      return false;
+    }
+  - |
+    try {
+      work();
+    } catch {
+      return 0;
+    }
+  - |
+    try {
+      work();
+    } catch {
+      return "kept";
+    }
+  - |
+    try {
+      work();
+    } catch {
+      return [];
+    }
+  - |
+    try {
+      work();
+    } catch {
+      return {};
     }
   - |
     for (const item of items) {

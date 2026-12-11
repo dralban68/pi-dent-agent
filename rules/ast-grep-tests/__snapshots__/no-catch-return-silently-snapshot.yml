@@ -22,28 +22,6 @@ snapshots:
         style: secondary
         start: 136
         end: 175
-  "// A comment before the continue is not a report.\nfor (const item of items) {\n  try {\n    work(item);\n  } catch (error) {\n    // Best effort.\n    continue;\n  }\n}\n":
-    labels:
-      - source: |-
-          catch (error) {
-              // Best effort.
-              continue;
-            }
-        style: primary
-        start: 106
-        end: 159
-      - source: continue;
-        style: secondary
-        start: 146
-        end: 155
-      - source: |-
-          {
-              // Best effort.
-              continue;
-            }
-        style: secondary
-        start: 120
-        end: 159
   "// A comment before the return does not hide it from this rule.\ntry {\n  work();\n} catch (error) {\n  // Already closed.\n  return;\n}\n":
     labels:
       - source: |-
@@ -66,28 +44,6 @@ snapshots:
         style: secondary
         start: 96
         end: 130
-  "// A comment before the return is not a report.\ntry {\n  work();\n} catch (error) {\n  // Already closed.\n  return;\n}\n":
-    labels:
-      - source: |-
-          catch (error) {
-            // Already closed.
-            return;
-          }
-        style: primary
-        start: 66
-        end: 114
-      - source: return;
-        style: secondary
-        start: 105
-        end: 112
-      - source: |-
-          {
-            // Already closed.
-            return;
-          }
-        style: secondary
-        start: 80
-        end: 114
   "for (const item of items) {\n  try {\n    work(item);\n  } catch (error) {\n    continue;\n  }\n}\n":
     labels:
       - source: |-

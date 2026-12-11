@@ -1020,6 +1020,7 @@ function isActiveSince(dir: string, cutoff: number, extra: readonly string[] = [
   const recent = (path: string): boolean => {
     try {
       return lstatSync(path).mtimeMs >= cutoff;
+      // ast-grep-ignore: no-catch-return-silently -- specs/agent-tool.md#retention-sweep: an entry the sweep cannot examine counts as old, so its directory is left
     } catch {
       return false;
     }
@@ -1029,6 +1030,7 @@ function isActiveSince(dir: string, cutoff: number, extra: readonly string[] = [
     let entries;
     try {
       entries = readdirSync(path, { withFileTypes: true });
+      // ast-grep-ignore: no-catch-return-silently -- specs/agent-tool.md#retention-sweep: a directory the sweep cannot read yields no newer entry and is left as it is
     } catch {
       return false;
     }

@@ -1,15 +1,25 @@
 id: no-empty-promise-catch
 language: TypeScript
 severity: error
-message: A .catch handler swallows the rejection and carries on. Report the failure, or rethrow it, instead of returning an empty value.
+message: A rejection handler swallows the failure and carries on. Report the error, or rethrow it, instead of returning an empty value.
 note: >-
   dev repo standard, "No silent failure: a catch reports or rethrows, never just carries on."
-  A rejection turned into undefined, null or nothing is a failure the caller never learns of.
+  A rejection turned into undefined, null, nothing or no return at all is a failure the caller
+  never learns of, in a .catch handler and in .then's second argument alike.
 rule:
   any:
     - pattern: $TARGET.catch(($$$PARAMS) => {})
-    - pattern: $TARGET.catch(($$$PARAMS) => undefined)
-    - pattern: $TARGET.catch(($$$PARAMS) => null)
     - pattern: $TARGET.catch($PARAM => {})
+    - pattern: $TARGET.catch(($$$PARAMS) => undefined)
     - pattern: $TARGET.catch($PARAM => undefined)
+    - pattern: $TARGET.catch(($$$PARAMS) => null)
     - pattern: $TARGET.catch($PARAM => null)
+    - pattern: $TARGET.catch(($$$PARAMS) => void 0)
+    - pattern: $TARGET.catch($PARAM => void 0)
+    - pattern: $TARGET.catch(function ($$$PARAMS) {})
+    - pattern: $TARGET.catch(function $NAME($$$PARAMS) {})
+    - pattern: $TARGET.then($FIRST, () => {})
+    - pattern: $TARGET.then($FIRST, ($$$PARAMS) => {})
+    - pattern: $TARGET.then($FIRST, ($$$PARAMS) => undefined)
+    - pattern: $TARGET.then($FIRST, ($$$PARAMS) => void 0)
+    - pattern: $TARGET.then($FIRST, function ($$$PARAMS) {})

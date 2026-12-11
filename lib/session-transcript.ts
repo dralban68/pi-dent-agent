@@ -905,6 +905,7 @@ export async function projectMembersAsync(
   let names: string[];
   try {
     names = readdirSync(directory);
+    // ast-grep-ignore: no-catch-return-silently -- a scan of stored session files: an unlistable sessions directory has no project members, as specs/session-transcript.md#session-tree leaves an unreadable agent directory with no children
   } catch {
     return [];
   }
@@ -1011,6 +1012,7 @@ function childSessionFiles(
   try {
     if (!lstatSync(agentDirectoryPath).isDirectory()) return [];
     names = readdirSync(agentDirectoryPath);
+    // ast-grep-ignore: no-catch-return-silently -- specs/session-transcript.md#session-tree: a missing or unreadable agent directory has no children, and neither is reported as a failure
   } catch {
     return [];
   }
@@ -1032,6 +1034,7 @@ function isRegularFile(path: string): boolean {
   let stat: Stats;
   try {
     stat = lstatSync(path);
+    // ast-grep-ignore: no-catch-return-silently -- probe whose miss is the answer: a name that cannot be examined is no regular file
   } catch {
     return false;
   }
@@ -1042,6 +1045,7 @@ function isRegularFile(path: string): boolean {
 function isFile(path: string): boolean {
   try {
     return statSync(path).isFile();
+    // ast-grep-ignore: no-catch-return-silently -- probe whose miss is the answer: a path that cannot be examined is no file
   } catch {
     return false;
   }

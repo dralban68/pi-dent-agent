@@ -12,6 +12,10 @@ valid:
     promise.catch(async (error) => {
       throw error;
     });
+  - |
+    promise.then((value) => value, (error) => report(error));
+  - |
+    promise.then((value) => value, report);
 invalid:
   - |
     promise.catch(() => {});
@@ -20,6 +24,22 @@ invalid:
   - |
     promise.catch((error) => null);
   - |
+    promise.catch(() => void 0);
+  - |
+    promise.catch(function () {});
+  - |
+    promise.catch(function named() {});
+  - |
     promise.catch(() => {
       // Best effort.
     });
+  - |
+    promise.then((value) => value, () => {});
+  - |
+    promise.then(undefined, () => {});
+  - |
+    promise.then((value) => value, (error) => undefined);
+  - |
+    promise.then((value) => value, (error) => void 0);
+  - |
+    promise.then((value) => value, function () {});
