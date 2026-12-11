@@ -19,7 +19,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import { Type, type Static } from "typebox";
+import { Type, type Static, type TSchema } from "typebox";
 import type { ToolResult } from "./engine.ts";
 import { localStamp, parseDateTime } from "./schedule-time.ts";
 import {
@@ -202,62 +202,34 @@ const DESCRIPTIONS = SEARCH_PARAMETER_DESCRIPTIONS;
 const searchParameterSchema = Type.Object(
   {
     action: StringEnum(SEARCH_ACTIONS, { description: DESCRIPTIONS.action }),
-    query: Type.Optional(
-      Type.Union([Type.String(), Type.Null()], { description: DESCRIPTIONS.query }),
-    ),
-    regex: Type.Optional(
-      Type.Union([Type.Boolean(), Type.Null()], { description: DESCRIPTIONS.regex }),
-    ),
-    caseSensitive: Type.Optional(
-      Type.Union([Type.Boolean(), Type.Null()], { description: DESCRIPTIONS.caseSensitive }),
-    ),
-    kinds: Type.Optional(
-      Type.Union([Type.Array(StringEnum(SEARCH_ITEM_KINDS), { minItems: 1 }), Type.Null()], {
-        description: DESCRIPTIONS.kinds,
-      }),
-    ),
-    tool: Type.Optional(
-      Type.Union([Type.String(), Type.Null()], { description: DESCRIPTIONS.tool }),
-    ),
-    isError: Type.Optional(
-      Type.Union([Type.Boolean(), Type.Null()], { description: DESCRIPTIONS.isError }),
-    ),
-    since: Type.Optional(
-      Type.Union([Type.String(), Type.Null()], { description: DESCRIPTIONS.since }),
-    ),
-    until: Type.Optional(
-      Type.Union([Type.String(), Type.Null()], { description: DESCRIPTIONS.until }),
-    ),
-    session: Type.Optional(
-      Type.Union([Type.String(), Type.Null()], { description: DESCRIPTIONS.session }),
-    ),
-    scope: Type.Optional(
-      Type.Union([StringEnum(SEARCH_SCOPES), Type.Null()], { description: DESCRIPTIONS.scope }),
-    ),
-    branches: Type.Optional(
-      Type.Union([Type.Boolean(), Type.Null()], { description: DESCRIPTIONS.branches }),
-    ),
-    order: Type.Optional(
-      Type.Union([StringEnum(SEARCH_ORDERS), Type.Null()], { description: DESCRIPTIONS.order }),
-    ),
-    after: Type.Optional(
-      Type.Union([Type.String(), Type.Null()], { description: DESCRIPTIONS.after }),
-    ),
-    limit: Type.Optional(
-      Type.Union([Type.Number(), Type.Null()], { description: DESCRIPTIONS.limit }),
-    ),
-    address: Type.Optional(
-      Type.Union([Type.String(), Type.Null()], { description: DESCRIPTIONS.address }),
-    ),
-    offset: Type.Optional(
-      Type.Union([Type.Number(), Type.Null()], { description: DESCRIPTIONS.offset }),
-    ),
-    context: Type.Optional(
-      Type.Union([Type.Number(), Type.Null()], { description: DESCRIPTIONS.context }),
-    ),
+    query: optional(Type.String(), DESCRIPTIONS.query),
+    regex: optional(Type.Boolean(), DESCRIPTIONS.regex),
+    caseSensitive: optional(Type.Boolean(), DESCRIPTIONS.caseSensitive),
+    kinds: optional(Type.Array(StringEnum(SEARCH_ITEM_KINDS), { minItems: 1 }), DESCRIPTIONS.kinds),
+    tool: optional(Type.String(), DESCRIPTIONS.tool),
+    isError: optional(Type.Boolean(), DESCRIPTIONS.isError),
+    since: optional(Type.String(), DESCRIPTIONS.since),
+    until: optional(Type.String(), DESCRIPTIONS.until),
+    session: optional(Type.String(), DESCRIPTIONS.session),
+    scope: optional(StringEnum(SEARCH_SCOPES), DESCRIPTIONS.scope),
+    branches: optional(Type.Boolean(), DESCRIPTIONS.branches),
+    order: optional(StringEnum(SEARCH_ORDERS), DESCRIPTIONS.order),
+    after: optional(Type.String(), DESCRIPTIONS.after),
+    limit: optional(Type.Number(), DESCRIPTIONS.limit),
+    address: optional(Type.String(), DESCRIPTIONS.address),
+    offset: optional(Type.Number(), DESCRIPTIONS.offset),
+    context: optional(Type.Number(), DESCRIPTIONS.context),
   },
   { additionalProperties: false },
 );
+
+/**
+ * One optional parameter of specs/search-tool.md#parameter-schema: `schema`, `null`, or absent,
+ * with the parameter's description of specs/search-tool.md#model-texts.
+ */
+function optional<T extends TSchema>(schema: T, description: string) {
+  return Type.Optional(Type.Union([schema, Type.Null()], { description }));
+}
 
 export type SearchToolParams = Static<typeof searchParameterSchema>;
 
