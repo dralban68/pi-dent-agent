@@ -116,7 +116,7 @@ export function firstLineOf(text: string): string {
 }
 
 /** A call is direct when it has exactly one question and that question is single-select (specs/ask-user-question-tool.md#answers). */
-export function isDirectCall(questions: readonly AskQuestion[]): boolean {
+function isDirectCall(questions: readonly AskQuestion[]): boolean {
   const only = questions[0];
   return questions.length === 1 && only !== undefined && !only.multiSelect;
 }
@@ -199,9 +199,9 @@ export const REVIEW_UNANSWERED = "Unanswered: ";
 /** A question's line on the Submit tab when it is unanswered (specs/ask-user-question-tool.md#panel-content). */
 export const REVIEW_MISSING = "(unanswered)";
 /** The Submit tab's label in the tab bar (specs/ask-user-question-tool.md#panel-content). */
-export const SUBMIT_TAB_LABEL = "Submit";
+const SUBMIT_TAB_LABEL = "Submit";
 /** The tab bar's answered and unanswered marks (specs/ask-user-question-tool.md#panel-content). */
-export const TAB_MARK = { answered: "■", unanswered: "□" } as const;
+const TAB_MARK = { answered: "■", unanswered: "□" } as const;
 
 /** The indent of an option row's description line (specs/ask-user-question-tool.md#size-border: 5 columns). */
 const DESCRIPTION_INDENT = "     ";
@@ -217,11 +217,11 @@ const DIGIT_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 // ---------------------------------------------------------------------------
 
 /** The title in the top border (specs/ask-user-question-tool.md#size-border). */
-export const PANEL_TITLE = "Question";
+const PANEL_TITLE = "Question";
 /** The top border before the fill: `┌─ Question ` (specs/ask-user-question-tool.md#size-border). */
-export const PANEL_TOP_PREFIX = `┌─ ${PANEL_TITLE} `;
+const PANEL_TOP_PREFIX = `┌─ ${PANEL_TITLE} `;
 /** The box-drawing characters of specs/ask-user-question-tool.md#size-border. */
-export const PANEL_BORDER = {
+const PANEL_BORDER = {
   topLeft: "┌",
   horizontal: "─",
   topRight: "┐",
@@ -232,17 +232,17 @@ export const PANEL_BORDER = {
 /** The indicator of a page body taller than the body area: space, U+25B2, U+25BC, space (specs/ask-user-question-tool.md#size-border). */
 export const SCROLL_INDICATOR = " ▲▼ ";
 /** The last column of a line cut to the inner width: U+2026 (specs/ask-user-question-tool.md#panel-content). */
-export const TRUNCATION_MARK = "…";
+const TRUNCATION_MARK = "…";
 /** The panel's largest width in columns (specs/ask-user-question-tool.md#size-border). */
-export const PANEL_MAX_WIDTH = 100;
+const PANEL_MAX_WIDTH = 100;
 /** The panel's smallest width in columns, unless the terminal is narrower (specs/ask-user-question-tool.md#size-border). */
-export const PANEL_MIN_WIDTH = 40;
+const PANEL_MIN_WIDTH = 40;
 /** The columns the terminal width minus this bound the panel's width (specs/ask-user-question-tool.md#size-border). */
-export const PANEL_SIDE_COLUMNS = 4;
+const PANEL_SIDE_COLUMNS = 4;
 /** The panel's smallest height in lines (specs/ask-user-question-tool.md#size-border). */
-export const PANEL_MIN_HEIGHT = 3;
+const PANEL_MIN_HEIGHT = 3;
 /** The editor lines the panel shows in text entry (specs/ask-user-question-tool.md#size-border). */
-export const EDITOR_LINES = 3;
+const EDITOR_LINES = 3;
 
 /** The panel's width in columns for a terminal width (specs/ask-user-question-tool.md#size-border). */
 export function panelWidth(terminalColumns: number): number {
@@ -272,7 +272,7 @@ function optionRowText(question: AskQuestion, index: number, label: string): str
 }
 
 /** A question page's body lines, text entry included (specs/ask-user-question-tool.md#size-border). */
-export function questionBodyHeight(question: AskQuestion, inner: number): number {
+function questionBodyHeight(question: AskQuestion, inner: number): number {
   let lines = wrapLines(cleanValue(question.question), inner).length + 1;
   for (const [index, option] of question.options.entries()) {
     // Each option row is counted as specs/ask-user-question-tool.md#panel-content renders it, prefix and mark included.
@@ -284,7 +284,7 @@ export function questionBodyHeight(question: AskQuestion, inner: number): number
 }
 
 /** The Submit tab's body lines, for the longer of its two submit lines (specs/ask-user-question-tool.md#size-border). */
-export function submitBodyHeight(questions: readonly AskQuestion[], inner: number): number {
+function submitBodyHeight(questions: readonly AskQuestion[], inner: number): number {
   const headers = questions.map((question) => cleanValue(question.header)).join(", ");
   const ready = wrapLines(REVIEW_READY, inner).length;
   const unanswered = wrapLines(`${REVIEW_UNANSWERED}${headers}`, inner).length;
@@ -292,7 +292,7 @@ export function submitBodyHeight(questions: readonly AskQuestion[], inner: numbe
 }
 
 /** The largest page height of specs/ask-user-question-tool.md#size-border, which caps the overlay and the panel's height. */
-export function largestPageHeight(questions: readonly AskQuestion[], width: number): number {
+function largestPageHeight(questions: readonly AskQuestion[], width: number): number {
   const inner = Math.max(1, width - 2);
   const direct = isDirectCall(questions);
   const tabLines = direct ? 0 : wrapLines(plainTabBar(questions), inner).length;
@@ -305,7 +305,7 @@ export function largestPageHeight(questions: readonly AskQuestion[], width: numb
 }
 
 /** The panel's height for the terminal rows, capped at the rows minus 2 (specs/ask-user-question-tool.md#size-border). */
-export function panelHeight(largest: number, terminalRows: number): number {
+function panelHeight(largest: number, terminalRows: number): number {
   return Math.max(PANEL_MIN_HEIGHT, Math.min(largest, Math.floor(terminalRows) - 2));
 }
 
@@ -315,10 +315,6 @@ export interface AskPanelTheme {
   bg(color: string, text: string): string;
 }
 
-export const identityPanelTheme: AskPanelTheme = {
-  fg: (_color, text) => text,
-  bg: (_color, text) => text,
-};
 
 /** The slice of the host editor component the panel drives (specs/ask-user-question-tool.md#text-entry). */
 export interface AskEditorLike {

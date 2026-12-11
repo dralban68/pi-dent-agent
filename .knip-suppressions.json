@@ -1,46 +1,6 @@
 {
   "version": 1,
   "suppressions": {
-    "lib/ask-user-question-panel.ts": {
-      "exports": {
-        "EDITOR_LINES": {},
-        "PANEL_BORDER": {},
-        "PANEL_MAX_WIDTH": {},
-        "PANEL_MIN_HEIGHT": {},
-        "PANEL_MIN_WIDTH": {},
-        "PANEL_SIDE_COLUMNS": {},
-        "PANEL_TITLE": {},
-        "PANEL_TOP_PREFIX": {},
-        "SUBMIT_TAB_LABEL": {},
-        "TAB_MARK": {},
-        "TRUNCATION_MARK": {},
-        "identityPanelTheme": {},
-        "isDirectCall": {},
-        "largestPageHeight": {},
-        "panelHeight": {},
-        "questionBodyHeight": {},
-        "submitBodyHeight": {}
-      }
-    },
-    "lib/ask-user-question-tool.ts": {
-      "exports": {
-        "ASK_BLOCKED_MESSAGE": {},
-        "ASK_FORM_TITLE": {},
-        "ASK_FORM_VERSION": {},
-        "ASK_USER_ANSWERED_TITLE": {},
-        "ASK_USER_PARAMETER_DESCRIPTIONS": {},
-        "answeredResult": {},
-        "askUserQuestionParameterSchema": {},
-        "formPayload": {},
-        "parseFormAnswer": {}
-      },
-      "types": {
-        "AskAnswerDetails": {},
-        "AskOutcome": {},
-        "AskRunMode": {},
-        "FormAnswer": {}
-      }
-    },
     "lib/bash-tool.ts": {
       "exports": {
         "runBash": {}

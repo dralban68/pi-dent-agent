@@ -60,7 +60,7 @@ export const ASK_USER_PROMPT_SNIPPET =
   "Ask the user multiple-choice questions and wait for the answers";
 
 /** The `description` of each schema property, verbatim from specs/ask-user-question-tool.md#prompt-texts. */
-export const ASK_USER_PARAMETER_DESCRIPTIONS = {
+const ASK_USER_PARAMETER_DESCRIPTIONS = {
   questions: "1 to 4 questions, asked together.",
   question: "The question, one line, ending with a question mark.",
   header: 'A label of at most 12 characters naming the question, e.g. "Auth".',
@@ -94,7 +94,7 @@ const askQuestionSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export const askUserQuestionParameterSchema = Type.Object(
+const askUserQuestionParameterSchema = Type.Object(
   {
     questions: Type.Array(askQuestionSchema, { description: DESCRIPTIONS.questions }),
   },
@@ -216,10 +216,10 @@ export const ASK_USER_ABORTED_TEXT =
 export const ASK_USER_SHUTDOWN_TEXT =
   "The questions were withdrawn because the session ended or reloaded; the user did not answer.";
 /** The first line of the answered result text (specs/ask-user-question-tool.md#answered-result). */
-export const ASK_USER_ANSWERED_TITLE = "The user answered your questions:";
+const ASK_USER_ANSWERED_TITLE = "The user answered your questions:";
 
 /** The blocked-on-user message of the panel (specs/ask-user-question-tool.md#question-panel). */
-export const ASK_BLOCKED_MESSAGE = "The agent is asking you a question";
+const ASK_BLOCKED_MESSAGE = "The agent is asking you a question";
 
 /** The dialog texts of specs/ask-user-question-tool.md#questions, specs/ask-user-question-tool.md#review, specs/ask-user-question-tool.md#dismissal-choice. */
 export const ASK_DIALOG = {
@@ -239,7 +239,7 @@ export const ASK_DIALOG = {
   done: "Done",
 } as const;
 
-export type AskOutcome =
+type AskOutcome =
   | "answered"
   | "no-ui"
   | "dismissed"
@@ -259,7 +259,7 @@ const ASK_OUTCOMES: readonly AskOutcome[] = [
 ];
 
 /** One entry of `details.answers` (specs/ask-user-question-tool.md#details). */
-export interface AskAnswerDetails {
+interface AskAnswerDetails {
   header: string;
   question: string;
   options: string[];
@@ -311,7 +311,7 @@ function answerAt(answers: readonly AskAnswer[], index: number): AskAnswer {
 }
 
 /** specs/ask-user-question-tool.md#answered-result: the answered result text and its `details`. */
-export function answeredResult(
+function answeredResult(
   questions: readonly AskQuestion[],
   answers: readonly AskAnswer[],
 ): AskToolResult {
@@ -377,7 +377,7 @@ function askDetailsOf(value: unknown): AskDetails | undefined {
 // ---------------------------------------------------------------------------
 
 /** The run mode the host reports (specs/ask-user-question-tool.md#activation); the host package exports no name for it. */
-export type AskRunMode = ExtensionContext["mode"];
+type AskRunMode = ExtensionContext["mode"];
 
 /** The slice of the host UI surface the tool drives. */
 export type AskUi = Pick<ExtensionUIContext, "custom" | "select" | "input" | "editor">;
@@ -553,12 +553,12 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T | 
 }
 
 /** specs/ask-user-question-tool.md#form-request: the title of the question form request's editor. */
-export const ASK_FORM_TITLE = "AskUserQuestion";
+const ASK_FORM_TITLE = "AskUserQuestion";
 /** specs/ask-user-question-tool.md#form-request: the `piDent` field of the form payload. */
-export const ASK_FORM_VERSION = "ask-form/1";
+const ASK_FORM_VERSION = "ask-form/1";
 
 /** specs/ask-user-question-tool.md#form-request: the form payload, the JSON text of the cleaned call. */
-export function formPayload(toolCallId: string, questions: readonly AskQuestion[]): string {
+function formPayload(toolCallId: string, questions: readonly AskQuestion[]): string {
   return JSON.stringify({
     piDent: ASK_FORM_VERSION,
     toolCallId: cleanValue(toolCallId),
@@ -575,7 +575,7 @@ export function formPayload(toolCallId: string, questions: readonly AskQuestion[
 }
 
 /** A parsed form answer (specs/ask-user-question-tool.md#form-request). */
-export type FormAnswer =
+type FormAnswer =
   | { kind: "answered"; answers: AskAnswer[] }
   | { kind: "dismissed" }
   | { kind: "stopped" };
@@ -612,7 +612,7 @@ function formAnswerOf(entry: unknown, question: AskQuestion): AskAnswer | undefi
 }
 
 /** specs/ask-user-question-tool.md#form-request: parses the text the editor returned, or `undefined` when it is not a valid form answer. */
-export function parseFormAnswer(
+function parseFormAnswer(
   text: string,
   questions: readonly AskQuestion[],
 ): FormAnswer | undefined {
