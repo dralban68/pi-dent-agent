@@ -207,6 +207,17 @@ export function omissionNote(count: number): string {
 }
 
 /**
+ * A progress entry (specs/bash-tool.md#output-capture): the first code points of a line's display
+ * text, from its `head` (the line's first `LINE_CHARACTERS` code points) and its `count` of code
+ * points; a final `\r` the line `endsCR` with is dropped, and a cut line gets its omission note.
+ */
+export function progressEntry(head: string, count: number, endsCR: boolean): string {
+  const displayed = endsCR ? count - 1 : count;
+  const kept = endsCR && count <= LINE_CHARACTERS ? head.slice(0, -1) : head;
+  return kept + (displayed > LINE_CHARACTERS ? omissionNote(displayed - LINE_CHARACTERS) : "");
+}
+
+/**
  * Script's progress lines (specs/script-tool.md#timeout-delivery): a line is the text
  * between two `\n` characters, a final `\n` starting no further line, and the
  * text after the last `\n` is the unterminated last line. Each line becomes its
@@ -257,11 +268,7 @@ export class ProgressLines {
 
   /** The pending line's entry: its display text, cut, with the omission note. */
   private entry(): string {
-    const carriageReturn = this.tail === "\r";
-    const count = carriageReturn ? this.count - 1 : this.count;
-    const head =
-      carriageReturn && this.count <= LINE_CHARACTERS ? this.head.slice(0, -1) : this.head;
-    return head + (count > LINE_CHARACTERS ? omissionNote(count - LINE_CHARACTERS) : "");
+    return progressEntry(this.head, this.count, this.tail === "\r");
   }
 }
 
