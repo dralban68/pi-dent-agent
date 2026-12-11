@@ -37,6 +37,7 @@ import {
 } from "../../lib/plugins.ts";
 import type { Diagnostic } from "../../lib/util.ts";
 import { runScript } from "../../lib/script-runner.ts";
+import { pluginStatePaths } from "../../lib/plugin-state.ts";
 import { livePluginCatalog } from "../support/plugin-catalog.ts";
 import { must } from "../support/must.ts";
 import piDentExtension from "../../index.ts";
@@ -2123,4 +2124,105 @@ test("reports a malformed /dent-ui cancel payload as one warning and cancels not
       message: "plugin-ui: /dent-ui cancel payload needs an ids array of strings; no effect",
     },
   ]);
+});
+
+// specs/plugin-ui.md#run: a plugin UI call's `dent.state.onChange` failure is one warning diagnostic
+// with the namespace in it, in place of the stderr line a `Script` call writes
+// (specs/plugin-state.md#dent-state), and nothing about it reaches the UI feed.
+test("reports a plugin UI call's onChange failure as one warning and nothing on the feed", async () => {
+  const fx = makePluginFixture();
+  try {
+    fx.writeScript(
+      "scripts/onchange.ts",
+      `
+        dent.state.onChange(() => {
+          throw new Error("listener boom");
+        });
+        await dent.state.set("k", 1);
+        return "done";
+      `,
+    );
+    const reported: Diagnostic[] = [];
+    const ctrl = new PluginUiController(
+      fx.pluginIndex,
+      undefined,
+      undefined,
+      livePluginCatalog({
+        pluginIndex: fx.pluginIndex,
+        reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+      }),
+    );
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "oc1", namespace: "demo", root: fx.pluginRoot, path: "scripts/onchange.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const reply = await feed.waitForReply("oc1");
+    assert.equal(reply.ok, true, reply.error);
+    assert.equal(reply.value, "done");
+    assert.deepEqual(reported, [
+      { level: "warning", message: "plugin-ui: demo: state.onChange failed: listener boom" },
+    ]);
+    assert.deepEqual(feed.records, [reply]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#run, specs/plugin-state.md#watching: a corrupt store watched by a plugin UI call
+// reports one warning per run of failed watch reads, as the seen lines of a `Script` call would.
+test("reports a corrupt store's failed watch reads of a plugin UI call once per run", async () => {
+  const fx = makePluginFixture();
+  try {
+    const store = pluginStatePaths({
+      namespace: "demo",
+      scope: "workspace",
+      workspaceRoot: fx.dir,
+    });
+    mkdirSync(store.storeDir, { recursive: true });
+    writeFileSync(store.storeFile, "{corrupt", "utf8");
+    fx.writeScript(
+      "scripts/poll.ts",
+      `
+        import { writeFileSync } from "node:fs";
+        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const store = ${JSON.stringify(store.storeFile)};
+        dent.state.onChange(() => {});
+        await sleep(1000);
+        writeFileSync(store, JSON.stringify({ version: 1, entries: {} }));
+        await sleep(600);
+        writeFileSync(store, "{corrupt");
+        await sleep(600);
+        return "done";
+      `,
+    );
+    const reported: Diagnostic[] = [];
+    const ctrl = new PluginUiController(
+      fx.pluginIndex,
+      undefined,
+      undefined,
+      livePluginCatalog({
+        pluginIndex: fx.pluginIndex,
+        reportDiagnostic: (diagnostic) => reported.push(diagnostic),
+      }),
+    );
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "oc2", namespace: "demo", root: fx.pluginRoot, path: "scripts/poll.ts" })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget },
+    );
+    const reply = await feed.waitForReply("oc2");
+    assert.equal(reply.ok, true, reply.error);
+    assert.equal(reported.length, 2, JSON.stringify(reported));
+    for (const diagnostic of reported) {
+      assert.equal(diagnostic.level, "warning");
+      assert.match(
+        diagnostic.message,
+        /^plugin-ui: demo: state\.onChange failed: Plugin state store is corrupt /,
+      );
+    }
+    assert.deepEqual(feed.records, [reply]);
+  } finally {
+    fx.cleanup();
+  }
 });

@@ -103,7 +103,7 @@ const postExit = (code?: number): never => {
 };
 
 // --- stdout/stderr capture ---------------------------------------------------
-const post = (type: "stdout" | "stderr", chunk: string) => {
+const post = (type: "stdout" | "stderr" | "state-onChange-failed", chunk: string) => {
   try {
     port.postMessage({ type, chunk });
     // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
@@ -335,15 +335,15 @@ const makeStateScopeBinding = (namespace: string, scope: PluginStateScope) => {
       if (typeof listener !== "function") {
         throw new TypeError("onChange listener must be a function");
       }
-      // specs/plugin-state.md#dent-state: a watch failure is written to this call's stderr.
+      // specs/plugin-state.md#dent-state: a watch failure is posted to the host, which writes it to
+      // the run's stderr or, for a plugin UI call, reports it as a warning diagnostic.
       const watcher = watchPluginState(
         target,
         (key, value) => {
           if (!exitCalled) listener(key, value);
         },
         (error) => {
-          if (!exitCalled)
-            captureWrite("stderr")(`pi-dent: state.onChange failed: ${error.message}\n`);
+          if (!exitCalled) post("state-onChange-failed", error.message);
         },
       );
       activeStateWatchers.add(watcher);

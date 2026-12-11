@@ -96,6 +96,12 @@ export interface ScriptRunRequest {
    * warning channel (specs/script-tool.md#timeout-delivery).
    */
   reportTermination?: (message: string) => void;
+  /**
+   * Reports a `dent.state.onChange` watch failure of a plugin UI call as one warning diagnostic,
+   * in place of the run's stderr line (specs/plugin-ui.md#run). Absent, or throwing, leaves the
+   * stderr line.
+   */
+  reportStateWatchFailure?: (failure: string) => void;
   /** The tool functions (specs/script-tool.md#tool-functions); absent binds none. */
   tools?: ScriptRunTools;
   /** Whether this run is a plugin UI call (specs/plugin-ui.md). */
@@ -327,6 +333,25 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
       return true;
     };
 
+    /**
+     * specs/plugin-ui.md#run: a plugin UI call reports an `onChange` watch failure as one warning
+     * diagnostic; a run given no reporter, or whose reporter throws, keeps the stderr line
+     * (specs/plugin-state.md#dent-state).
+     */
+    const reportStateWatchFailure = (failure: string): void => {
+      const report = req.reportStateWatchFailure;
+      if (report !== undefined) {
+        try {
+          report(failure);
+          return;
+          // ast-grep-ignore: no-empty-catch -- the stderr line below stands in
+        } catch {
+          // The stderr line below stands in.
+        }
+      }
+      stderrLine(`pi-dent: ${failure}`);
+    };
+
     // The worker's process.env: the host's, the caller's extra env merged over it, then the
     // session tmp folder (specs/bash-tool.md#execution-model).
     const workerEnv: NodeJS.ProcessEnv = { ...process.env, ...req.extraEnv };
@@ -373,6 +398,11 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
         case "stderr":
           if (settled) break;
           appendStream(capture, "stderr", msg.chunk, req.onOutput);
+          break;
+        case "state-onChange-failed":
+          if (!settled && typeof msg.chunk === "string") {
+            reportStateWatchFailure(`state.onChange failed: ${msg.chunk}`);
+          }
           break;
         case "child-pid":
           childPids.add(msg.pid);
