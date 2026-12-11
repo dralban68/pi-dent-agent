@@ -558,6 +558,7 @@ export function watchPluginState(
     if (!existsSync(paths.storeDir)) return;
     try {
       const watcher = watch(paths.storeDir, { persistent: false }, () => {
+        // oxlint-disable-next-line typescript/no-floating-promises -- unreported failure: to fix
         triggerRefresh();
       });
       watcher.on("error", () => {

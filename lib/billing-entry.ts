@@ -282,6 +282,7 @@ export function gravestSeverity(severities: Iterable<Severity>): Severity | unde
 
 /** Provider state of an entry (specs/billing.md#billing-text). */
 export function providerState(entry: BillingEntry): string {
+  // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- default: a status this build does not know reads as "unknown"
   switch (entry.status) {
     case "free":
       return "free";

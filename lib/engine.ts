@@ -3057,6 +3057,7 @@ export class DispatchEngine {
       if (sessionPath) registry.amend(registryRow, { sessionPath });
 
       unsubscribe = session.subscribe((event) => {
+        // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- default: an event type this extension does not track only re-arms the idle timer
         switch (event.type) {
           case "agent_start":
             if (childRegistered && fleetChildId) {

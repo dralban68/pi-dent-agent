@@ -1134,6 +1134,7 @@ export class SessionIndex implements IndexView {
    * unusable reason when it may not, and undefined when the error is not a
    * corruption report.
    */
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- the "retry" literal names the sentinel callers compare against; string absorbs it
   private recoverFrom(error: unknown): "retry" | string | undefined {
     if (!isCorruptError(error)) return;
     if (this.mode === "prune" || this.recovered) {
