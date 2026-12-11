@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -108,7 +109,7 @@ function bootWith(
 
 /** A fresh temp root holding a main session at `<root>/main/main.jsonl`. */
 function newRoot(name = "main"): { root: string; sessionFile: string } {
-  const root = mkdtempSync(join(tmpdir(), "pi-dent-engine-review-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dent-engine-review-")));
   roots.push(root);
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });

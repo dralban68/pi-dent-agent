@@ -4,14 +4,17 @@ import {
   appendFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ModelRuntime,
+  createEventBus,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
@@ -22,9 +25,11 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import {
+  CHILD_TOOLS_EVENT,
   DispatchEngine,
   hostFromContext,
   type BootSnapshot,
+  type ChildToolsEventPayload,
   type ToolResult,
 } from "../../lib/engine.ts";
 import { engineDeps } from "../support/engine-deps.ts";
@@ -58,6 +63,15 @@ writeFileSync(
   JSON.stringify({ retry: { enabled: false, maxRetries: 0, baseDelayMs: 10 } }),
 );
 process.env.PI_CODING_AGENT_DIR = agentDir;
+// An isolated home directory, so a recorded `~` names the test's directory.
+const realHome = process.env.HOME;
+mkdirSync(join(home, "home"));
+const testHome = realpathSync(join(home, "home"));
+process.env.HOME = testHome;
+after(() => {
+  if (realHome === undefined) delete process.env.HOME;
+  else process.env.HOME = realHome;
+});
 const trustFile = join(agentDir, "trust.json");
 afterEach(() => rmSync(trustFile, { force: true }));
 
@@ -331,6 +345,147 @@ test("a resume source with two session lines does not lend trust to its header's
     assert.doesNotMatch(output, /E-PREFIX/);
   }
 });
+
+/** A resume source under `dir` holding `lines`, each a raw line. */
+function sourceFile(dir: string, lines: readonly string[]): string {
+  const file = join(dir, `s-${Math.random().toString(36).slice(2)}.jsonl`);
+  writeFileSync(file, `${lines.join("\n")}\n`);
+  return file;
+}
+
+const headerLine = (cwd: string, id = "abc") =>
+  JSON.stringify({ type: "session", version: 3, id, timestamp: new Date().toISOString(), cwd });
+
+const prefixed = JSON.stringify({ shellCommandPrefix: "echo E-PREFIX" });
+
+/**
+ * A trusted session's dispatch whose child runs `echo RAN` in Bash once, `beforeBash` running
+ * first: the child's working directory as the child-tools payload reports it
+ * (specs/agent-tool.md#child-tools-event), the Bash result, the child's session file and model
+ * label. With `fails`, the dispatch is expected to fail with that text.
+ */
+async function observe(
+  host: HostSession,
+  params: Record<string, unknown>,
+  { beforeBash = () => {}, fails }: { beforeBash?: () => void; fails?: RegExp } = {},
+): Promise<{ cwd: string | undefined; bash: string; sessionPath?: string; model?: string }> {
+  const payloads: ChildToolsEventPayload[] = [];
+  const bus = createEventBus();
+  bus.on(CHILD_TOOLS_EVENT, (data) => payloads.push(data as ChildToolsEventPayload));
+  const target = new DispatchEngine(
+    boot(),
+    () => undefined,
+    undefined,
+    undefined,
+    bus,
+    engineDeps({
+      projectTrusted: () => true,
+      bashSettings: (cwd, trusted) => readBashSettings(cwd, () => {}, new Set(), trusted),
+    }),
+  );
+  let bash = "";
+  let turn = 0;
+  const step: FauxResponseStep = (context) => {
+    turn += 1;
+    if (turn === 1) {
+      beforeBash();
+      const call = fauxToolCall("Bash", { command: "echo RAN" } as never);
+      return fauxAssistantMessage([call], { stopReason: "toolUse" });
+    }
+    bash = JSON.stringify(context.messages.filter((message) => message.role === "toolResult"));
+    return fauxAssistantMessage("ran");
+  };
+  faux.setResponses([step, step]);
+  const result = await target.dispatch({
+    toolCallId: `call-${Math.random().toString(36).slice(2)}`,
+    params: { prompt: "P", task: "go", ...params },
+    host: { ...host, activeTools: () => ["Agent", "Bash"] },
+    cohortId: "cohort-1",
+  });
+  if (fails !== undefined) {
+    assert.match(textOf(result), fails);
+    return { cwd: payloads[0]?.cwd, bash, ...recordOf(result) };
+  }
+  assert.equal(textOf(result), "ran", textOf(result));
+  assert.match(bash, /RAN/);
+  return { cwd: payloads[0]?.cwd, bash, ...recordOf(result) };
+}
+
+// specs/agent-tool.md#child-session, specs/agent-tool.md#resume: a recorded `~/x` is the home
+// directory's `x`, and trust is decided for it, not for a `~/x` under the process working directory.
+test("a recorded ~/x runs in the home directory's x with that directory's trust", async () => {
+  const root = newRoot();
+  const name = `x-${Math.random().toString(36).slice(2)}`;
+  const expanded = project(testHome, name, prefixed);
+  const dispatcher = join(root, "~", name);
+  mkdirSync(dispatcher, { recursive: true });
+  const source = sourceFile(root, [headerLine(`~/${name}`)]);
+  const previous = process.cwd();
+  process.chdir(root);
+  try {
+    const seen = await observe({ ...makeHost(root), cwd: () => dispatcher }, { resume: source });
+    assert.equal(seen.cwd, expanded);
+    assert.doesNotMatch(seen.bash, /E-PREFIX/);
+  } finally {
+    process.chdir(previous);
+  }
+});
+
+// specs/agent-tool.md#child-session: a symbolic link `cwd` is frozen as its real path, so
+// retargeting the link after trust is decided changes neither the directory nor its settings.
+test("a symbolic link cwd runs in its real path, whatever the link names later", async () => {
+  const root = newRoot();
+  const other = project(root, "other", prefixed);
+  writeFileSync(trustFile, JSON.stringify({ [other]: false }));
+  const link = join(root, "link");
+  symlinkSync(root, link);
+  const beforeBash = () => {
+    rmSync(link);
+    symlinkSync(other, link);
+  };
+  const seen = await observe(makeHost(root), { cwd: link }, { beforeBash });
+  assert.equal(seen.cwd, root);
+  assert.doesNotMatch(seen.bash, /E-PREFIX/);
+  const header = JSON.parse(must(readFileSync(must(seen.sessionPath), "utf8").split("\n")[0]));
+  assert.equal(header.cwd, root);
+});
+
+// specs/agent-tool.md#resume: the recorded working directory is the header's, the header being
+// the first truthy JSON value when it is a session entry; the dispatcher runs in a third directory.
+// The host refuses to open a source without a header, so there the plan's directory shows in the
+// run level: the header's directory would apply its settings' `high`, the dispatcher's has none.
+for (const [name, lines, expected] of [
+  ["two session lines", (a: string, b: string) => [headerLine(a), headerLine(b, "def")], "a"],
+  [
+    "null, 0 and non-JSON lines before the header",
+    (a: string) => ["null", "0", "not json", "", headerLine(a)],
+    "a",
+  ],
+  [
+    "a first truthy value that is no session header",
+    (a: string) => [
+      JSON.stringify({ type: "custom", customType: "other", data: {} }),
+      headerLine(a),
+    ],
+    "dispatcher",
+  ],
+] as const) {
+  test(`a resume source with ${name} runs in the ${expected === "a" ? "header's" : "dispatcher's"} directory`, async () => {
+    const root = newRoot();
+    const a = project(root, "a", highDefault);
+    writeFileSync(trustFile, JSON.stringify({ [a]: true }));
+    const b = join(root, "b");
+    mkdirSync(b);
+    const source = sourceFile(root, lines(a, b));
+    if (expected === "a") {
+      assert.equal((await observe(makeHost(root), { resume: source })).cwd, a);
+      return;
+    }
+    const fails = /not a valid pi session/;
+    const seen = await observe(makeHost(root), { resume: source, model: modelB }, { fails });
+    assert.equal(seen.model, `${modelB}:medium`);
+  });
+}
 
 // specs/agent-tool.md#child-session: a settings file the child's reads cannot parse is reported.
 test("a trusted child's unreadable settings file is reported once per boot window", async () => {

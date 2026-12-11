@@ -1,6 +1,14 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -73,7 +81,7 @@ ModelRuntime.create = async (options) => {
 const model = faux.getModel();
 
 function newRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "pi-dent-child-tools-root-"));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dent-child-tools-root-")));
   roots.push(root);
   return root;
 }
