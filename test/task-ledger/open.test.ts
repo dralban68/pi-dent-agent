@@ -37,7 +37,9 @@ test("the first opening creates the directory, the file, the schema and user_ver
       .map((row) => `${String(row.type)} ${String(row.name)}`);
     assert.deepEqual(names, [
       "table sessions",
+      "table task_tags",
       "table tasks",
+      "index task_tags_key_value",
       "index tasks_parent",
       "index tasks_running",
       "index tasks_session",
@@ -321,7 +323,7 @@ test("two processes opening an absent file both use one schema", async () => {
   try {
     assert.equal(
       db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'").get()?.n,
-      2,
+      3,
     );
   } finally {
     db.close();

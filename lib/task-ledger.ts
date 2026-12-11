@@ -25,15 +25,20 @@ import {
   type DatabaseLocator,
 } from "./sqlite.ts";
 import {
+  deleteOrphanTaskTags,
   failureReason,
   FIGURE_COLUMNS,
   figureRowOf,
+  hasTaskTags,
+  insertLedgerTaskRow,
   LEDGER_SCHEMA,
   rollbackQuietly,
+  TASK_TAGS_SCHEMA,
   usageOfColumns,
   type LedgerFigureRow,
 } from "./task-ledger-sqlite.ts";
 import type { TaskKind, TaskStatus, TerminalStatus } from "./task-row.ts";
+import type { TaskTags } from "./task-tags.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import { addUsage, zeroUsageSum, type UsageSum } from "./usage.ts";
 
@@ -181,6 +186,16 @@ export interface LedgerTaskInsert {
   sessionPath?: string | undefined;
   /** The row's `toolCalls`: present for an `agent` or `script` row, absent for a `bash` row. */
   toolCalls?: number | undefined;
+  /** The row's `tags`, one ledger tag row each (specs/task-ledger.md#tag-row). */
+  tags?: TaskTags | undefined;
+}
+
+/** When a ledger row is inserted (specs/task-ledger.md#write-rules). */
+export interface LedgerTaskInsertTime {
+  /** The `row_id` drawn when the task row was registered. */
+  rowId: string;
+  at: number;
+  ownerStarted: number;
 }
 
 /** The new values an `amend`, or a script row's tool log creation, sets (specs/task-ledger.md#write-rules). */
@@ -346,42 +361,8 @@ export class TaskLedger {
     if (this.reason !== undefined) return;
     const rowId = randomUUID();
     const at = this.now();
-    const usage = row.kind === "agent" ? zeroUsageSum() : undefined;
     const ownerStarted = processStartedMs();
-    this.write((db) => {
-      db.prepare(
-        `INSERT INTO tasks (row_id, session_id, task_id, parent_id, resumes_id, fleet_query, kind,
-           background, cwd, agent, label, model, status, dispatched, started_at, settled_at,
-           updated_at, owner_pid, owner_started, session_path, result_path,
-           input, output, cache_read, cache_write, cost, turns, tool_calls)
-         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'running', 0, ?, NULL, ?, ?, ?, ?, NULL,
-           ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        rowId,
-        row.sessionId,
-        row.taskId,
-        row.parentRowId ?? null,
-        row.fleetQuery ? 1 : 0,
-        row.kind,
-        row.background ? 1 : 0,
-        row.cwd,
-        row.agent ?? null,
-        row.label,
-        row.model ?? null,
-        row.startedAt,
-        at,
-        process.pid,
-        ownerStarted,
-        row.sessionPath ?? null,
-        usage?.input ?? null,
-        usage?.output ?? null,
-        usage?.cacheRead ?? null,
-        usage?.cacheWrite ?? null,
-        usage?.cost ?? null,
-        usage?.turns ?? null,
-        row.kind === "bash" ? null : (row.toolCalls ?? null),
-      );
-    });
+    this.write((db) => insertLedgerTaskRow(db, row, { rowId, at, ownerStarted }));
     return rowId;
   }
 
@@ -629,8 +610,20 @@ export class TaskLedger {
       this.fail(`unsupported task ledger version ${version.value}`);
       return;
     }
+    // Step 4: a version 1 database created before `task_tags` gains it before the sweep
+    // (specs/task-ledger.md#location).
+    if (!(await this.createTaskTags())) return;
     if (!(await this.retryBusy((db) => db.exec("PRAGMA journal_mode = WAL;")))) return;
     await this.sweep();
+  }
+
+  /** Create the `task_tags` table and its index when the database has none (specs/task-ledger.md#location). */
+  private async createTaskTags(): Promise<boolean> {
+    const created = await this.transact("write", (db) => {
+      if (hasTaskTags(db)) return;
+      db.exec(TASK_TAGS_SCHEMA);
+    });
+    return created.ok;
   }
 
   /**
@@ -667,6 +660,8 @@ export class TaskLedger {
     const self = { pid: process.pid, started: processStartedMs() };
     await this.transact("write", (db) => {
       const at = this.now();
+      // A ledger tag row goes only with its ledger row (specs/task-ledger.md#tag-row, specs/task-ledger.md#sweep).
+      deleteOrphanTaskTags(db);
       const owners = db
         .prepare("SELECT DISTINCT owner_pid, owner_started FROM tasks WHERE status = 'running'")
         .all();

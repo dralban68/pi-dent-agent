@@ -12,6 +12,7 @@ import {
   type TaskRow,
 } from "./task-row.ts";
 import { shortUuid, errorMessage } from "./util.ts";
+import { currentHostTags, NO_TAGS, type TaskTags } from "./task-tags.ts";
 
 /**
  * Extension-owned task registry per specs/task-registry.md: per-session store
@@ -72,6 +73,16 @@ export interface TaskObserver {
   settled(row: TaskRow): void;
 }
 
+/**
+ * Where a registered row's tags come from (specs/task-registry.md#tags): the task row whose ledger
+ * row is its parent row ([task-ledger.md, parent row](../../specs/task-ledger.md#parent-row)),
+ * whether or not the task ledger is usable; without one, the host tags of the plugin UI call.
+ */
+export interface TagSource {
+  /** The parent row of a row registered by `toolCallId`, or none. */
+  parentRow(toolCallId: string | undefined): TaskRow | undefined;
+}
+
 interface RegisterInput<K extends TaskKind> extends RegisterCall {
   kind: K;
   cohort: string;
@@ -109,6 +120,7 @@ export class TaskRegistry {
    */
   private readonly report?: ((message: string) => void) | undefined;
   private readonly observer?: TaskObserver | undefined;
+  private readonly tags?: TagSource | undefined;
 
   /**
    * `nextTaskId` supplies the candidates a new row's `taskId` is drawn from: `shortUuid` by
@@ -116,18 +128,21 @@ export class TaskRegistry {
    * is the sink a notification failure and an undelivered result reach (specs/task-registry.md#cohorts,
    * specs/task-registry.md#registry-end): the boot window's UI for a main session's registry, the
    * dispatching session's warning channel for a child's; a registry without one reports nothing.
-   * `observer` writes the task ledger.
+   * `observer` writes the task ledger. `tags` names the parent row of each registered row
+   * (specs/task-registry.md#tags).
    */
   constructor(
     hostProvider: () => HostSession | null | undefined,
     nextTaskId: () => string = shortUuid,
     report?: (message: string) => void,
     observer?: TaskObserver,
+    tags?: TagSource,
   ) {
     this.hostProvider = hostProvider;
     this.nextTaskId = nextTaskId;
     this.report = report;
     this.observer = observer;
+    this.tags = tags;
   }
 
   /** Tell the observer; its failure never reaches the operation (specs/task-ledger.md#writes). */
@@ -171,6 +186,7 @@ export class TaskRegistry {
       label: input.label,
       background: input.background,
       startedAt: Date.now(),
+      tags: this.tagsFor(input.toolCallId),
     });
     if (row instanceof AgentTaskRow) {
       row.task = input.task;
@@ -184,6 +200,15 @@ export class TaskRegistry {
     );
     this.emit();
     return row;
+  }
+
+  /**
+   * The tags of a row registered by `toolCallId` (specs/task-registry.md#tags): every tag of its
+   * parent row when it has one, else the host tags of the plugin UI call now executing.
+   */
+  private tagsFor(toolCallId: string | undefined): TaskTags {
+    const parent = this.tags?.parentRow(toolCallId);
+    return parent === undefined ? (currentHostTags() ?? NO_TAGS) : { ...parent.tags };
   }
 
   /** The row with the given taskId, or none (specs/task-registry.md#operations `get`). */

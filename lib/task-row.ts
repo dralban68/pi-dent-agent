@@ -1,6 +1,7 @@
 import type { TaskRegistry } from "./registry.ts";
 import type { LedgerLink } from "./task-ledger-wiring.ts";
 import type { UsageSum } from "./usage.ts";
+import { NO_TAGS, type TaskTags } from "./task-tags.ts";
 import { formatTokens } from "./usage.ts";
 import { shortenSessionDir } from "./util.ts";
 
@@ -95,6 +96,8 @@ export interface TaskRowInit {
   label: string;
   background: boolean;
   startedAt: number;
+  /** Tags set at `register`; `{}` when the row has none (specs/task-registry.md#tags). */
+  tags?: TaskTags | undefined;
 }
 
 export abstract class TaskRow {
@@ -120,6 +123,8 @@ export abstract class TaskRow {
   orphan = false;
   /** False at registration; true once a cancel is a browser kill (specs/task-registry.md#task-row). */
   browserKill = false;
+  /** Tags of the row, set at `register`; never changed afterwards (specs/task-registry.md#tags). */
+  readonly tags: TaskTags;
   /** Cancellation handler, set by the owning contract; present while running. */
   cancel?: (() => void) | undefined;
   /** The row's ledger row (specs/task-ledger.md#ledger-row); absent when it has none. */
@@ -131,6 +136,7 @@ export abstract class TaskRow {
     this.label = init.label;
     this.background = init.background;
     this.startedAt = init.startedAt;
+    this.tags = init.tags ?? NO_TAGS;
     this.consumed = !init.background;
   }
 
