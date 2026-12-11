@@ -355,12 +355,12 @@ function readWindow(
 }
 
 /**
- * The number of bytes of a window a read consumes (specs/session-transcript.md#reading): the lines a line
- * feed terminates, up to the last line whose bytes end at or before `maxBytes`;
- * with no such line, the first line, which alone is longer than `maxBytes`
- * (specs/session-index.md#catch-up).
+ * The number of bytes of a window a read consumes (specs/session-transcript.md#reading, and the local
+ * region of specs/session-index.md#catch-up): the lines a line feed terminates, up to the last line
+ * whose bytes end at or before `maxBytes`; with no such line, the first line, which alone is longer
+ * than `maxBytes`.
  */
-function consumedBytes(bytes: Uint8Array, maxBytes: number | undefined): number {
+export function consumedBytes(bytes: Uint8Array, maxBytes: number | undefined): number {
   let cut = 0;
   let index = 0;
   for (;;) {
