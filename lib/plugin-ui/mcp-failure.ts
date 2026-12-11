@@ -44,6 +44,7 @@ export function isMcpFailureCode(value: unknown): value is McpFailureCode {
 function ownField(value: object, key: string): unknown {
   try {
     return Object.prototype.hasOwnProperty.call(value, key) ? Reflect.get(value, key) : undefined;
+    // ast-grep-ignore: no-catch-return-silently -- specs/plugin-ui.md#ui-feed: a throwing getter reads as absent
   } catch {
     return undefined;
   }
@@ -53,6 +54,7 @@ function ownField(value: object, key: string): unknown {
 function causeOf(value: object): unknown {
   try {
     return Reflect.get(value, "cause");
+    // ast-grep-ignore: no-catch-return-silently -- a throwing cause getter reads as no cause
   } catch {
     return undefined;
   }

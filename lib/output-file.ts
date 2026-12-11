@@ -19,6 +19,7 @@ import { safeName } from "./util.ts";
 export function ensureOutputDir(agentDir: string): void {
   try {
     mkdirSync(join(agentDir, "output"), { recursive: true });
+    // ast-grep-ignore: no-empty-catch -- specs/script-tool.md#timeout-delivery
   } catch {
     // A failure to create the directory never fails the call (specs/script-tool.md#timeout-delivery).
   }
@@ -46,6 +47,7 @@ function* readEntries(dir: string): Generator<Dirent> {
   let handle: Dir;
   try {
     handle = opendirSync(dir);
+    // ast-grep-ignore: no-catch-return-silently -- hint scan: an unreadable directory adds no candidate
   } catch {
     return;
   }
@@ -55,11 +57,13 @@ function* readEntries(dir: string): Generator<Dirent> {
       yield entry;
       entry = handle.readSync();
     }
+    // ast-grep-ignore: no-empty-catch -- hint scan: a read error ends the directory's entries
   } catch {
     // A read error ends the directory's entries.
   } finally {
     try {
       handle.closeSync();
+      // ast-grep-ignore: no-empty-catch -- handle already closed
     } catch {
       // Already closed.
     }
@@ -132,6 +136,7 @@ export function readErrorHint(
     if (match === undefined) return undefined;
     const hinted = { ...part, text: `${part.text}\nDid you mean ${match}?` };
     return { content: [...content.slice(0, last), hinted, ...content.slice(last + 1)] };
+    // ast-grep-ignore: no-catch-return-silently -- no hint: the failed read result stands unchanged
   } catch {
     return undefined;
   }

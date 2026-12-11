@@ -288,6 +288,7 @@ export class PluginUiToolProxy {
       await this.shutdownSession(session, true);
     } else if (pendingStart) {
       // Wait for an in-flight startSession() to observe `this.disposed` and shut down cleanly.
+      // ast-grep-ignore: no-empty-promise-catch -- the start failure goes to the callers awaiting ensureStarted
       await pendingStart.catch(() => {});
     }
   }
@@ -323,6 +324,7 @@ export class PluginUiToolProxy {
   private reportWarning(message: string): void {
     try {
       this.options.reportWarning(message);
+      // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed host notify
     } catch {
       // The reporter itself failed: reported nowhere, and no stderr line corrupts the terminal UI.
     }

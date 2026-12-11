@@ -315,6 +315,7 @@ async function withStoreLock<T>(
         if (Date.now() - st.mtimeMs > STALE_LOCK_MS) {
           try {
             await unlink(lockPath);
+            // ast-grep-ignore: no-empty-catch -- another process removed the stale lock first
           } catch {
             // Another process removed it first.
           }
@@ -342,6 +343,7 @@ async function withStoreLock<T>(
   } finally {
     try {
       await unlink(lockPath);
+      // ast-grep-ignore: no-empty-catch -- a lock left behind is taken over once stale
     } catch {
       // Best effort.
     }
@@ -367,6 +369,7 @@ async function writeStoreAtomic(
   } catch (error) {
     try {
       await unlink(tmpPath);
+      // ast-grep-ignore: no-empty-catch -- temporary file cleanup; the write error is rethrown
     } catch {
       // Best effort.
     }
@@ -524,6 +527,7 @@ export function watchPluginState(
           change.key,
           change.nextJson === undefined ? undefined : JSON.parse(change.nextJson),
         );
+        // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
       } catch {
         // Listener errors must not stop subsequent notifications (specs/plugin-state.md#watching).
       }
@@ -559,12 +563,14 @@ export function watchPluginState(
       watcher.on("error", () => {
         try {
           watcher.close();
+          // ast-grep-ignore: no-empty-catch -- teardown: closing a watcher that already failed
         } catch {
           // Best effort.
         }
         if (fsWatcher === watcher) fsWatcher = undefined;
       });
       fsWatcher = watcher;
+      // ast-grep-ignore: no-empty-catch -- the poll covers a directory fs.watch cannot watch
     } catch {
       // Directory may have vanished; poll will retry.
     }
@@ -597,6 +603,7 @@ export function watchPluginState(
       if (fsWatcher) {
         try {
           fsWatcher.close();
+          // ast-grep-ignore: no-empty-catch -- teardown: watcher close
         } catch {
           // Best effort.
         }

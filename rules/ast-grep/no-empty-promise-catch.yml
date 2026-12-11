@@ -1,6 +1,6 @@
 id: no-empty-promise-catch
 language: TypeScript
-severity: warning
+severity: error
 message: A .catch handler swallows the rejection and carries on. Report the failure, or rethrow it, instead of returning an empty value.
 note: >-
   dev repo standard, "No silent failure: a catch reports or rethrows, never just carries on."

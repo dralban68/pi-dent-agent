@@ -359,6 +359,7 @@ export function serializeModelClasses(
   for (const name of Object.keys(classes).toSorted()) {
     try {
       result[name] = serializeDescriptor(mappingToDescriptor(name, classes[name]));
+      // ast-grep-ignore: no-empty-catch -- reported by boot validation
     } catch {
       // Skipped: reported at boot.
     }

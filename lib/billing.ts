@@ -93,6 +93,7 @@ export function startQuery(
       ...(options.maxWaitMs === undefined ? {} : { maxWaitMs: options.maxWaitMs }),
       respond,
     });
+    // ast-grep-ignore: no-empty-catch -- specs/billing.md#request-outcome: a throw before respond is no-service
   } catch {
     // A throw before `respond` is `no-service` (specs/billing.md#request-outcome).
   }
@@ -344,6 +345,7 @@ export class BillingService {
       for (const provider of named) {
         if (typeof provider === "string" && guided.has(provider)) this.waitingSet.add(provider);
       }
+      // ast-grep-ignore: no-catch-return-silently -- specs/billing.md#change-notification: an unreadable payload is ignored
     } catch {
       return;
     }

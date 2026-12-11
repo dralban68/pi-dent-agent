@@ -248,6 +248,7 @@ export function bootLockCheckWarning(bootId: string, error: unknown): string {
 function notifyEndpoint(endpoint: FleetEndpoint, message: string): void {
   try {
     endpoint.notify?.(message);
+    // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed host notify
   } catch {
     // A failed host notify call reports nothing (the nothing-silent exemption of specs/AGENTS.md).
   }
@@ -293,6 +294,7 @@ export function resolveRepoRoot(cwd: string): string | undefined {
         // Any other `.git` file marks this ancestor as the root (specs/fleet-tool.md#list).
         return realpathSync(current);
       }
+      // ast-grep-ignore: no-empty-catch -- probe: an unreadable ancestor is not the root
     } catch {
       // Continue walking upward.
     }
@@ -668,6 +670,7 @@ export class FleetCoordinator {
       endpoint.notify?.(
         `pi-dent: Fleet query reply to ${row.sender_session_id} failed: ${errorMessage(error)}`,
       );
+      // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed host notify
     } catch {
       // A host that cannot notify reports nothing; the reply is still not resent.
     }
@@ -762,6 +765,7 @@ export class FleetCoordinator {
     untrackBootWindow(this.bootId);
     try {
       this.db.close();
+      // ast-grep-ignore: no-empty-catch -- teardown: database close at shutdown
     } catch {
       // Best effort.
     }
@@ -1153,6 +1157,7 @@ export class FleetCoordinator {
     } catch (error) {
       try {
         this.db.exec("ROLLBACK");
+        // ast-grep-ignore: no-empty-catch -- rollback of a failed transaction whose error is rethrown
       } catch {
         // Transaction already gone.
       }
@@ -1209,6 +1214,7 @@ export class FleetCoordinator {
     } catch (error) {
       try {
         this.db.exec("ROLLBACK");
+        // ast-grep-ignore: no-empty-catch -- rollback of a failed transaction whose error is rethrown
       } catch {
         // Transaction already gone.
       }
@@ -1528,6 +1534,7 @@ export class FleetCoordinator {
       if (typeof targetId !== "string") continue;
       try {
         this.drainForTarget(targetId);
+        // ast-grep-ignore: no-empty-catch -- specs/session-store.md#delivery
       } catch {
         // One failing target never stops the others; a periodic pass reports no
         // failure (specs/session-store.md#delivery).
@@ -1890,6 +1897,7 @@ export class FleetCoordinator {
     } catch (error) {
       try {
         this.db.exec("ROLLBACK");
+        // ast-grep-ignore: no-empty-catch -- rollback of a failed transaction whose error is rethrown
       } catch {
         // Transaction already gone.
       }
@@ -2060,6 +2068,7 @@ export class FleetCoordinator {
         dirs.push(session.agentsDir);
       }
       return dirs;
+      // ast-grep-ignore: no-catch-return-silently -- specs/agent-tool.md#retention-sweep: undefined makes the sweep delete nothing
     } catch {
       return undefined;
     }
@@ -2172,6 +2181,7 @@ export class FleetCoordinator {
     const now = Date.now();
     if (now - this.lastSweep < SWEEP_INTERVAL_MS) return;
     this.lastSweep = now;
+    // ast-grep-ignore: no-empty-promise-catch -- specs/session-store.md#delivery
     void this.reapGoneOwners().catch(() => {
       // The next pass retries it; a periodic pass reports no failure
       // (specs/session-store.md#delivery).
@@ -2181,6 +2191,7 @@ export class FleetCoordinator {
   private pollStep(run: () => void): void {
     try {
       run();
+      // ast-grep-ignore: no-empty-catch -- specs/session-store.md#delivery
     } catch {
       // The next tick retries it; a periodic pass reports no failure
       // (specs/session-store.md#delivery).

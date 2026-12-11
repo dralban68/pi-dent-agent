@@ -563,6 +563,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         const appendOutput = (text: string): void => {
           try {
             appendFileSync(outputPath, text);
+            // ast-grep-ignore: no-empty-catch -- specs/script-tool.md#timeout-delivery
           } catch {
             // Best effort.
           }

@@ -514,6 +514,7 @@ export default function (pi: ExtensionAPI) {
           USAGE_STATUS_KEY,
           usageTally.statusText((color, text) => ui.theme.fg(color, text)),
         );
+        // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#usage
       } catch {
         // The dispatch and the tally are unaffected and no failure is reported (specs/agent-tool.md#usage).
       }
@@ -550,6 +551,7 @@ export default function (pi: ExtensionAPI) {
       for (const unsubscribe of stops.splice(0)) {
         try {
           unsubscribe();
+          // ast-grep-ignore: no-empty-catch -- teardown: the footer is stopping
         } catch {
           // A listener that cannot be removed leaves the footer as it is.
         }
@@ -564,6 +566,7 @@ export default function (pi: ExtensionAPI) {
       try {
         ui.notify(`pi-dent: footer failed: ${errorMessage(error)}`, "error");
         ui.setFooter(undefined);
+        // ast-grep-ignore: no-empty-catch -- UI gone: the footer failure has no channel left
       } catch {
         // The UI is gone; the built-in footer or the process's exit covers the rest.
       }
@@ -605,6 +608,7 @@ export default function (pi: ExtensionAPI) {
         redraw = (): void => {
           try {
             tui.requestRender();
+            // ast-grep-ignore: no-empty-catch -- TUI gone: the next session sets its own footer
           } catch {
             // The TUI is gone; the next session sets a footer of its own.
           }
@@ -620,6 +624,7 @@ export default function (pi: ExtensionAPI) {
     // specs/agent-tool.md#usage: the key stays clear while the footer shows the tally.
     try {
       ui.setStatus(USAGE_STATUS_KEY, undefined);
+      // ast-grep-ignore: no-empty-catch -- UI gone: no status key left to clear
     } catch {
       // Nothing to clear on a UI that is already gone.
     }
@@ -829,6 +834,7 @@ export default function (pi: ExtensionAPI) {
       retentionSweep(boot.sessionTtlDays, fleet.liveAgentDirs());
       // The index prune runs after the sweep, whether or not it deleted anything
       // (specs/agent-tool.md#retention-sweep; specs/session-index.md#index-prune).
+      // ast-grep-ignore: no-empty-promise-catch -- specs/session-index.md#index-prune
       void pruneSessionIndex().catch(() => {
         // A prune that fails reports nothing and deletes no file.
       });
@@ -874,6 +880,7 @@ export default function (pi: ExtensionAPI) {
         readSession: (path) => {
           try {
             return readFileSync(path, "utf8");
+            // ast-grep-ignore: no-catch-return-silently -- specs/task.md#task-detail-feed
           } catch {
             return;
           }
@@ -925,6 +932,7 @@ export default function (pi: ExtensionAPI) {
     ]) {
       try {
         stop();
+        // ast-grep-ignore: no-empty-catch -- teardown at session shutdown
       } catch {
         // Best effort.
       }
@@ -937,6 +945,7 @@ export default function (pi: ExtensionAPI) {
     stopUsageStatus = undefined;
     try {
       ctx?.ui?.setStatus(USAGE_STATUS_KEY, undefined);
+      // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#usage
     } catch {
       // The UI may already be gone at shutdown; no failure is reported (specs/agent-tool.md#usage).
     }
@@ -1031,6 +1040,7 @@ export default function (pi: ExtensionAPI) {
             readSession: (path) => {
               try {
                 return readFileSync(path, "utf8");
+                // ast-grep-ignore: no-catch-return-silently -- specs/task-browser.md#session-events
               } catch {
                 return;
               }

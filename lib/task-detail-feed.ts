@@ -248,6 +248,7 @@ export class TaskDetailFeed {
       }
       this.publish(row);
       this.syncTicker(row);
+      // ast-grep-ignore: no-empty-catch -- specs/task.md#task-detail-feed
     } catch {
       // Diagnostics only; execution never depends on the feed.
     }
@@ -274,6 +275,7 @@ export class TaskDetailFeed {
     this.last = undefined;
     try {
       this.options.host.setWidget(TASK_DETAIL_WIDGET_ID, undefined);
+      // ast-grep-ignore: no-empty-catch -- teardown: widget clear at session shutdown
     } catch {
       // The UI may already be gone at shutdown.
     }

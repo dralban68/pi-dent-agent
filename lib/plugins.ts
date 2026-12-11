@@ -429,6 +429,7 @@ function enumerateCommands(root: string, diagnostics: Diagnostic[]): PluginComma
         });
       }
       if (typeof frontmatter.description === "string") description = frontmatter.description;
+      // ast-grep-ignore: no-empty-catch -- specs/plugin.md#slash-commands
     } catch {
       // Unreadable or malformed frontmatter: the body is read fresh (and
       // validated) at invocation; the command is still registered.

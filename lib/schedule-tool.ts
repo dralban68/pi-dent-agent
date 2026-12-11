@@ -422,6 +422,7 @@ export function scheduleRuntime(settings: {
   function notifyUser(session: ScheduleSession, text: string): void {
     try {
       session.window?.notify?.(text);
+      // ast-grep-ignore: no-empty-catch -- specs/schedule-tool.md#schedule-status-line
     } catch {
       // specs/schedule-tool.md#schedule-status-line: the report channel itself failed.
     }
@@ -457,6 +458,7 @@ export function scheduleRuntime(settings: {
     }
     try {
       updateStatus(session);
+      // ast-grep-ignore: no-empty-catch -- specs/schedule-tool.md#schedule-status-line
     } catch {
       // specs/schedule-tool.md#schedule-status-line: at a check, no failure is reported when the host `setStatus` API throws.
     } finally {
@@ -684,6 +686,7 @@ export function scheduleRuntime(settings: {
     if (window !== undefined && window.interactive) {
       try {
         window.setStatus(undefined);
+        // ast-grep-ignore: no-empty-catch -- teardown: UI gone at session shutdown
       } catch {
         // The UI is gone already.
       }

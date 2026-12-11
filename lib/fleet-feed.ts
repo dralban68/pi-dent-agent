@@ -77,6 +77,7 @@ export function startFleetFeed(options: {
     let text: string;
     try {
       text = fleetFeedText(fleet, sessionId, cwd);
+      // ast-grep-ignore: no-catch-return-silently -- specs/fleet-tool.md#fleet-feed
     } catch {
       return;
     }
@@ -84,6 +85,7 @@ export function startFleetFeed(options: {
     try {
       host.setWidget(FLEET_WIDGET_ID, [text]);
       last = text;
+      // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed widget update
     } catch {
       // The UI may already be gone; the next tick tries again.
     }
@@ -101,6 +103,7 @@ export function startFleetFeed(options: {
       last = undefined;
       try {
         host.setWidget(FLEET_WIDGET_ID, undefined);
+        // ast-grep-ignore: no-empty-catch -- teardown: widget clear at session shutdown
       } catch {
         // The UI may already be gone at shutdown.
       }

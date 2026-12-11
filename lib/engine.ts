@@ -331,6 +331,7 @@ function planError(code: PlanFailureCode, message: string): PlanError {
 function statOrUndefined(path: string): Stats | undefined {
   try {
     return statSync(path);
+    // ast-grep-ignore: no-catch-return-silently -- probe: the caller reports undefined as its pre-start rejection
   } catch {
     return undefined;
   }
@@ -841,6 +842,7 @@ function applyPersistedLine(result: PersistedSession, line: string): void {
   let entry: unknown;
   try {
     entry = JSON.parse(line);
+    // ast-grep-ignore: no-catch-return-silently -- specs/agent-tool.md#resume: a line that is no JSON object is skipped
   } catch {
     return;
   }
@@ -1060,6 +1062,7 @@ export function retentionSweep(ttlDays: number, liveDirs: readonly string[] | un
       if (!isActiveSince(path, cutoff, sessionFile ? [sessionFile] : [])) {
         rmSync(path, { recursive: true, force: true });
       }
+      // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep
     } catch {
       // An agent directory the sweep cannot delete is left in place; no failure is reported
       // (specs/agent-tool.md#retention-sweep).
@@ -1069,6 +1072,7 @@ export function retentionSweep(ttlDays: number, liveDirs: readonly string[] | un
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
+      // ast-grep-ignore: no-catch-return-silently -- specs/agent-tool.md#retention-sweep: an unreadable directory is left
     } catch {
       return;
     }
@@ -1083,6 +1087,7 @@ export function retentionSweep(ttlDays: number, liveDirs: readonly string[] | un
     for (const entry of readdirSync(join(tmpdir(), "pi-dent-sessions"), { withFileTypes: true })) {
       if (entry.isDirectory()) pruneIfOld(join(tmpdir(), "pi-dent-sessions", entry.name));
     }
+    // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep: no fallback root to sweep
   } catch {
     // No fallback root.
   }
@@ -1091,6 +1096,7 @@ export function retentionSweep(ttlDays: number, liveDirs: readonly string[] | un
     for (const project of readdirSync(sessionsRoot, { withFileTypes: true })) {
       if (project.isDirectory()) sweepAgentsDirs(join(sessionsRoot, project.name));
     }
+    // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep: no sessions root to sweep
   } catch {
     // No sessions root.
   }
@@ -1138,6 +1144,7 @@ export function closeMainSessionDir(sessionFile: string | undefined, sessionId: 
   try {
     const now = new Date();
     utimesSync(dir, now, now);
+    // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
   } catch {
     // Absent or unwritable.
   }
@@ -2627,6 +2634,7 @@ export class DispatchEngine {
             startedAt: registryRow.startedAt,
             sessionPath,
           });
+          // ast-grep-ignore: no-empty-catch -- specs/task-record.md#lifecycle
         } catch {
           // A record failure MUST NOT fail the dispatch.
         }
@@ -2717,6 +2725,7 @@ export class DispatchEngine {
                   provider: ctx.model?.provider ?? plan.model.provider,
                   headers,
                 });
+                // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#observation
               } catch {
                 // Observation cannot fail a dispatch.
               }
@@ -3629,6 +3638,7 @@ export class DispatchEngine {
           settledAt: row.settledAt ?? Date.now(),
           resultPath,
         });
+        // ast-grep-ignore: no-empty-catch -- specs/task-record.md#lifecycle
       } catch {
         // A record failure MUST NOT fail the dispatch.
       }

@@ -127,6 +127,7 @@ function renderValue(
 function jsonOf(value: unknown): string | undefined {
   try {
     return JSON.stringify(value);
+    // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#result-contract
   } catch {
     return undefined;
   }

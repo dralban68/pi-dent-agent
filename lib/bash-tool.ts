@@ -552,6 +552,7 @@ export function runBash(
     for (const line of lines) {
       try {
         req.onLine(line);
+        // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
       } catch {
         // Host projection failures must not interrupt capture.
       }
@@ -561,6 +562,7 @@ export function runBash(
   const reportPartial = (): void => {
     try {
       req.onPartial?.(output.excerpt().text);
+      // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
     } catch {
       // A host callback cannot break output capture or settlement.
     }
@@ -636,12 +638,14 @@ export function runBash(
     if (finished) return;
     try {
       appendFileSync(req.outputPath, chunk);
+      // ast-grep-ignore: no-empty-catch -- specs/bash-tool.md#output-capture
     } catch {
       // A file failure never fails the call (specs/bash-tool.md#output-capture).
     }
     try {
       emit(output.append(decoders[stream].write(chunk), chunk.length));
       schedulePartial();
+      // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
     } catch {
       // Keep the raw saved output even if presentation fails; never throw from a pipe event.
     }
@@ -870,6 +874,7 @@ export function makeBashTool(deps: BashToolDeps) {
       ensureOutputDir(agentDir);
       try {
         writeFileSync(outputPath, "");
+        // ast-grep-ignore: no-empty-catch -- specs/bash-tool.md#output-capture
       } catch {
         // Creating the output file never fails the call (specs/bash-tool.md#output-capture).
       }

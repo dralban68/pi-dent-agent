@@ -81,6 +81,7 @@ export function startTaskFeed(registry: TaskRegistry, host: FeedWidgetHost): Fee
       if (text === last) return;
       host.setWidget(TASK_WIDGET_ID, [text]);
       last = text;
+      // ast-grep-ignore: no-empty-catch -- specs/task.md#task-feed
     } catch {
       // A failed feed reports nothing and leaves the widget as it is.
     }
@@ -98,6 +99,7 @@ export function startTaskFeed(registry: TaskRegistry, host: FeedWidgetHost): Fee
       last = undefined;
       try {
         host.setWidget(TASK_WIDGET_ID, undefined);
+        // ast-grep-ignore: no-empty-catch -- teardown: widget clear at session shutdown
       } catch {
         // The UI may already be gone at shutdown.
       }
