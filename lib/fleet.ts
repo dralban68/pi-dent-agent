@@ -436,6 +436,8 @@ export class FleetCoordinator {
   private bootLockWarning: string | undefined;
   /** A failed boot lock check, reported once per boot window (specs/session-store.md#membership-lifecycle). */
   private checkFailureReported = false;
+  /** Sessions whose `isIdle` read failed and was reported, until a read succeeds (specs/session-store.md#session-records). */
+  private readonly idleReadFailed = new Set<string>();
   /** Warnings for the next session to register, raised while none is registered. */
   private heldWarnings: string[] = [];
   /** The deletion pass in progress, so periodic passes never overlap. */
@@ -1638,14 +1640,22 @@ export class FleetCoordinator {
 
   /**
    * An endpoint's idle report. A stale host context throws instead of reporting,
-   * so an unknown state counts as `running` (specs/session-store.md#session-records): no
-   * caller throws either way.
+   * so an unknown state counts as `running`, reported once until a read succeeds
+   * (specs/session-store.md#session-records): no caller throws either way.
    */
   private endpointIsIdle(endpoint: FleetEndpoint): boolean {
     try {
-      return endpoint.isIdle();
-      // ast-grep-ignore: no-catch-return-silently -- unreported failure: to fix: a stale host context reads as running, and the fleet row shows no sign of it
-    } catch {
+      const idle = endpoint.isIdle();
+      this.idleReadFailed.delete(endpoint.sessionId);
+      return idle;
+    } catch (error) {
+      if (!this.idleReadFailed.has(endpoint.sessionId)) {
+        this.idleReadFailed.add(endpoint.sessionId);
+        notifyEndpoint(
+          endpoint,
+          `pi-dent: Fleet could not read whether session ${endpoint.sessionId} is idle: ${errorMessage(error)}`,
+        );
+      }
       return false;
     }
   }

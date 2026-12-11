@@ -63,6 +63,12 @@ The text of a message is the text-element text of its `message.content`
 ([session-transcript.md, transcript items](session-transcript.md#transcript-items)).
 
 A session is idle while the host reports it idle: no agent run and no compaction in progress.
+A host `isIdle` call that throws leaves the session `running` for that read. The owning boot window
+MUST report the first such throw of a session as one `warning` through the session's host `notify`
+API ([config-file.md, diagnostics](config-file.md#diagnostics)), with the text
+`pi-dent: Fleet could not read whether session <sessionId> is idle: <message>`, `<message>` the
+error's message (its string form when it is not an `Error`), and MUST report no further throw of that
+session until an `isIdle` call succeeds.
 `state` is `running` also from the delivery of a `followUp` message of kind `send` ([delivery](#delivery))
 until its turn starts; a delivered `query` ([fleet-tool.md, action `query`](fleet-tool.md#query)) changes no
 `state`. The owning boot window MUST update `state` when it finds it out of date, checking at most
@@ -219,7 +225,7 @@ apply to messages of kind `send` only: a `query` is delivered per [fleet-tool.md
 A failure inside a periodic pass of the store — the `state` sync, the processing of pending
 messages, the waited-query check, and the deletion of records whose owner process is gone
 ([membership and lifecycle](#membership-lifecycle)) — ends that pass; the work it left is retried by the next pass and no failure is
-reported.
+reported, except an `isIdle` call that throws, which [session records](#session-records) requires to be reported.
 
 > Note (non-normative): deliveries are processed by the owning boot window rather than by the
 > sender because only the owner holds the live session to inject into.

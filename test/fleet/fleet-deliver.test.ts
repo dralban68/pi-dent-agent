@@ -1053,3 +1053,57 @@ test("a followUp host command holds back later followUp rows of the same deliver
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// specs/session-store.md#session-records: a throwing isIdle read stays running and is reported once per run of throws.
+test("reports a throwing isIdle read once until a read succeeds, and keeps the session running", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-dent-fleet-idle-read-"));
+  try {
+    const fleet = new FleetCoordinator(emptyBoot(dir), { dbPath: join(dir, "fleet.sqlite") });
+    const notified: string[] = [];
+    let stale = true;
+    fleet.registerEndpoint(
+      {
+        sessionId: "target-stale",
+        cwd: () => dir,
+        isIdle: () => {
+          if (stale) throw new Error("This extension ctx is stale");
+          return true;
+        },
+        abortTurn: () => {},
+        deliverTurn: () => {},
+        notify: (message) => {
+          notified.push(message);
+        },
+      },
+      "idle",
+    );
+    registerSender(fleet, "sender-stale", dir);
+    const tool = makeFleetTool({ fleet, hostProvider: () => stubHost("sender-stale", dir) });
+    const send = (body: string) =>
+      tool.execute(
+        "tc",
+        { action: "send", target: "target-stale", body } as never,
+        undefined,
+        undefined,
+        undefined as never,
+      );
+    const reportText =
+      "pi-dent: Fleet could not read whether session target-stale is idle: This extension ctx is stale";
+
+    const first = await send("one");
+    assert.equal(first.details.status, "pending", "a session whose idle read throws stays running");
+    await send("two");
+    assert.deepEqual(notified, [reportText], "the throw is reported once, not per read");
+
+    stale = false;
+    await send("three");
+    assert.equal(notified.length, 1, "a read that succeeds reports nothing");
+
+    stale = true;
+    await send("four");
+    assert.deepEqual(notified, [reportText, reportText], "a new run of throws is reported again");
+    fleet.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
