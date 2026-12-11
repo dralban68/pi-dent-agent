@@ -18,10 +18,10 @@ import { searchIndexPath, sessionStorePath } from "./session-index.ts";
 import {
   databaseLocator,
   isBusyError,
-  isCorruptError,
   numberOf,
   tableCount,
   userVersion,
+  withReadOnlyDatabase,
   type DatabaseLocator,
 } from "./sqlite.ts";
 import {
@@ -639,33 +639,26 @@ export class TaskLedger {
    */
   private async probe(): Promise<boolean> {
     for (;;) {
-      let db: DatabaseSync;
-      try {
-        db = new DatabaseSync(this.path, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
-      } catch (error) {
-        if (!isCorruptError(error)) return true; // The read-write opening reports its own failure.
-        this.fail(failureReason(error));
-        return false;
-      }
-      let outcome: "busy" | "readable" | "unreadable" = "readable";
-      try {
+      const outcome = withReadOnlyDatabase(this.path, BUSY_TIMEOUT_MS, (db) => {
         // One snapshot: another process's schema creation commits between two bare reads.
         db.exec("BEGIN");
         const version = userVersion(db);
-        if (version !== LEDGER_VERSION && (version !== 0 || tableCount(db) !== 0)) {
-          this.fail(`unsupported task ledger version ${version}`);
-          return false;
-        }
-      } catch (error) {
-        if (isBusyError(error)) outcome = "busy";
-        else if (isCorruptError(error)) {
-          this.fail(failureReason(error));
-          return false;
-        } else outcome = "unreadable"; // The read-write opening reports its own failure.
-      } finally {
-        db.close();
+        // The version when it is not the ledger's and the file is not an empty one, else null.
+        return version !== LEDGER_VERSION && (version !== 0 || tableCount(db) !== 0)
+          ? version
+          : null;
+      });
+      if (outcome.kind === "read") {
+        if (outcome.value === null) return true;
+        this.fail(`unsupported task ledger version ${outcome.value}`);
+        return false;
       }
-      if (outcome !== "busy") return true;
+      if (outcome.kind === "corrupt") {
+        this.fail(failureReason(outcome.error));
+        return false;
+      }
+      // A file the probe cannot read is reported by the read-write opening that follows.
+      if (outcome.kind === "unreadable") return true;
       await delay(BUSY_RETRY_DELAY_MS);
     }
   }

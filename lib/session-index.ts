@@ -51,6 +51,7 @@ import {
   stringOf,
   tableCount,
   userVersion,
+  withReadOnlyDatabase,
   type DatabaseLocator,
 } from "./sqlite.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
@@ -633,28 +634,15 @@ export class SessionIndex implements IndexView {
     | { kind: "version"; version: number; tables: number }
     | { kind: "corrupt"; message: string }
     | { kind: "unreadable" } {
-    let db: DatabaseSync;
-    try {
-      db = new DatabaseSync(this.path, { readOnly: true });
-    } catch (error) {
-      if (isCorruptError(error)) return { kind: "corrupt", message: errorMessage(error) };
-      return { kind: "unreadable" };
-    }
-    try {
+    const outcome = withReadOnlyDatabase(this.path, undefined, (db) => {
       db.exec(`PRAGMA busy_timeout = ${this.busyTimeoutMs};`);
-      const version = userVersion(db);
-      return { kind: "version", version, tables: tableCount(db) };
-    } catch (error) {
-      if (isCorruptError(error)) return { kind: "corrupt", message: errorMessage(error) };
-      return { kind: "unreadable" };
-    } finally {
-      try {
-        db.close();
-        // ast-grep-ignore: no-empty-catch -- handle already unusable
-      } catch {
-        // A handle that cannot be closed is already unusable.
-      }
-    }
+      return { version: userVersion(db), tables: tableCount(db) };
+    });
+    if (outcome.kind === "read") return { kind: "version", ...outcome.value };
+    if (outcome.kind === "corrupt")
+      return { kind: "corrupt", message: errorMessage(outcome.error) };
+    // A busy file and one this probe cannot read are both for the read-write opening that follows.
+    return { kind: "unreadable" };
   }
 
   /** Open an existing index read-write and use it; any other version is unusable (specs/session-index.md#location, step 3). */
