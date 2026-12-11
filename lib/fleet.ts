@@ -585,7 +585,8 @@ export class FleetCoordinator {
   }
 
   /**
-   * Register a child session this boot window runs — one `Agent` dispatch —   * before its first prompt, and report `refused` when the record belongs to
+   * Register a child session this boot window runs — one `Agent` dispatch —
+   * before its first prompt, and report `refused` when the record belongs to
    * another live boot window, `closed` when this window's store is gone
    * (specs/session-store.md#membership-lifecycle). The record carries the dispatch's task
    * as its one turn, keeps `running` for its life, gives the child an address and
@@ -1196,6 +1197,8 @@ export class FleetCoordinator {
   }): QueuedQuery {
     const state = this.targetStateOf(input.target);
     const correlationId = input.correlationId ?? `q-${shortUuid()}`;
+    // As for a send: a target whose record is gone cannot run the query
+    // (specs/session-store.md#membership-lifecycle).
     const { messageId, pending } = this.writeTransaction(() => {
       const stillThere = this.hasSessionRecord(input.target.sessionId);
       const result = this.db
