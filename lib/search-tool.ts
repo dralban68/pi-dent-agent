@@ -78,7 +78,6 @@ import {
   type Reached,
   type SearchAction,
   type SearchHost,
-  type SearchOrder,
   type SearchProgress,
   type SearchScope,
   type Settings,
@@ -359,24 +358,10 @@ function present(fields: Record<string, unknown>, name: string): unknown {
   return value === undefined || value === null ? undefined : value;
 }
 
-/** The action a call names, or undefined when it names none of specs/search-tool.md#parameter-schema's. */
-function actionOf(value: unknown): SearchAction | undefined {
-  for (const action of SEARCH_ACTIONS) {
-    if (action === value) return action;
-  }
-  return;
-}
-
-function scopeOf(value: unknown): SearchScope | undefined {
-  for (const scope of SEARCH_SCOPES) {
-    if (scope === value) return scope;
-  }
-  return;
-}
-
-function orderOf(value: unknown): SearchOrder | undefined {
-  for (const order of SEARCH_ORDERS) {
-    if (order === value) return order;
+/** The member of `values` that `value` is, or undefined when it is none of them (specs/search-tool.md#parameter-schema). */
+function memberOf<T extends string>(values: readonly T[], value: unknown): T | undefined {
+  for (const member of values) {
+    if (member === value) return member;
   }
   return;
 }
@@ -482,32 +467,23 @@ function checkCall(
     settings.branches = present(fields, "branches") === true;
     const rawOrder = present(fields, "order");
     if (rawOrder !== undefined) {
-      const order = orderOf(rawOrder);
+      const order = memberOf(SEARCH_ORDERS, rawOrder);
       if (order === undefined) return invalid("order must be newest or oldest");
       settings.order = order;
     }
   }
 
   // 7 and 8: since and until; 9: their order.
-  const rawSince = present(fields, "since");
-  if (rawSince !== undefined) {
-    const instant = typeof rawSince === "string" ? instantOfValue(rawSince, started) : undefined;
+  for (const name of ["since", "until"] as const) {
+    const raw = present(fields, name);
+    if (raw === undefined) continue;
+    const instant = typeof raw === "string" ? instantOfValue(raw, started) : undefined;
     if (instant === undefined) {
       return invalid(
-        "since must be an RFC 3339 date-time with a time-zone offset or an age such as 90s, 15m, 2h, or 7d",
+        `${name} must be an RFC 3339 date-time with a time-zone offset or an age such as 90s, 15m, 2h, or 7d`,
       );
     }
-    settings.since = instant;
-  }
-  const rawUntil = present(fields, "until");
-  if (rawUntil !== undefined) {
-    const instant = typeof rawUntil === "string" ? instantOfValue(rawUntil, started) : undefined;
-    if (instant === undefined) {
-      return invalid(
-        "until must be an RFC 3339 date-time with a time-zone offset or an age such as 90s, 15m, 2h, or 7d",
-      );
-    }
-    settings.until = instant;
+    settings[name] = instant;
   }
   if (settings.since !== undefined && settings.until !== undefined) {
     if (settings.since >= settings.until) return invalid("since must be earlier than until");
@@ -521,7 +497,7 @@ function checkCall(
     }
     const rawScope = present(fields, "scope");
     if (rawScope !== undefined) {
-      const scope = scopeOf(rawScope);
+      const scope = memberOf(SEARCH_SCOPES, rawScope);
       if (scope === undefined) {
         return invalid("scope must be one of session, tree, project, or project-trees");
       }
@@ -550,23 +526,15 @@ function checkCall(
       }
       settings.after = rawAfter.trim();
     }
-    const rawLimit = present(fields, "limit");
-    if (rawLimit !== undefined) {
-      if (!isIntegerBetween(rawLimit, 1, 100)) {
-        return invalid("limit must be an integer from 1 to 100");
-      }
-      settings.limit = rawLimit;
-    }
+    const limit = limitOf(fields, 1, 100);
+    if (limit.kind === "error") return invalid(limit.message);
+    settings.limit = limit.limit;
   }
   // 14: the sessions limit.
   if (action === "sessions") {
-    const rawLimit = present(fields, "limit");
-    if (rawLimit !== undefined) {
-      if (!isIntegerBetween(rawLimit, 1, 200)) {
-        return invalid("limit must be an integer from 1 to 200");
-      }
-      settings.limit = rawLimit;
-    }
+    const limit = limitOf(fields, 1, 200);
+    if (limit.kind === "error") return invalid(limit.message);
+    settings.limit = limit.limit;
   }
   // 15 to 18: the address, offset, limit, and context of get.
   if (action === "get") {
@@ -582,13 +550,9 @@ function checkCall(
       }
       settings.offset = rawOffset;
     }
-    const rawLimit = present(fields, "limit");
-    if (rawLimit !== undefined) {
-      if (!isIntegerBetween(rawLimit, 1, 50000)) {
-        return invalid("limit must be an integer from 1 to 50000");
-      }
-      settings.limit = rawLimit;
-    }
+    const limit = limitOf(fields, 1, 50000);
+    if (limit.kind === "error") return invalid(limit.message);
+    settings.limit = limit.limit;
     const rawContext = present(fields, "context");
     if (rawContext !== undefined) {
       if (!isIntegerBetween(rawContext, 0, 20)) {
@@ -598,6 +562,20 @@ function checkCall(
     }
   }
   return { kind: "ok", settings };
+}
+
+/** The `limit` one action admits, or the error text of one outside its bounds (specs/search-tool.md#validation, checks 13, 14, and 17). */
+function limitOf(
+  fields: Record<string, unknown>,
+  low: number,
+  high: number,
+): { kind: "error"; message: string } | { kind: "ok"; limit: number | undefined } {
+  const raw = present(fields, "limit");
+  if (raw === undefined) return { kind: "ok", limit: undefined };
+  if (!isIntegerBetween(raw, low, high)) {
+    return { kind: "error", message: `limit must be an integer from ${low} to ${high}` };
+  }
+  return { kind: "ok", limit: raw };
 }
 
 /** True when `value` is a number for which `Number.isInteger` holds, between the bounds (specs/search-tool.md#validation). */
@@ -1733,7 +1711,7 @@ export function searchRuntime(options: SearchRuntimeOptions): SearchRuntime {
       ? invocation.params
       : {};
     const started = now();
-    const action = actionOf(fields.action);
+    const action = memberOf(SEARCH_ACTIONS, fields.action);
     if (action === undefined) {
       return textError("action must be one of find, get, or sessions");
     }
