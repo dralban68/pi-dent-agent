@@ -353,7 +353,9 @@ call  >  agent model (static only)  >  persisted (resume source)  >  dispatching
   that the provider requires credentials and none are configured, the tool MUST reject before
   starting the child with `provider-not-configured` and the text
   `Agent error: provider-not-configured: no credentials for <provider>; sign in with /login or set its API key`.
-  `<provider>` is the selected model's provider ID. Absence from the host's available-model
+  `<provider>` is the selected model's provider ID. The tool MUST reject for missing credentials
+  only when the check confirms that result in both the dispatching session's runtime and the
+  runtime the child would use. Absence from the host's available-model
   snapshot alone does not establish that credentials are missing. Keyless providers, virtual
   models, and cases the host cannot determine MUST NOT be rejected by this check. If the check
   fails, the tool MUST report `Could not check credentials for <provider>: <error>` to the
