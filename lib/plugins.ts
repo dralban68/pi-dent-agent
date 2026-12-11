@@ -391,7 +391,7 @@ function readManifest(dir: string, diagnostics: Diagnostic[]): PluginManifest | 
   }
   const manifestPath = join(dir, "plugin.json");
   const mcpServers = parseMcpServers(parsed.mcpServers, manifestPath, diagnostics);
-  const dependencies = parsePluginDependencies(parsed.dependencies, manifestPath, diagnostics);
+  const deps = parsePluginDependencies(parsed.dependencies, manifestPath, parsed.name, diagnostics);
   return {
     name: parsed.name,
     description: parsed.description,
@@ -400,7 +400,7 @@ function readManifest(dir: string, diagnostics: Diagnostic[]): PluginManifest | 
     ...(displayName === undefined ? {} : { displayName }),
     ...(icon === undefined ? {} : { icon }),
     mcpServers,
-    dependencies,
+    dependencies: deps,
   };
 }
 
