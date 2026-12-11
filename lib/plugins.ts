@@ -26,7 +26,7 @@ import { type Diagnostic, errorCode, errorMessage, isPlainObject } from "./util.
  * and argument tokenization with single-pass argument substitution.
  */
 
-export interface PluginCommand {
+interface PluginCommand {
   /** Basename of the `commands/*.md` resource without the `.md` extension. */
   name: string;
   description?: string | undefined;
@@ -34,7 +34,7 @@ export interface PluginCommand {
   file: string;
 }
 
-export interface PluginMcpOAuth {
+interface PluginMcpOAuth {
   /** Pre-registered OAuth client ID. */
   clientId: string;
   /** Optional requested OAuth scopes. */
@@ -43,7 +43,7 @@ export interface PluginMcpOAuth {
   callbackUrl?: string;
 }
 
-export interface PluginMcpServer {
+interface PluginMcpServer {
   /** Server key in `mcpServers` (specs/plugin.md#plugin-manifest). */
   name: string;
   /** Validated `https:` URL verbatim. */
@@ -297,7 +297,7 @@ function parseMcpServers(
 }
 
 /** The plugin manifest fields of an admitted plugin (specs/plugin.md#plugin-manifest), raw: the inventory shapes them. */
-export interface PluginManifest {
+interface PluginManifest {
   name: string;
   /** The manifest `description` verbatim, whatever its type; kept when it is a string. */
   description?: unknown;
