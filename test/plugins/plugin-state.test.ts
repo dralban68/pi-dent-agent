@@ -735,3 +735,46 @@ test("writes a dent.state.onChange listener failure to the script's stderr", asy
     fx.cleanup();
   }
 });
+
+// specs/plugin-state.md#watching: a run of failed watch reads is reported once, and again after a successful read.
+test("reports a corrupt store's failed watch reads once per run of failures", async () => {
+  const fx = makeTempWorkspace();
+  try {
+    const ws: PluginStateTarget = {
+      namespace: "corrupt-poll",
+      scope: "workspace",
+      workspaceRoot: fx.dir,
+    };
+    const { storeDir, storeFile } = pluginStatePaths(ws);
+    mkdirSync(storeDir, { recursive: true });
+    writeFileSync(storeFile, "{corrupt", "utf8");
+    const handle = runScript({
+      code: `
+        import { writeFileSync } from "node:fs";
+        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const store = ${JSON.stringify(storeFile)};
+        dent.state.onChange(() => {});
+        await sleep(1000);
+        writeFileSync(store, JSON.stringify({ version: 1, entries: {} }));
+        await sleep(600);
+        writeFileSync(store, "{corrupt");
+        await sleep(600);
+      `,
+      filename: join(fx.dir, "scripts", "poll.ts"),
+      cwd: fx.dir,
+      input: undefined,
+      aliases: {},
+      pluginNamespace: "corrupt-poll",
+      stateWorkspaceRoot: fx.dir,
+    });
+    const res = await handle.promise;
+    assert.equal(res.exitReason, "ok");
+    const lines = res.stderr.split("\n").filter((line) => line !== "");
+    assert.equal(lines.length, 2, res.stderr);
+    for (const line of lines) {
+      assert.match(line, /^pi-dent: state\.onChange failed: Plugin state store is corrupt /);
+    }
+  } finally {
+    fx.cleanup();
+  }
+});
