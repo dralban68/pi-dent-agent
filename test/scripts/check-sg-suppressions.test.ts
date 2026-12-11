@@ -46,3 +46,29 @@ test("an ordinary comment that does not name the marker passes", () => {
   const text = "// Fails on an ast-grep suppression comment that states no reason.\n";
   assert.deepEqual(suppressionProblems("scripts/e.ts", text), []);
 });
+
+test("a one-line block-comment suppression with a reason passes", () => {
+  const text = "/* ast-grep-ignore: no-empty-catch -- probe: not importable */\n";
+  assert.deepEqual(suppressionProblems("lib/f.ts", text), []);
+});
+
+test("a one-line block-comment suppression without a reason fails with its file and line", () => {
+  const text = "/* ast-grep-ignore */\n";
+  assert.deepEqual(suppressionProblems("lib/g.ts", text), [
+    `lib/g.ts:1: ast-grep-ignore needs the form "<rule-id> -- <reason>": state why the failure needs no report`,
+  ]);
+});
+
+test("a block-comment suppression whose reason is only the closing `*/` fails with its file and line", () => {
+  const text = "/* ast-grep-ignore: no-empty-catch -- */\n";
+  assert.deepEqual(suppressionProblems("lib/h.ts", text), [
+    `lib/h.ts:1: ast-grep-ignore needs the form "<rule-id> -- <reason>": state why the failure needs no report`,
+  ]);
+});
+
+test("a misspelled block-comment marker fails with its file and line", () => {
+  const text = "ok();\n/* ast-grep-ignroe: no-empty-catch -- probe */\n";
+  assert.deepEqual(suppressionProblems("lib/i.ts", text), [
+    `lib/i.ts:2: misspelled ast-grep-ignore marker: write "ast-grep-ignore: <rule-id> -- <reason>"`,
+  ]);
+});
