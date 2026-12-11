@@ -105,7 +105,13 @@ test("a row inherits every tag of its parent row, at any depth and without the l
   const deep = grandchild.register({ kind: "bash", cohort: "c", label: "d", background: true });
   assert.deepEqual(deep.tags, pluginTags, "a task nested at any depth carries the tags");
 
-  // Rule 1: a nested call of a `Script` run takes the run's row as its parent.
+  // Rule 1 (specs/task-ledger.md#parent-row): a nested call of a `Script` run takes the run's row
+  // as its parent, and so its tags.
+  const scriptTags: TaskTags = { "dent.plugin": "script-run" };
+  const script = await registerInUiCall(scriptTags, (toolCallId) =>
+    root.register({ toolCallId, kind: "script", cohort: "c", label: "run", background: true }),
+  );
+  scope.calls.scriptRegistered("call-script", script);
   scope.calls.started("call-nested", "call-script");
   const nestedCall = root.register({
     kind: "agent",
@@ -114,11 +120,7 @@ test("a row inherits every tag of its parent row, at any depth and without the l
     background: true,
     toolCallId: "call-nested",
   });
-  assert.deepEqual(
-    nestedCall.tags,
-    {},
-    "the run's row carries no tags, so neither does its nested call",
-  );
+  assert.deepEqual(nestedCall.tags, scriptTags, "the nested call inherits the run row's tags");
 
   // A row of the same registry beside the tagged one, neither nested nor by a plugin UI tool
   // call, takes none of its tags.
