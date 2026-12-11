@@ -2063,7 +2063,7 @@ terms:
         from: specs/thesaurus.md
   - id: plugin-dependencies
     label: plugin dependencies
-    meaning: "The npm packages at exact versions and the programs a plugin's scripts need beyond the plugin's own files and the host, declared by the manifest key dependencies and reported by the plugin inventory."
+    meaning: "The npm packages at exact versions, the programs and the other plugins a plugin needs beyond its own files and the host, declared by the manifest key dependencies and reported by the plugin inventory."
     owner: specs/plugin.md
     group: Plugins
     key: shared
@@ -2073,6 +2073,9 @@ terms:
     history:
       - date: 2026-12-10
         op: add
+      - date: 2026-12-11
+        op: update
+        meaning: "The npm packages at exact versions and the programs a plugin's scripts need beyond the plugin's own files and the host, declared by the manifest key dependencies and reported by the plugin inventory."
   - id: plugin-inventory
     label: plugin inventory
     meaning: "The result of plugin discovery for one working directory at one moment: layers, candidates with what they contribute or why they were skipped, and diagnostics"
