@@ -181,7 +181,7 @@
     {
       "files": ["lib/script-worker.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 1040, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 1024, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
