@@ -10,7 +10,7 @@ import { errorMessage, safeName } from "./util.ts";
  */
 
 /** The tool log of `taskId` in `agentDir`: `<agentDir>/script-<safeTaskId>.jsonl`. */
-export function toolLogPathFor(agentDir: string, taskId: string): string {
+function toolLogPathFor(agentDir: string, taskId: string): string {
   return join(agentDir, `script-${safeName(taskId)}.jsonl`);
 }
 
