@@ -58,7 +58,8 @@ function usageSegments(sum: UsageSum): [turns: string, tokens: string, cost: str
   ];
 }
 
-function addUsageSums(a: UsageSum, b: UsageSum): UsageSum {
+/** The field-wise sum of two usage sums. */
+export function addUsage(a: UsageSum, b: UsageSum): UsageSum {
   return {
     input: a.input + b.input,
     output: a.output + b.output,
@@ -142,7 +143,7 @@ export class UsageTally {
     return (seed) => {
       if (generation !== this.generation || !this.partial) return;
       this.tasks += seed.count;
-      this.sum = addUsageSums(this.sum, seed.usage);
+      this.sum = addUsage(this.sum, seed.usage);
       this.partial = false;
       this.changed();
     };

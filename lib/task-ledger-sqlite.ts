@@ -145,14 +145,3 @@ export function figureRowOf(row: unknown): LedgerFigureRow {
     toolCalls: numberOf(row.tool_calls),
   };
 }
-
-export function addUsage(a: UsageSum, b: UsageSum): UsageSum {
-  return {
-    input: a.input + b.input,
-    output: a.output + b.output,
-    cacheRead: a.cacheRead + b.cacheRead,
-    cacheWrite: a.cacheWrite + b.cacheWrite,
-    cost: a.cost + b.cost,
-    turns: a.turns + b.turns,
-  };
-}
