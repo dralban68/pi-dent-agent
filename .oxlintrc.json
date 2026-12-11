@@ -199,7 +199,7 @@
     {
       "files": ["lib/session-index.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 2061, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 2007, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -217,7 +217,7 @@
     {
       "files": ["lib/task-ledger.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 725, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 716, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
