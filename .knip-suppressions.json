@@ -1,24 +1,6 @@
 {
   "version": 1,
   "suppressions": {
-    "lib/engine.ts": {
-      "exports": {
-        "AGENT_RECORD_TYPE": {},
-        "emptyUsage": {},
-        "suppliedChildTools": {},
-        "syncExtensionProviders": {}
-      },
-      "types": {
-        "ExecutionFailureCode": {},
-        "InheritedTool": {},
-        "PlanFailureCode": {},
-        "SettledResult": {},
-        "StartupFailureCode": {},
-        "StopReason": {},
-        "TraceEvent": {},
-        "UsageAggregate": {}
-      }
-    },
     "lib/fleet.ts": {
       "exports": {
         "NO_LIVE_SESSION_QUERY_TEXT": {},
