@@ -1,10 +1,12 @@
+import { isValidName } from "./catalogs.ts";
 import { type Diagnostic, isPlainObject } from "./util.ts";
 
 /**
  * The plugin dependencies of one manifest (specs/plugin.md#plugin-dependencies): npm packages at
- * exact versions and the programs a plugin's scripts start, read from the manifest's
- * `dependencies` key and reported by the plugin inventory (specs/plugin.md#shape). Nothing here
- * installs, downloads, or looks up a declared package or program.
+ * exact versions, the programs a plugin's scripts start, and other plugins, read from the
+ * manifest's `dependencies` key and reported by the plugin inventory (specs/plugin.md#shape).
+ * Nothing here installs, downloads, or looks up a declared package or program, and nothing checks
+ * whether a declared plugin is admitted: the declaration is data, not a resolution step.
  */
 
 /** One `packages` entry of a valid declaration (specs/plugin.md#plugin-dependencies). */
@@ -20,18 +22,27 @@ export interface PluginProgram {
   url: string | null;
 }
 
+/** One `plugins` entry of a valid declaration (specs/plugin.md#plugin-dependencies). */
+interface DependencyPlugin {
+  namespace: string;
+  version: string;
+}
+
 /** A manifest's plugin dependencies, valid or not (specs/plugin.md#shape). */
 export interface PluginDependencies {
   packages: PluginDependencyPackage[];
   programs: PluginProgram[] | null;
+  /** Empty when `plugins` is absent, or `dependencies` is absent or not valid; always present. */
+  plugins: DependencyPlugin[];
   /** The reason an invalid `dependencies` was ignored; null when it is valid or absent. */
   problem: string | null;
 }
 
-const DEPENDENCIES_KEYS = ["packages", "programs"];
+const DEPENDENCIES_KEYS = ["packages", "programs", "plugins"];
 const PROGRAM_KEYS = ["name", "purpose", "url"];
 const PACKAGES_MAX = 200;
 const PROGRAMS_MAX = 50;
+const PLUGINS_MAX = 200;
 const PACKAGE_NAME_MAX = 214;
 const PACKAGE_NAME = /^(?:@[A-Za-z0-9][A-Za-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*$/;
 const VERSION_MAX = 256;
@@ -58,6 +69,42 @@ function isExactVersion(value: unknown): value is string {
     !value.includes("+") &&
     EXACT_VERSION.test(value)
   );
+}
+
+/** Whether `value` is a plugin version: an exact version, or `"*"` for no version constraint. */
+function isPluginVersion(value: unknown): value is string {
+  return value === "*" || isExactVersion(value);
+}
+
+/**
+ * The entries of one `plugins` object, or the `<reason>` it is not valid (specs/plugin.md#plugin-dependencies):
+ * each key a plugin namespace that is not the declaring plugin's own, each value an exact version
+ * or `"*"`, checked in key order. A declared plugin need not be admitted anywhere.
+ */
+function parsePlugins(
+  raw: unknown,
+  pluginName: string,
+): { plugins: DependencyPlugin[] } | { reason: string } {
+  if (!isPlainObject(raw)) return { reason: "plugins is not an object" };
+  const namespaces = Object.keys(raw);
+  if (namespaces.length > PLUGINS_MAX) return { reason: "plugins has more than 200 entries" };
+  const plugins: DependencyPlugin[] = [];
+  for (const namespace of namespaces) {
+    if (!isValidName(namespace)) {
+      return { reason: `plugins: ${JSON.stringify(namespace)} is not a plugin namespace` };
+    }
+    if (namespace === pluginName) {
+      return { reason: `plugins: ${JSON.stringify(namespace)} names this plugin` };
+    }
+    const version = raw[namespace];
+    if (!isPluginVersion(version)) {
+      return {
+        reason: `plugins: ${JSON.stringify(namespace)} has the version ${JSON.stringify(version)}, which is neither an exact version nor "*"`,
+      };
+    }
+    plugins.push({ namespace, version });
+  }
+  return { plugins };
 }
 
 /** Whether `value` is a string of at most 2048 characters parsing as an `https:` URL. */
@@ -98,17 +145,20 @@ function parseProgram(value: unknown): PluginProgram | undefined {
 /**
  * Parse a manifest's `dependencies` key (specs/plugin.md#plugin-dependencies): the valid
  * declaration, or an empty one carrying the reason it was ignored, with the plugin still
- * loading. An invalid declaration reports one diagnostic and none of its unknown-key
- * diagnostics; unknown keys of a valid one are reported, `dependencies` first.
+ * loading. `<pluginName>` is the manifest's valid `name`, the declaring plugin's namespace. An
+ * invalid declaration reports one diagnostic and none of its unknown-key diagnostics; unknown
+ * keys of a valid one are reported, `dependencies` first.
  */
 export function parsePluginDependencies(
   raw: unknown,
   manifestPath: string,
+  pluginName: string,
   diagnostics: Diagnostic[],
 ): PluginDependencies {
   const empty = (problem: string | null): PluginDependencies => ({
     packages: [],
     programs: null,
+    plugins: [],
     problem,
   });
   const invalid = (reason: string): PluginDependencies => {
@@ -176,8 +226,16 @@ export function parsePluginDependencies(
     programs = entries;
   }
 
+  const rawPlugins = raw.plugins;
+  let plugins: DependencyPlugin[] = [];
+  if (rawPlugins !== undefined) {
+    const parsedPlugins = parsePlugins(rawPlugins, pluginName);
+    if ("reason" in parsedPlugins) return invalid(parsedPlugins.reason);
+    plugins = parsedPlugins.plugins;
+  }
+
   for (const message of unknownMessages) {
     diagnostics.push({ level: "warning", message: `plugins: ${manifestPath}: ${message}` });
   }
-  return { packages, programs, problem: null };
+  return { packages, programs, plugins, problem: null };
 }

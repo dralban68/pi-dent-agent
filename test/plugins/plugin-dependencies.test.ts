@@ -106,6 +106,7 @@ test("specs/plugin.md#shape & 2.1: an absent dependencies key is an empty member
     assert.deepEqual(admitted(inventory).dependencies, {
       packages: [],
       programs: null,
+      plugins: [],
       problem: null,
     });
   });
@@ -120,6 +121,7 @@ test("specs/plugin.md#plugin-manifest: dependencies is a known manifest key, so 
     assert.deepEqual(admitted(inventory).dependencies, {
       packages: [],
       programs: null,
+      plugins: [],
       problem: null,
     });
   });
@@ -155,6 +157,7 @@ test("specs/plugin.md#shape & 2.1: packages sort by name and programs keep their
         { name: "git", purpose: "Clones the repository", url: "https://git-scm.com/downloads" },
         { name: "rg", purpose: null, url: null },
       ],
+      plugins: [],
       problem: null,
     });
   });
@@ -171,6 +174,7 @@ test("specs/plugin.md#shape & 2.1: an empty programs array is an empty list, not
     assert.deepEqual(admitted(inventory).dependencies, {
       packages: [{ name: "alpha", version: "1.2.3" }],
       programs: [],
+      plugins: [],
       problem: null,
     });
   });
@@ -225,6 +229,7 @@ test("specs/plugin.md#plugin-dependencies: scoped names are package names; node_
       assert.deepEqual(admitted(inventory).dependencies, {
         packages: [],
         programs: null,
+        plugins: [],
         problem: reason,
       });
     }
@@ -282,6 +287,7 @@ test("specs/plugin.md#plugin-dependencies: only an exact version is accepted", (
       assert.deepEqual(admitted(inventory).dependencies, {
         packages: [],
         programs: null,
+        plugins: [],
         problem: reason,
       });
     }
@@ -380,6 +386,7 @@ test("specs/plugin.md#plugin-dependencies: every reason row ignores the whole de
       assert.deepEqual(admitted(inventory).dependencies, {
         packages: [],
         programs: null,
+        plugins: [],
         problem: reason,
       });
     }
@@ -460,6 +467,7 @@ test("specs/plugin.md#plugin-dependencies: a programs entry's keys are checked o
       assert.deepEqual(admitted(inventory).dependencies, {
         packages: [],
         programs: null,
+        plugins: [],
         problem: "programs: entry 1 is not valid",
       });
     }
@@ -500,6 +508,7 @@ test("specs/plugin.md#plugin-dependencies: programs are declared by name, so dir
         { name: "git", purpose: null, url: null },
         { name: "rg", purpose: null, url: null },
       ],
+      plugins: [],
       problem: null,
     });
   });
@@ -533,6 +542,7 @@ test("specs/plugin.md#plugin-dependencies: unknown keys inside dependencies and 
         { name: "git", purpose: "Reads versions", url: null },
         { name: "rg", purpose: null, url: null },
       ],
+      plugins: [],
       problem: null,
     });
   });
@@ -571,6 +581,7 @@ test("specs/plugin.md#plugin-dependencies: a programs failure also empties packa
     assert.deepEqual(admitted(inventory).dependencies, {
       packages: [],
       programs: null,
+      plugins: [],
       problem: "programs is not an array",
     });
   });
@@ -641,5 +652,260 @@ test("specs/plugin.md#plugin-dependencies: a url with white space or no host mak
       );
       assert.equal(admitted(inventory).dependencies.problem, "programs: entry 1 is not valid");
     }
+  });
+});
+
+test("specs/plugin.md#shape & 2.1: plugins entries are reported by namespace, `*` verbatim, and none is looked up", () => {
+  withFixture((fixture) => {
+    writePlugin(fixture.cwd, "blog", {
+      name: "blog",
+      dependencies: {
+        plugins: { zeta: "1.0.0", Alpha: "*", beta: "2.3.4-rc.1", "a.b": "0.0.1" },
+      },
+    });
+    const { catalog, diagnostics, inventory } = inspect(fixture.cwd);
+    assert.deepEqual(diagnostics, []);
+    assert.equal(catalog.plugins.length, 1);
+    // A declared plugin need not be configured anywhere: no candidate appears for it.
+    assert.equal(inventory.candidates.length, 1);
+    assert.deepEqual(admitted(inventory).dependencies, {
+      packages: [],
+      programs: null,
+      plugins: [
+        { namespace: "Alpha", version: "*" },
+        { namespace: "a.b", version: "0.0.1" },
+        { namespace: "beta", version: "2.3.4-rc.1" },
+        { namespace: "zeta", version: "1.0.0" },
+      ],
+      problem: null,
+    });
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: an empty plugins declares no plugin and is not an unknown key", () => {
+  withFixture((fixture) => {
+    writePlugin(fixture.cwd, "none", { name: "none", dependencies: { plugins: {} } });
+    const { diagnostics, inventory } = inspect(fixture.cwd);
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(admitted(inventory).dependencies, {
+      packages: [],
+      programs: null,
+      plugins: [],
+      problem: null,
+    });
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: a plugin namespace is non-empty, with no whitespace, `:` or `/`", () => {
+  withFixture((fixture) => {
+    const accepted = ["a", "A-9._+~", "blog2", "ab", "a".repeat(200)];
+    for (const namespace of accepted) {
+      writePlugin(fixture.cwd, "app", {
+        name: "app",
+        dependencies: { plugins: { [namespace]: "1.2.3" } },
+      });
+      const { diagnostics, inventory } = inspect(fixture.cwd);
+      assert.deepEqual(diagnostics, [], `accepted namespace ${namespace}`);
+      assert.deepEqual(admitted(inventory).dependencies.plugins, [{ namespace, version: "1.2.3" }]);
+    }
+    const rejected = ["", " ", "a b", "a\tb", "a\nb", "a:b", "a/b", " a", "a "];
+    for (const namespace of rejected) {
+      const manifestPath = writePlugin(fixture.cwd, "app", {
+        name: "app",
+        dependencies: { plugins: { [namespace]: "1.2.3" } },
+      });
+      const reason = `plugins: ${JSON.stringify(namespace)} is not a plugin namespace`;
+      const { diagnostics, inventory } = inspect(fixture.cwd);
+      assert.deepEqual(
+        diagnostics.map((diagnostic) => diagnostic.message),
+        [ignoredMessage(manifestPath, reason)],
+        `rejected namespace ${namespace}`,
+      );
+      assert.deepEqual(admitted(inventory).dependencies, {
+        packages: [],
+        programs: null,
+        plugins: [],
+        problem: reason,
+      });
+    }
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: a plugin cannot declare itself, and names compare without case folding", () => {
+  withFixture((fixture) => {
+    const manifestPath = writePlugin(fixture.cwd, "self", {
+      name: "self",
+      dependencies: { plugins: { self: "*" } },
+    });
+    const refused = inspect(fixture.cwd);
+    const reason = 'plugins: "self" names this plugin';
+    assert.deepEqual(
+      refused.diagnostics.map((diagnostic) => diagnostic.message),
+      [ignoredMessage(manifestPath, reason)],
+    );
+    assert.equal(refused.catalog.plugins.length, 1, "the plugin still loads");
+    assert.deepEqual(admitted(refused.inventory).dependencies, {
+      packages: [],
+      programs: null,
+      plugins: [],
+      problem: reason,
+    });
+    writePlugin(fixture.cwd, "self", {
+      name: "self",
+      dependencies: { plugins: { Self: "*" } },
+    });
+    const accepted = inspect(fixture.cwd);
+    assert.deepEqual(accepted.diagnostics, []);
+    assert.deepEqual(admitted(accepted.inventory).dependencies.plugins, [
+      { namespace: "Self", version: "*" },
+    ]);
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: a plugin version is an exact version or `*`", () => {
+  withFixture((fixture) => {
+    for (const version of ["*", "1.2.3", "0.0.0", "10.20.30", "1.2.3-rc.1", "1.0.0-x.7.z.92"]) {
+      writePlugin(fixture.cwd, "app", {
+        name: "app",
+        dependencies: { plugins: { docs: version } },
+      });
+      const { diagnostics, inventory } = inspect(fixture.cwd);
+      assert.deepEqual(diagnostics, [], `accepted version ${version}`);
+      assert.deepEqual(admitted(inventory).dependencies.plugins, [{ namespace: "docs", version }]);
+    }
+    const rejected = [
+      "",
+      "^1.2.3",
+      "~1.2.3",
+      "1.x",
+      "latest",
+      "v1.2.3",
+      "1.2",
+      "1.2.3+build",
+      "https://example.com/docs-1.0.0.tgz",
+      "file:../docs",
+      "1.2.3 ",
+      " 1.2.3",
+    ];
+    for (const version of rejected) {
+      const manifestPath = writePlugin(fixture.cwd, "app", {
+        name: "app",
+        dependencies: { plugins: { docs: version } },
+      });
+      const reason = `plugins: "docs" has the version ${JSON.stringify(version)}, which is neither an exact version nor "*"`;
+      const { diagnostics, inventory } = inspect(fixture.cwd);
+      assert.deepEqual(
+        diagnostics.map((diagnostic) => diagnostic.message),
+        [ignoredMessage(manifestPath, reason)],
+        `rejected version ${version}`,
+      );
+      assert.deepEqual(admitted(inventory).dependencies, {
+        packages: [],
+        programs: null,
+        plugins: [],
+        problem: reason,
+      });
+    }
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: 200 plugins are the limit", () => {
+  withFixture((fixture) => {
+    const plugins = (count: number): Record<string, string> =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index): [string, string] => [`p${index}`, "1.2.3"]),
+      );
+    writePlugin(fixture.cwd, "app", { name: "app", dependencies: { plugins: plugins(200) } });
+    const atLimit = inspect(fixture.cwd);
+    assert.deepEqual(atLimit.diagnostics, []);
+    assert.equal(admitted(atLimit.inventory).dependencies.plugins.length, 200);
+    const manifestPath = writePlugin(fixture.cwd, "app", {
+      name: "app",
+      dependencies: { plugins: plugins(201) },
+    });
+    const overLimit = inspect(fixture.cwd);
+    assert.deepEqual(
+      overLimit.diagnostics.map((diagnostic) => diagnostic.message),
+      [ignoredMessage(manifestPath, "plugins has more than 200 entries")],
+    );
+    assert.deepEqual(admitted(overLimit.inventory).dependencies, {
+      packages: [],
+      programs: null,
+      plugins: [],
+      problem: "plugins has more than 200 entries",
+    });
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: plugins is checked after packages and programs, its entries in key order", () => {
+  withFixture((fixture) => {
+    const reasonOf = (dependencies: unknown, name = "order"): string => {
+      writePlugin(fixture.cwd, "order", { name, dependencies });
+      const { diagnostics } = inspect(fixture.cwd);
+      const message = must(diagnostics[0]).message;
+      return must(message.split(": invalid dependencies ignored: ")[1]);
+    };
+    // The member checks come before any entry check.
+    assert.equal(reasonOf({ plugins: [] }), "plugins is not an object");
+    assert.equal(reasonOf({ plugins: "blog" }), "plugins is not an object");
+    // Every packages and programs check precedes every plugins check.
+    assert.equal(
+      reasonOf({ packages: { alpha: "latest" }, plugins: "blog" }),
+      'packages: "alpha" has the version "latest", which is not an exact version',
+    );
+    assert.equal(reasonOf({ programs: "git", plugins: "blog" }), "programs is not an array");
+    // The count is checked before any entry.
+    assert.equal(
+      reasonOf({
+        plugins: Object.fromEntries(
+          Array.from({ length: 201 }, (_, index): [string, string] => [
+            `bad name ${index}`,
+            "latest",
+          ]),
+        ),
+      }),
+      "plugins has more than 200 entries",
+    );
+    // Entries are checked in key order, each its namespace before its version.
+    assert.equal(
+      reasonOf({ plugins: { good: "latest", "bad name": "1.0.0" } }),
+      'plugins: "good" has the version "latest", which is neither an exact version nor "*"',
+    );
+    assert.equal(
+      reasonOf({ plugins: { "bad name": "latest" } }),
+      'plugins: "bad name" is not a plugin namespace',
+    );
+    // The self-name check precedes the version check.
+    assert.equal(reasonOf({ plugins: { order: "latest" } }), 'plugins: "order" names this plugin');
+    // A plugins failure also empties packages and programs.
+    assert.equal(
+      reasonOf({ packages: { alpha: "1.2.3" }, plugins: 7 }),
+      "plugins is not an object",
+    );
+  });
+});
+
+test("specs/plugin.md#shape: an invalid plugins empties the whole dependencies member", () => {
+  withFixture((fixture) => {
+    const manifestPath = writePlugin(fixture.cwd, "half", {
+      name: "half",
+      dependencies: {
+        packages: { telegram: "2.26.22" },
+        programs: [{ name: "ffmpeg" }],
+        plugins: { "docs api": "*" },
+      },
+    });
+    const reason = 'plugins: "docs api" is not a plugin namespace';
+    const { diagnostics, inventory } = inspect(fixture.cwd);
+    assert.deepEqual(
+      diagnostics.map((diagnostic) => diagnostic.message),
+      [ignoredMessage(manifestPath, reason)],
+    );
+    assert.deepEqual(admitted(inventory).dependencies, {
+      packages: [],
+      programs: null,
+      plugins: [],
+      problem: reason,
+    });
   });
 });

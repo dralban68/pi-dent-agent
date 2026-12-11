@@ -332,6 +332,9 @@ export function readPluginInventory(cwd: string): PluginInventory {
                   purpose: program.purpose,
                   url: program.url,
                 })),
+          plugins: candidate.manifest.dependencies.plugins
+            .map((entry) => ({ namespace: entry.namespace, version: entry.version }))
+            .toSorted((a, b) => byCodeUnit(a.namespace, b.namespace)),
           problem: candidate.manifest.dependencies.problem,
         },
       },
