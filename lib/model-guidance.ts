@@ -22,7 +22,7 @@ import {
 
 export const GUIDANCE_CUSTOM_TYPE = "pi-dent-model-guidance";
 
-export interface ModelEntry {
+interface ModelEntry {
   key: string;
   provider: string;
   id: string;
@@ -30,7 +30,7 @@ export interface ModelEntry {
   when: string;
 }
 
-export interface GuidanceRule {
+interface GuidanceRule {
   match: RegExp;
   rule: string;
 }

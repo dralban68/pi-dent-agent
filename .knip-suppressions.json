@@ -90,23 +90,6 @@
         "FleetAction": {}
       }
     },
-    "lib/footer.ts": {
-      "types": {
-        "FooterColor": {},
-        "FooterContextUsage": {},
-        "FooterData": {},
-        "FooterModel": {},
-        "FooterTally": {},
-        "FooterValues": {},
-        "SessionTotals": {}
-      }
-    },
-    "lib/host.ts": {
-      "types": {
-        "NativeProvider": {},
-        "ProviderConfigInput": {}
-      }
-    },
     "lib/local-links.ts": {
       "exports": {
         "LOCAL_LINKS_FILE": {},
@@ -116,12 +99,6 @@
       },
       "types": {
         "LocalLink": {}
-      }
-    },
-    "lib/model-guidance.ts": {
-      "types": {
-        "GuidanceRule": {},
-        "ModelEntry": {}
       }
     },
     "lib/plugin-dependencies.ts": {
@@ -178,24 +155,6 @@
         "ScheduleShutdownReason": {},
         "ScheduleStartReason": {},
         "ScheduledOccurrence": {}
-      }
-    },
-    "lib/script-render.ts": {
-      "types": {
-        "TruncatedString": {}
-      }
-    },
-    "lib/script-runner.ts": {
-      "types": {
-        "ScriptExitReason": {},
-        "UiReturnOutcome": {}
-      }
-    },
-    "lib/script-tool-calls.ts": {
-      "types": {
-        "ToolCallContent": {},
-        "ToolCallFailure": {},
-        "ToolCallValue": {}
       }
     },
     "lib/script-tool-log.ts": {

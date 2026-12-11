@@ -8,7 +8,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { agentSegment, formatTokens, partialMarker, type UsageSum } from "./usage.ts";
 
 /** A host theme colour the footer uses. */
-export type FooterColor = "accent" | "dim" | "muted" | "warning" | "error";
+type FooterColor = "accent" | "dim" | "muted" | "warning" | "error";
 export type FooterPaint = (color: FooterColor, text: string) => string;
 
 /** One host `usage` field (specs/agent-tool.md#usage). */
@@ -27,7 +27,7 @@ export interface FooterEntry {
   message?: { role: string; usage?: EntryUsage | undefined } | undefined;
 }
 
-export interface SessionTotals {
+interface SessionTotals {
   input: number;
   output: number;
   cacheRead: number;
@@ -75,7 +75,7 @@ export function sessionStats(entries: readonly FooterEntry[]): SessionStats {
   return { totals, cacheHitRate };
 }
 
-export interface FooterModel {
+interface FooterModel {
   id: string;
   provider: string;
   contextWindow?: number | undefined;
@@ -83,13 +83,13 @@ export interface FooterModel {
 }
 
 /** The host's context usage (its `ContextUsage`, minus the token count). */
-export interface FooterContextUsage {
+interface FooterContextUsage {
   percent: number | null;
   contextWindow: number;
 }
 
 /** The usage tally's snapshot (specs/agent-tool.md#usage). */
-export interface FooterTally {
+interface FooterTally {
   tasks: number;
   sum: UsageSum;
   /** Whether the tally is partial (specs/agent-tool.md#usage); absent counts as not. */
@@ -97,7 +97,7 @@ export interface FooterTally {
 }
 
 /** The footer inputs other than the width, the paint, and the host data provider. */
-export interface FooterValues {
+interface FooterValues {
   cwd: string;
   home: string | undefined;
   sessionName: string | undefined;
@@ -262,7 +262,7 @@ export function footerLines(input: FooterInput): string[] {
 }
 
 /** The fields of the host footer data provider the footer reads. */
-export interface FooterData {
+interface FooterData {
   getGitBranch(): string | null;
   getExtensionStatuses(): ReadonlyMap<string, string>;
   getAvailableProviderCount(): number;

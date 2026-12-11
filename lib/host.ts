@@ -5,9 +5,9 @@ import type { ThinkingLevel } from "./model-string.ts";
 import type { SessionKind } from "./session-kind.ts";
 
 /** A provider configuration as a model runtime registers it. */
-export type ProviderConfigInput = Parameters<ModelRuntime["registerProvider"]>[1];
+type ProviderConfigInput = Parameters<ModelRuntime["registerProvider"]>[1];
 /** A provider object as a model runtime registers it. */
-export type NativeProvider = Parameters<ModelRuntime["registerNativeProvider"]>[0];
+type NativeProvider = Parameters<ModelRuntime["registerNativeProvider"]>[0];
 
 /** One extension provider of a session's model runtime (specs/agent-tool.md#child-session). */
 export type HostExtensionProvider =
