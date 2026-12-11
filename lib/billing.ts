@@ -339,7 +339,7 @@ export class BillingService {
     try {
       if (typeof payload !== "object" || payload === null) return;
       const providers: unknown = Reflect.get(payload, "providers");
-      named = Array.isArray(providers) ? providers : undefined;
+      named = Array.isArray(providers) ? Array.from(providers) : undefined;
       // ast-grep-ignore: no-catch-return-silently -- specs/billing.md#change-notification: a payload that is no notification is ignored
     } catch {
       return;

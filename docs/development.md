@@ -73,8 +73,10 @@ outside `pnpm lint`, and fails on nothing.
 
 Accepted debt only shrinks: an entry that no longer matches anything fails the check that holds it
 (`pnpm check:decoration`, `knip --check-suppressions`, `scripts/check-clones.ts`, ast-grep's
-unused-suppression report, oxlint's unused-directive report). The one exception is a per-file
-`max-lines` cap: a file that shrinks keeps its old cap, so lower it by hand. Accept debt only after
+unused-suppression report, oxlint's unused-directive report). Two kinds of debt do not shrink by
+themselves: a per-file `max-lines` cap, which a shrinking file keeps, so lower it by hand; and a
+function under an `oxlint-disable-next-line max-lines-per-function` directive, which has no size
+limit at all, so split it rather than add to it. Accept debt only after
 reading what it would hold: `pnpm exec knip --suppress-all` rewrites `.knip-suppressions.json`,
 `pnpm exec jscpd --config .jscpd.json --update-baseline` rewrites `.jscpd-baseline.json`. A comment
 added inside a baselined clone changes its fingerprint; rebaseline that pair in the same commit.

@@ -55,7 +55,6 @@ function parseModelKey(
   let parsed: ReturnType<typeof parseModelString>;
   try {
     parsed = parseModelString(key);
-    // ast-grep-ignore: no-catch-return-silently -- the returned text is the diagnostic the caller reports for the selector
   } catch (error) {
     return `invalid model selector: ${errorMessage(error)}`;
   }
@@ -114,7 +113,6 @@ function parseGuidanceRule(value: unknown): GuidanceRule | string {
   let regex: RegExp;
   try {
     regex = new RegExp(value.match, "u");
-    // ast-grep-ignore: no-catch-return-silently -- the returned text is the diagnostic the caller reports for the pattern
   } catch (error) {
     return `invalid "match" regular expression: ${errorMessage(error)}`;
   }
