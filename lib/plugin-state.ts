@@ -495,6 +495,18 @@ export function watchPluginState(
   let runningPromise: Promise<void> | undefined;
   let pendingRefresh = false;
 
+  // specs/plugin-state.md#watching: a failure reaches onError; one that onError itself throws goes to stderr.
+  const reportError = (error: unknown): void => {
+    if (onError === undefined) return;
+    try {
+      onError(error instanceof Error ? error : new Error(errorMessage(error)));
+    } catch (reportFailure) {
+      process.stderr.write(
+        `pi-dent: failed to report a plugin state watch error: ${errorMessage(reportFailure)}\n`,
+      );
+    }
+  };
+
   const runRefresh = async (): Promise<void> => {
     if (closed) return;
     let next: Map<string, string>;
@@ -502,7 +514,7 @@ export function watchPluginState(
       next = snapshotOf((await readStoreEntries(paths.storeFile, label)).entries);
     } catch (error) {
       initialized = true;
-      onError?.(error instanceof Error ? error : new Error(errorMessage(error)));
+      reportError(error);
       return;
     }
     if (closed) return;
@@ -528,9 +540,9 @@ export function watchPluginState(
           change.key,
           change.nextJson === undefined ? undefined : JSON.parse(change.nextJson),
         );
-        // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
-      } catch {
+      } catch (error) {
         // Listener errors must not stop subsequent notifications (specs/plugin-state.md#watching).
+        reportError(error);
       }
     }
   };
@@ -559,8 +571,7 @@ export function watchPluginState(
     if (!existsSync(paths.storeDir)) return;
     try {
       const watcher = watch(paths.storeDir, { persistent: false }, () => {
-        // oxlint-disable-next-line typescript/no-floating-promises -- unreported failure: to fix
-        triggerRefresh();
+        triggerRefresh().catch(reportError);
       });
       watcher.on("error", () => {
         try {
@@ -584,7 +595,7 @@ export function watchPluginState(
   const poll = setInterval(() => {
     if (closed) return;
     attachFsWatch();
-    void triggerRefresh();
+    void triggerRefresh().catch(reportError);
   }, WATCH_POLL_MS);
   poll.unref();
 
