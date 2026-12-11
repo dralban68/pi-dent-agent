@@ -656,14 +656,7 @@ export class SessionIndex implements IndexView {
 
   /** Open an existing index read-write and use it; any other version is unusable (specs/session-index.md#location, step 3). */
   private openExisting(): TryOpen {
-    let db: DatabaseSync;
-    try {
-      db = new DatabaseSync(this.path);
-    } catch (error) {
-      if (isCorruptError(error)) return { kind: "corrupt", message: errorMessage(error) };
-      return { kind: "unusable", reason: errorMessage(error) };
-    }
-    try {
+    return this.openHandle((db) => {
       db.exec(`PRAGMA busy_timeout = ${this.busyTimeoutMs};`);
       const version = userVersion(db);
       if (version !== FORMAT_VERSION) {
@@ -672,29 +665,27 @@ export class SessionIndex implements IndexView {
       }
       if (this.mode === "index") db.exec("PRAGMA journal_mode = WAL;");
       return { kind: "open", db };
+    });
+  }
+
+  /** Open the file on a new handle, then run `use` on it; a failure of either is reported and the handle closed. */
+  private openHandle(use: (db: DatabaseSync) => TryOpen): TryOpen {
+    let db: DatabaseSync;
+    try {
+      db = new DatabaseSync(this.path);
     } catch (error) {
-      rollbackQuietly(db);
-      try {
-        db.close();
-        // ast-grep-ignore: no-empty-catch -- handle already unusable
-      } catch {
-        // A handle that cannot be closed is already unusable.
-      }
-      if (isCorruptError(error)) return { kind: "corrupt", message: errorMessage(error) };
-      return { kind: "unusable", reason: errorMessage(error) };
+      return openFailure(error);
+    }
+    try {
+      return use(db);
+    } catch (error) {
+      return abandonOpen(db, error);
     }
   }
 
   /** Create the file and the schema of specs/session-index.md#schema, the check and the creation in one transaction (specs/session-index.md#location, step 2). */
   private createIndex(): TryOpen {
-    let db: DatabaseSync;
-    try {
-      db = new DatabaseSync(this.path);
-    } catch (error) {
-      if (isCorruptError(error)) return { kind: "corrupt", message: errorMessage(error) };
-      return { kind: "unusable", reason: errorMessage(error) };
-    }
-    try {
+    return this.openHandle((db) => {
       db.exec(`PRAGMA busy_timeout = ${this.busyTimeoutMs};`);
       db.exec("BEGIN IMMEDIATE");
       const version = userVersion(db);
@@ -713,17 +704,7 @@ export class SessionIndex implements IndexView {
       db.exec("COMMIT");
       db.exec("PRAGMA journal_mode = WAL;");
       return { kind: "open", db };
-    } catch (error) {
-      rollbackQuietly(db);
-      try {
-        db.close();
-        // ast-grep-ignore: no-empty-catch -- handle already unusable
-      } catch {
-        // A handle that cannot be closed is already unusable.
-      }
-      if (isCorruptError(error)) return { kind: "corrupt", message: errorMessage(error) };
-      return { kind: "unusable", reason: errorMessage(error) };
-    }
+    });
   }
 
   private attach(db: DatabaseSync): void {
@@ -880,6 +861,15 @@ export class SessionIndex implements IndexView {
     };
   }
 
+  /** The failure that keeps this call from using the index, when one is recorded (specs/session-index.md#failures). */
+  private gate(): { kind: "unusable" | "failed-write"; reason: string } | undefined {
+    const failure = this.refresh();
+    if (failure !== undefined) return { kind: "unusable", reason: failure };
+    const failed = this.failedWrite;
+    if (failed !== undefined) return { kind: "failed-write", reason: failed };
+    return undefined;
+  }
+
   /** One catch-up transaction: re-read the row, reset when it is stale, extend by at most the limit (specs/session-index.md#catch-up and specs/session-index.md#concurrent-access). */
   private async transaction(
     path: string,
@@ -887,10 +877,8 @@ export class SessionIndex implements IndexView {
     mtime: number,
     options: CatchUpOptions,
   ): Promise<StepOutcome> {
-    const failure = this.refresh();
-    if (failure !== undefined) return { kind: "unusable", reason: failure };
-    const failed = this.failedWrite;
-    if (failed !== undefined) return { kind: "failed-write", reason: failed };
+    const gate = this.gate();
+    if (gate !== undefined) return gate;
     const outcome = await this.writeTransaction(
       (db) => this.stepBody(db, path, size, mtime),
       options,
@@ -1283,15 +1271,7 @@ export class SessionIndex implements IndexView {
     return this.snapshot(() => {
       const db = this.db;
       if (db === undefined) return [];
-      const rows: IndexFileRow[] = [];
-      const statement = db.prepare(
-        "SELECT * FROM files WHERE path IN (SELECT value FROM json_each(?))",
-      );
-      for (const row of statement.all(JSON.stringify(resolved))) {
-        const file = fileRowOf(row);
-        if (file !== undefined) rows.push(file);
-      }
-      return rows;
+      return filesIn(db, "path", resolved);
     });
   }
 
@@ -1321,14 +1301,7 @@ export class SessionIndex implements IndexView {
         }
         return { rows, dataVersion };
       }
-      const statement = db.prepare(
-        "SELECT * FROM files WHERE path IN (SELECT value FROM json_each(?))",
-      );
-      for (const row of statement.all(JSON.stringify(paths))) {
-        const file = fileRowOf(row);
-        if (file !== undefined) rows.push(file);
-      }
-      return { rows, dataVersion };
+      return { rows: filesIn(db, "path", paths), dataVersion };
     });
   }
 
@@ -1565,10 +1538,8 @@ export class SessionIndex implements IndexView {
    * has not or is gone (specs/session-index.md#catch-up).
    */
   async resetStale(row: IndexItemRow, options: CatchUpOptions = {}): Promise<ResetOutcome> {
-    const failure = this.refresh();
-    if (failure !== undefined) return { status: "unusable", reason: failure };
-    const failed = this.failedWrite;
-    if (failed !== undefined) return { status: "failed-write", reason: failed };
+    const gate = this.gate();
+    if (gate !== undefined) return { status: gate.kind, reason: gate.reason };
     // A call whose time is up does not start the reset; the session stays uncovered (specs/session-index.md#catch-up).
     if (stopped(options)) return { status: "stopped" };
     // specs/session-index.md#concurrent-access: the writer yields to the event loop before its transaction.
@@ -2245,11 +2216,20 @@ function distinctFileIds(rows: readonly IndexItemRow[]): number[] {
 /** The `files` rows of the file IDs (specs/search-tool.md#coverage). */
 function selectFilesByIds(db: DatabaseSync, fileIds: readonly number[]): IndexFileRow[] {
   if (fileIds.length === 0) return [];
+  return filesIn(db, "file_id", fileIds);
+}
+
+/** The `files` rows whose `column` is one of `values`, read by one statement. */
+function filesIn(
+  db: DatabaseSync,
+  column: "path" | "file_id",
+  values: readonly (string | number)[],
+): IndexFileRow[] {
   const files: IndexFileRow[] = [];
   const statement = db.prepare(
-    "SELECT * FROM files WHERE file_id IN (SELECT value FROM json_each(?))",
+    `SELECT * FROM files WHERE ${column} IN (SELECT value FROM json_each(?))`,
   );
-  for (const row of statement.all(JSON.stringify(fileIds))) {
+  for (const row of statement.all(JSON.stringify(values))) {
     const file = fileRowOf(row);
     if (file !== undefined) files.push(file);
   }
@@ -2665,6 +2645,24 @@ function delay(milliseconds: number): Promise<void> {
   return new Promise((resolveDelay) => {
     setTimeout(resolveDelay, milliseconds);
   });
+}
+
+/** The outcome of an open that threw: corrupt, or unusable with the error's message (specs/session-index.md#failures). */
+function openFailure(error: unknown): TryOpen {
+  if (isCorruptError(error)) return { kind: "corrupt", message: errorMessage(error) };
+  return { kind: "unusable", reason: errorMessage(error) };
+}
+
+/** Roll back and close a handle whose opening threw, then report that error (specs/session-index.md#failures). */
+function abandonOpen(db: DatabaseSync, error: unknown): TryOpen {
+  rollbackQuietly(db);
+  try {
+    db.close();
+    // ast-grep-ignore: no-empty-catch -- handle already unusable
+  } catch {
+    // A handle that cannot be closed is already unusable.
+  }
+  return openFailure(error);
 }
 
 function rollbackQuietly(db: DatabaseSync): void {
