@@ -66,6 +66,25 @@ test("a block-comment suppression whose reason is only the closing `*/` fails wi
   ]);
 });
 
+test("a JSDoc-style suppression without a reason fails with its file and line", () => {
+  const text = "/** ast-grep-ignore */\n";
+  assert.deepEqual(suppressionProblems("lib/j.ts", text), [
+    `lib/j.ts:1: ast-grep-ignore needs the form "<rule-id> -- <reason>": state why the failure needs no report`,
+  ]);
+});
+
+test("a JSDoc-style suppression with a reason passes", () => {
+  const text = "/** ast-grep-ignore: no-empty-catch -- probe: not importable */\n";
+  assert.deepEqual(suppressionProblems("lib/k.ts", text), []);
+});
+
+test("a four-slash comment suppression without a reason fails with its file and line", () => {
+  const text = "//// ast-grep-ignore\n";
+  assert.deepEqual(suppressionProblems("lib/l.ts", text), [
+    `lib/l.ts:1: ast-grep-ignore needs the form "<rule-id> -- <reason>": state why the failure needs no report`,
+  ]);
+});
+
 test("a misspelled block-comment marker fails with its file and line", () => {
   const text = "ok();\n/* ast-grep-ignroe: no-empty-catch -- probe */\n";
   assert.deepEqual(suppressionProblems("lib/i.ts", text), [
