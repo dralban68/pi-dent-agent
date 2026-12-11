@@ -44,7 +44,7 @@ export function isValidName(name: unknown): name is string {
 /** A resource kind, as the prefix of its diagnostics: agent definitions, skills, and plugin commands. */
 export type MarkdownKind = "agents" | "skills" | "commands";
 
-export interface RawMarkdown {
+interface RawMarkdown {
   file: string;
   frontmatter: Record<string, unknown>;
   body: string;
@@ -144,7 +144,7 @@ export function parseMarkdown(
  * read error, or a frontmatter parse error on an existing regular file yields
  * undefined with one report line pushed into `diagnostics` when provided.
  */
-export function readMarkdown(
+function readMarkdown(
   file: string,
   diagnostics?: Diagnostic[],
   kind?: MarkdownKind,
@@ -230,7 +230,7 @@ export function unknownFrontmatterKeys(
 }
 
 /** Agent definition from one file under specs/agent.md#definition-files skip/warning rules (scope rules excluded). */
-export function agentFromMarkdown(
+function agentFromMarkdown(
   raw: RawMarkdown,
   diagnostics: Diagnostic[],
 ): AgentDefinition | undefined {
@@ -276,7 +276,7 @@ export function agentFromMarkdown(
 }
 
 /** Skill entry from one file under specs/skill.md#skill-files skip/warning rules (scope rules excluded). */
-export function skillFromMarkdown(
+function skillFromMarkdown(
   raw: RawMarkdown,
   diagnostics: Diagnostic[],
 ): SkillEntry | undefined {
@@ -435,7 +435,7 @@ export function isDirectory(
  * symbolic link whose stat fails with a code other than absence is reported and left out, or —
  * with `unreadableEntry` "keep" — kept (specs/plugin.md#slash-commands).
  */
-export function isFileEntry(
+function isFileEntry(
   dir: string,
   entry: Dirent,
   diagnostics?: Diagnostic[],
@@ -535,7 +535,7 @@ function skillFromDirectory(
 }
 
 /** One plugin catalog entry as the plugin inventory lists it (specs/plugin.md#shape). */
-export interface PluginResourceEntry {
+interface PluginResourceEntry {
   /** The definition's `name` without the namespace. */
   name: string;
   /** The catalog entry's description, verbatim; undefined when there is none. */

@@ -5,7 +5,7 @@ import { isPlainObject } from "../util.ts";
  * (specs/plugin-ui.md#tool-functions): only `code` and `server` are contract.
  */
 
-export type McpFailureCode = "mcp-needs-sign-in" | "mcp-server-failed" | "mcp-registration-timeout";
+type McpFailureCode = "mcp-needs-sign-in" | "mcp-server-failed" | "mcp-registration-timeout";
 
 export interface McpFailure {
   code: McpFailureCode;
@@ -27,9 +27,9 @@ export interface McpStatusProbe {
 }
 
 /** How many `cause` links a thrown value is followed through (specs/plugin-ui.md#ui-feed). */
-export const MAX_CAUSE_DEPTH = 8;
+const MAX_CAUSE_DEPTH = 8;
 
-export function isMcpFailureCode(value: unknown): value is McpFailureCode {
+function isMcpFailureCode(value: unknown): value is McpFailureCode {
   return (
     value === "mcp-needs-sign-in" ||
     value === "mcp-server-failed" ||

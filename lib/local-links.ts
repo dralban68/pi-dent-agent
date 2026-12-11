@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync 
 import { dirname, isAbsolute, join } from "node:path";
 import { type Diagnostic, errorMessage, isPlainObject } from "./util.ts";
 
-export const LOCAL_LINKS_FILE = ".local-links";
+const LOCAL_LINKS_FILE = ".local-links";
 const LINK_COMMAND = "node scripts/link-local.ts";
 const PACKAGE_NAME = /^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/;
 
-export interface LocalLink {
+interface LocalLink {
   name: string;
   path: string;
 }
@@ -26,7 +26,7 @@ function namesPackage(path: string, name: string): boolean {
 }
 
 /** The links `text` declares; throws the specs/package.md#file-format error message of the first invalid line. */
-export function parseLocalLinks(text: string): LocalLink[] {
+function parseLocalLinks(text: string): LocalLink[] {
   const links: LocalLink[] = [];
   for (const [index, raw] of text.split("\n").entries()) {
     const line = raw.trim();
@@ -51,7 +51,7 @@ export function parseLocalLinks(text: string): LocalLink[] {
 }
 
 /** The links declared in `root`, undefined without a .local-links file; throws when it is invalid. */
-export function readLocalLinks(root: string): LocalLink[] | undefined {
+function readLocalLinks(root: string): LocalLink[] | undefined {
   const file = join(root, LOCAL_LINKS_FILE);
   if (!existsSync(file)) return undefined;
   let text: string;
@@ -73,7 +73,7 @@ function resolved(path: string): string | undefined {
   }
 }
 
-export function linkInPlace(root: string, link: LocalLink): boolean {
+function linkInPlace(root: string, link: LocalLink): boolean {
   const target = resolved(link.path);
   return target !== undefined && resolved(join(root, "node_modules", link.name)) === target;
 }

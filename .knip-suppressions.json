@@ -49,18 +49,6 @@
         "BashRunRequest": {}
       }
     },
-    "lib/catalogs.ts": {
-      "exports": {
-        "agentFromMarkdown": {},
-        "isFileEntry": {},
-        "readMarkdown": {},
-        "skillFromMarkdown": {}
-      },
-      "types": {
-        "PluginResourceEntry": {},
-        "RawMarkdown": {}
-      }
-    },
     "lib/engine.ts": {
       "exports": {
         "AGENT_RECORD_TYPE": {},
@@ -90,17 +78,6 @@
         "FleetAction": {}
       }
     },
-    "lib/local-links.ts": {
-      "exports": {
-        "LOCAL_LINKS_FILE": {},
-        "linkInPlace": {},
-        "parseLocalLinks": {},
-        "readLocalLinks": {}
-      },
-      "types": {
-        "LocalLink": {}
-      }
-    },
     "lib/plugin-dependencies.ts": {
       "types": {
         "PluginDependencyPackage": {},
@@ -118,15 +95,6 @@
     "lib/plugin-ui.ts": {
       "types": {
         "PluginUiCancelTagPayload": {}
-      }
-    },
-    "lib/plugin-ui/mcp-failure.ts": {
-      "exports": {
-        "MAX_CAUSE_DEPTH": {},
-        "isMcpFailureCode": {}
-      },
-      "types": {
-        "McpFailureCode": {}
       }
     },
     "lib/plugins.ts": {
@@ -155,17 +123,6 @@
         "ScheduleShutdownReason": {},
         "ScheduleStartReason": {},
         "ScheduledOccurrence": {}
-      }
-    },
-    "lib/script-tool-log.ts": {
-      "exports": {
-        "toolLogPathFor": {}
-      }
-    },
-    "lib/script-tool.ts": {
-      "exports": {
-        "DEFAULT_TIMEOUT_MS": {},
-        "SCRIPT_WHEN": {}
       }
     },
     "lib/search-eval.ts": {
@@ -240,12 +197,6 @@
       },
       "types": {
         "TaskWidgetTui": {}
-      }
-    },
-    "lib/tools.ts": {
-      "exports": {
-        "AGENT_PROMPT_SNIPPET": {},
-        "continuationLine": {}
       }
     }
   }

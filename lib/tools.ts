@@ -51,7 +51,7 @@ import {
  * schemas (Static), so the normative schema and the code cannot drift.
  */
 
-export const AGENT_PROMPT_SNIPPET =
+const AGENT_PROMPT_SNIPPET =
   "Dispatch an isolated child Agent (only task is required; agent, prompt and model are optional)";
 
 const AGENT_BASE_DESCRIPTION = `Dispatch one agent: an isolated child session with its own context window and session file. Only \`task\` is required. \`agent\` picks a named definition from Available agents; \`prompt\` sets an ad-hoc agent's system prompt; omit both for a general-purpose agent, never give both. \`model\` is the only place for a model id or model class, and is optional; \`agent\` never takes a model.
@@ -283,7 +283,7 @@ function textError(message: string): ToolResult {
 }
 
 /** The continuation line of a foreground result (specs/agent-tool.md#result-contract). */
-export function continuationLine(taskId: string): string {
+function continuationLine(taskId: string): string {
   return `(To continue this agent, call Agent with resume: "${taskId}".)`;
 }
 

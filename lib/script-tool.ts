@@ -86,7 +86,7 @@ export const scriptParameterSchema = Type.Object(
 export type ScriptToolParams = Static<typeof scriptParameterSchema>;
 
 /** The timeout of a foreground call that omits `timeout` (specs/script-tool.md#parameter-schema). */
-export const DEFAULT_TIMEOUT_MS = 600000;
+const DEFAULT_TIMEOUT_MS = 600000;
 
 /**
  * The timeout a call imposes (specs/script-tool.md#parameter-schema): an omitted `timeout` gives a foreground call
@@ -341,7 +341,7 @@ function formatResult(
 }
 
 /** When to pick `Script` over `Bash`, with an example (specs/script-tool.md#model-texts). */
-export const SCRIPT_WHEN =
+const SCRIPT_WHEN =
   'Use it instead of `Bash` for `python -c`, `node -e`, `jq`, `awk` or `sed` one-liners and long pipelines: parsing or transforming data (JSON, CSV, XML, YAML, Markdown), loops over files, HTTP calls, and multi-step work over tool output, returning only the result; keep `Bash` for running existing programs (builds, tests, git, CLIs). Example: instead of `python3 -c \'import json; print(len(json.load(open("data.json"))["items"]))\'`, run `import { readFileSync } from "node:fs"; export default JSON.parse(readFileSync("data.json", "utf8")).items.length;`.';
 
 /** The tool's `promptSnippet` (specs/script-tool.md#model-texts). */
