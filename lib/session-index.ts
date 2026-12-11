@@ -2519,7 +2519,7 @@ function readRegion(path: string, from: number, to: number, limit: number): Regi
   let fd: number;
   try {
     fd = openSync(path, "r");
-    // ast-grep-ignore: no-catch-return-silently -- specs/session-index.md#catch-up: undefined means unreadable
+    // ast-grep-ignore: no-catch-return-silently -- specs/session-index.md#catch-up: a file that cannot be read has no catch-up, and no failure is reported for the read
   } catch {
     return;
   }
@@ -2545,7 +2545,7 @@ function readRegion(path: string, from: number, to: number, limit: number): Regi
         break;
       }
     }
-    // ast-grep-ignore: no-catch-return-silently -- specs/session-index.md#catch-up: undefined means unreadable
+    // ast-grep-ignore: no-catch-return-silently -- specs/session-index.md#catch-up: a file that cannot be read has no catch-up, and no failure is reported for the read
   } catch {
     return;
   } finally {
@@ -2587,7 +2587,7 @@ function stampOf(path: string): FileStamp | undefined {
 function statFile(path: string): Stats | undefined {
   try {
     return statSync(path);
-    // ast-grep-ignore: no-catch-return-silently -- specs/session-index.md#catch-up: undefined means unreadable
+    // ast-grep-ignore: no-catch-return-silently -- specs/session-index.md#catch-up: a file that cannot be read has no catch-up, and no failure is reported for the read
   } catch {
     return;
   }

@@ -331,7 +331,7 @@ function planError(code: PlanFailureCode, message: string): PlanError {
 function statOrUndefined(path: string): Stats | undefined {
   try {
     return statSync(path);
-    // ast-grep-ignore: no-catch-return-silently -- probe: the caller reports undefined as its pre-start rejection
+    // ast-grep-ignore: no-catch-return-silently -- unreported failure: to fix: the resumable-task filter and the cancelled-result text drop a stat failure instead of reporting it
   } catch {
     return undefined;
   }
@@ -842,7 +842,7 @@ function applyPersistedLine(result: PersistedSession, line: string): void {
   let entry: unknown;
   try {
     entry = JSON.parse(line);
-    // ast-grep-ignore: no-catch-return-silently -- specs/agent-tool.md#resume: a line that is no JSON object is skipped
+    // ast-grep-ignore: no-catch-return-silently -- specs/agent-tool.md#resume: a line that is no JSON object is skipped, and no failure is reported for it
   } catch {
     return;
   }

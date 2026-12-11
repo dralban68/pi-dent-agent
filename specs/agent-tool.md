@@ -810,8 +810,9 @@ cancelled or failed before its first prompt — appends none and leaves the sour
 The host keeps custom entries in the session file and out of the model's context; for a fresh
 session it holds every entry in memory and writes the file only with the first user message.
 
-A line that is not a JSON object is skipped. The persisted model becomes a precedence tier
-([model and thinking](#model-thinking)) unless superseded. A later `resume` so continues with the agent, model and
+A line that is not a JSON object is skipped, and no failure is reported for it. The persisted
+model becomes a precedence tier ([model and thinking](#model-thinking)) unless superseded. A later
+`resume` so continues with the agent, model and
 thinking the session last ran with. The
 continuation appends to the source session file in place
 under its existing session ID: history is never copied and never rewritten, and later `resume`

@@ -335,19 +335,21 @@ export class BillingService {
 
   private onChanged(payload: unknown): void {
     if (this.shut) return;
+    let named: unknown[] | undefined;
     try {
       if (typeof payload !== "object" || payload === null) return;
-      const named = Reflect.get(payload, "providers");
-      if (!Array.isArray(named)) return;
-      if (this.pollPromise) this.changeDuringPoll = true;
-      else if (this.lastPollNotReady) this.startPoll();
-      const guided = new Set(this.safeGuidanceProviders());
-      for (const provider of named) {
-        if (typeof provider === "string" && guided.has(provider)) this.waitingSet.add(provider);
-      }
-      // ast-grep-ignore: no-catch-return-silently -- specs/billing.md#change-notification: an unreadable payload is ignored
+      const providers: unknown = Reflect.get(payload, "providers");
+      named = Array.isArray(providers) ? providers : undefined;
+      // ast-grep-ignore: no-catch-return-silently -- specs/billing.md#change-notification: a payload that is no notification is ignored
     } catch {
       return;
+    }
+    if (named === undefined) return;
+    if (this.pollPromise) this.changeDuringPoll = true;
+    else if (this.lastPollNotReady) this.startPoll();
+    const guided = new Set(this.safeGuidanceProviders());
+    for (const provider of named) {
+      if (typeof provider === "string" && guided.has(provider)) this.waitingSet.add(provider);
     }
     this.startCachedQuery();
   }

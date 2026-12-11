@@ -87,7 +87,7 @@ A record MUST NOT carry the task text or the settled result text.
 - A record that is not a JSON object, whose `taskId` does not equal the file's `<taskId>`, whose
   `sessionPath` is not a string, whose `status` is not `running` while `settledAt` is absent, or
   whose fields are otherwise not of the declared types MUST be skipped: no row is inserted and no
-  failure is reported.
+  failure is reported. A record file that cannot be read is skipped the same way.
 - Rebuilt rows MUST be inserted in ascending `taskId` order and MUST NOT delete the records.
 - A rebuild MUST skip a record whose `taskId` is already a row of the task registry.
 - A rebuild changes the task ledger per [task-ledger.md, rebuild](task-ledger.md#rebuild).
