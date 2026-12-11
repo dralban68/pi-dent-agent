@@ -120,15 +120,50 @@ test("a row inherits every tag of its parent row, at any depth and without the l
     "the run's row carries no tags, so neither does its nested call",
   );
 
-  // A resume is a new row: it takes tags by these rules, not from the row it continues.
-  const resumed = root.register({
+  // A row of the same registry beside the tagged one, neither nested nor by a plugin UI tool
+  // call, takes none of its tags.
+  const sibling = root.register({
     kind: "agent",
     cohort: "c",
-    label: "resumed",
+    label: "sibling",
     background: true,
     toolCallId: "call-other",
   });
-  assert.deepEqual(resumed.tags, {}, "the continued row's tags are not copied");
+  assert.deepEqual(sibling.tags, {}, "a row beside a tagged row is untagged");
+});
+
+test("a parent row's tags win over the host tags of the plugin UI tool call that registers the row", async () => {
+  const scope = mainScope();
+  const root = scopedRegistry(scope);
+  const otherTags: TaskTags = { "dent.plugin": "other", "dent.ui": "ui-0" };
+  const tagged = await registerInUiCall(otherTags, (toolCallId) =>
+    root.register({
+      toolCallId,
+      kind: "agent",
+      cohort: "c",
+      label: "tagged parent",
+      background: true,
+    }),
+  );
+  const untagged = root.register({ kind: "agent", cohort: "c", label: "plain", background: true });
+
+  for (const [parent, expected] of [
+    [tagged, otherTags],
+    [untagged, {}],
+  ] as const) {
+    const child = scopedRegistry(childScope(scope, parent, () => "/work"));
+    root.attach(parent, child);
+    const row = await registerInUiCall(pluginTags, (toolCallId) =>
+      child.register({
+        toolCallId,
+        kind: "bash",
+        cohort: "c",
+        label: "in the call",
+        background: true,
+      }),
+    );
+    assert.deepEqual(row.tags, expected, `the tags of the ${parent.label} row`);
+  }
 });
 
 test("a row without a parent takes the host tags of the plugin UI tool call that registers it, and only it", async () => {
