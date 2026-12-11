@@ -909,3 +909,140 @@ test("specs/plugin.md#shape: an invalid plugins empties the whole dependencies m
     });
   });
 });
+
+test("specs/plugin.md#plugin-dependencies: a plugin version that is not a string is refused in its JSON form", () => {
+  withFixture((fixture) => {
+    for (const version of [7, null, { v: 1 }, ["1.0.0"]]) {
+      const manifestPath = writePlugin(fixture.cwd, "app", {
+        name: "app",
+        dependencies: { plugins: { docs: version } },
+      });
+      const reason = `plugins: "docs" has the version ${JSON.stringify(version)}, which is neither an exact version nor "*"`;
+      const { diagnostics, inventory } = inspect(fixture.cwd);
+      assert.deepEqual(
+        diagnostics.map((diagnostic) => diagnostic.message),
+        [ignoredMessage(manifestPath, reason)],
+        `rejected version ${JSON.stringify(version)}`,
+      );
+      assert.deepEqual(admitted(inventory).dependencies, {
+        packages: [],
+        programs: null,
+        plugins: [],
+        problem: reason,
+      });
+    }
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: plugins that is null is not an object", () => {
+  withFixture((fixture) => {
+    const manifestPath = writePlugin(fixture.cwd, "nul", {
+      name: "nul",
+      dependencies: { plugins: null },
+    });
+    const reason = "plugins is not an object";
+    const { diagnostics, inventory } = inspect(fixture.cwd);
+    assert.deepEqual(
+      diagnostics.map((diagnostic) => diagnostic.message),
+      [ignoredMessage(manifestPath, reason)],
+    );
+    assert.deepEqual(admitted(inventory).dependencies, {
+      packages: [],
+      programs: null,
+      plugins: [],
+      problem: reason,
+    });
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: a repeated plugins key keeps its first position and takes its last value", () => {
+  withFixture((fixture) => {
+    const manifest = writePlugin(fixture.cwd, "dup", { name: "dup" });
+    writeFileSync(
+      manifest,
+      '{"name":"dup","dependencies":{"plugins":{"a":"latest","a":"*"}}}',
+      "utf8",
+    );
+    const accepted = inspect(fixture.cwd);
+    assert.deepEqual(accepted.diagnostics, []);
+    assert.deepEqual(admitted(accepted.inventory).dependencies.plugins, [
+      { namespace: "a", version: "*" },
+    ]);
+    writeFileSync(
+      manifest,
+      '{"name":"dup","dependencies":{"plugins":{"a":"*","a":"latest"}}}',
+      "utf8",
+    );
+    const reason =
+      'plugins: "a" has the version "latest", which is neither an exact version nor "*"';
+    const refused = inspect(fixture.cwd);
+    assert.deepEqual(
+      refused.diagnostics.map((diagnostic) => diagnostic.message),
+      [ignoredMessage(manifest, reason)],
+    );
+    assert.deepEqual(admitted(refused.inventory).dependencies, {
+      packages: [],
+      programs: null,
+      plugins: [],
+      problem: reason,
+    });
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: a __proto__ namespace with `*` is a valid entry listed in the inventory", () => {
+  withFixture((fixture) => {
+    const manifest = writePlugin(fixture.cwd, "proto", { name: "proto" });
+    writeFileSync(
+      manifest,
+      '{"name":"proto","dependencies":{"plugins":{"__proto__":"*"}}}',
+      "utf8",
+    );
+    const { diagnostics, inventory } = inspect(fixture.cwd);
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(admitted(inventory).dependencies, {
+      packages: [],
+      programs: null,
+      plugins: [{ namespace: "__proto__", version: "*" }],
+      problem: null,
+    });
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: plugins entries are listed in UTF-16 code unit order", () => {
+  withFixture((fixture) => {
+    writePlugin(fixture.cwd, "sorted", {
+      name: "sorted",
+      dependencies: {
+        plugins: { "\uFFFF": "*", "\u{1F600}": "*", z: "*", "\u00E9": "*" },
+      },
+    });
+    const { diagnostics, inventory } = inspect(fixture.cwd);
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(
+      admitted(inventory).dependencies.plugins.map((entry) => entry.namespace),
+      ["z", "\u00E9", "\u{1F600}", "\uFFFF"],
+    );
+  });
+});
+
+test("specs/plugin.md#plugin-dependencies: a namespace in a diagnostic is its JSON string, quotes escaped", () => {
+  withFixture((fixture) => {
+    const manifestPath = writePlugin(fixture.cwd, "quote", {
+      name: "quote",
+      dependencies: { plugins: { 'q"x': "latest" } },
+    });
+    const { diagnostics, inventory } = inspect(fixture.cwd);
+    assert.equal(diagnostics.length, 1);
+    const message = must(diagnostics[0]).message;
+    assert.ok(
+      message.startsWith(
+        `plugins: ${manifestPath}: invalid dependencies ignored: plugins: "q\\"x" has the version`,
+      ),
+      message,
+    );
+    assert.equal(
+      admitted(inventory).dependencies.problem,
+      'plugins: "q\\"x" has the version "latest", which is neither an exact version nor "*"',
+    );
+  });
+});
