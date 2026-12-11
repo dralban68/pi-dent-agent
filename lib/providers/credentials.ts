@@ -12,8 +12,10 @@ export async function checkProviderCredentials(
   signal?: AbortSignal,
 ): Promise<{ missing: boolean; warning?: string }> {
   try {
+    signal?.throwIfAborted();
     if (model.api === VIRTUAL_MODEL_API) return { missing: false };
     const registry = await getRegistry();
+    signal?.throwIfAborted();
     if (
       !registry?.getProvider ||
       !registry.getAvailableOfType ||
@@ -43,6 +45,7 @@ export async function checkProviderCredentials(
       model.provider,
       signal ? { signal } : undefined,
     );
+    signal?.throwIfAborted();
     return {
       missing:
         available.length === 0 &&
@@ -50,6 +53,7 @@ export async function checkProviderCredentials(
         !registry.hasConfiguredAuth(model),
     };
   } catch (error) {
+    if (signal?.aborted) return { missing: false };
     return {
       missing: false,
       warning: `Could not check credentials for ${model.provider}: ${errorMessage(error)}`,
