@@ -48,6 +48,9 @@ script execution and termination by [script-tool.md](script-tool.md).
     imposes no payload cap on incoming `run` `data`),
   - the bundled packages and host packages available, host-package problems being diagnostics
     instead of `stderr` lines ([script-tool.md, execution model](script-tool.md#execution-model)),
+  - a failure to start the Windows forced termination ([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery))
+    reported as one `warning` diagnostic `plugin-ui: <namespace>: <failure>` instead of through a
+    session's warning channel,
   - no time limit,
   - tool functions per [tool functions](#tool-functions), or the `tools` supplied by a run override ([extension event seam](#extension-event-seam)),
   - `dent.state` per [plugin-state.md, the `dent.state` binding](plugin-state.md#dent-state) (using the override's
