@@ -295,11 +295,14 @@ export default function (pi: ExtensionAPI) {
   let currentSessionKind: SessionKind | undefined;
   // specs/bash-tool.md#execution-model: one settings reader per boot window, shared by the main session's
   // Bash and every child session's, so each unreadable file is reported once per boot window.
+  // The session's project trust, read at each call: an untrusted project's settings file supplies
+  // neither setting (specs/bash-tool.md#execution-model).
   const bashSettings = (cwd: string) =>
     readBashSettings(
       cwd,
       (message) => reportDiagnostic({ level: "warning", message }),
       window.settingsWarnings,
+      currentProjectTrusted,
     );
   // One per main session: every dispatch, child and Fleet query of it adds to this tally
   // (specs/agent-tool.md#usage), whose status line follows it while an interactive TUI is open.
@@ -359,6 +362,7 @@ export default function (pi: ExtensionAPI) {
       usageTally,
       ledger: ledgerScope,
       liveCatalog,
+      projectTrusted: () => currentProjectTrusted,
     },
   );
   const cohorts = new CohortTracker();

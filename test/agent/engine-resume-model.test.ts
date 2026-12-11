@@ -490,6 +490,37 @@ test("a suffix and the persisted level on the persisted model still win over the
 
 // --- specs/agent-tool.md#recovery item 3: a refusal whose recovery cannot run keeps the refusal text ---
 
+// specs/agent-tool.md#model-thinking: the run level's default comes from the child's settings, read
+// with the session's trust, so an untrusted project's defaultThinkingLevel does not apply.
+test("a bare resume's default level ignores an untrusted project's settings file", async () => {
+  const { root, sessionFile } = newRoot();
+  mkdirSync(join(root, ".pi"), { recursive: true });
+  writeFileSync(
+    join(root, ".pi", "settings.json"),
+    JSON.stringify({ defaultThinkingLevel: "high" }),
+  );
+  const host = makeHost(sessionFile, root);
+  const engine = new DispatchEngine(
+    boot(),
+    () => undefined,
+    undefined,
+    undefined,
+    undefined,
+    engineDeps({ projectTrusted: () => false }),
+  );
+  const source = await freshSession(engine, host, modelA);
+
+  faux.setResponses([() => fauxAssistantMessage("second")]);
+  const resumed = await engine.dispatch({
+    toolCallId: "call-resume",
+    params: { prompt: "P", task: "go", resume: source, model: modelB },
+    host,
+    cohortId: "cohort-1",
+  });
+  assert.equal(textOf(resumed), "second", textOf(resumed));
+  assert.equal(recordOf(resumed).model, `${modelB}:medium`, JSON.stringify(recordOf(resumed)));
+});
+
 test("a refusal with recovery bound 0 fails with the refusal as its error text", async () => {
   const refusal = "I cannot assist with that request.";
   faux.setResponses([() => fauxAssistantMessage(refusal)]);
