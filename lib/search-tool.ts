@@ -39,7 +39,12 @@ import {
   type SessionRead,
   type TranscriptItem,
 } from "./session-transcript.ts";
-import { openSessionIndex, type CatchUpContinuation, type IndexItemRow } from "./session-index.ts";
+import {
+  openSessionIndex,
+  type CatchUpContinuation,
+  type IndexItemRow,
+  type SessionIndex,
+} from "./session-index.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
 import {
   abortedResult,
@@ -1221,6 +1226,36 @@ function rowAddress(sessionKey: string, row: IndexItemRow): string {
   return addressOf(sessionKey, row.entryId, row.part === "" ? undefined : row.part);
 }
 
+/** The neighbours of one side of an addressed row, or the failure that ends the `get` read (specs/search-tool.md#get). */
+type NeighboursRead =
+  | { kind: "neighbours"; neighbours: Neighbour[] }
+  | { kind: "failure"; failure: IndexedItem };
+
+/** The neighbours among `rows`, read from the index, or the failure that ends the read (specs/search-tool.md#get). */
+function indexNeighbours(
+  call: Call,
+  index: SessionIndex,
+  cover: Cover,
+  rows: readonly IndexItemRow[],
+  onLineage: (row: IndexItemRow) => boolean,
+): NeighboursRead {
+  const neighbours: Neighbour[] = [];
+  for (const other of rows) {
+    const neighbour = index.readItem(other);
+    refreshIndexState(call);
+    if (neighbour.status === "stale")
+      return { kind: "failure", failure: { kind: "stale", row: other } };
+    if (neighbour.status !== "item") return { kind: "failure", failure: { kind: "unreadable" } };
+    neighbours.push({
+      item: neighbour.item,
+      onLineage: onLineage(other),
+      address: rowAddress(cover.session.key, other),
+      sessionKey: cover.session.key,
+    });
+  }
+  return { kind: "neighbours", neighbours };
+}
+
 /** The addressed item from the index (specs/search-tool.md#get). */
 function addressedFromIndex(call: Call, cover: Cover, address: ItemAddress): IndexedItem {
   const index = call.index;
@@ -1276,34 +1311,28 @@ function addressedFromIndex(call: Call, cover: Cover, address: ItemAddress): Ind
     lineage === undefined ? other.lineage : lineage.has(other.entryId);
   const rows = listed.value.filter((other) => other.offset + other.bytes + 1 <= size);
   const position = rows.findIndex((other) => other.itemId === row.itemId);
-  const before: Neighbour[] = [];
-  const after: Neighbour[] = [];
   const context = call.settings.context;
+  let before: Neighbour[] = [];
+  let after: Neighbour[] = [];
   if (position >= 0 && context > 0) {
-    for (const other of rows.slice(Math.max(0, position - context), position)) {
-      const neighbour = index.readItem(other);
-      refreshIndexState(call);
-      if (neighbour.status === "stale") return { kind: "stale", row: other };
-      if (neighbour.status !== "item") return { kind: "unreadable" };
-      before.push({
-        item: neighbour.item,
-        onLineage: onLineage(other),
-        address: rowAddress(cover.session.key, other),
-        sessionKey: cover.session.key,
-      });
-    }
-    for (const other of rows.slice(position + 1, position + 1 + context)) {
-      const neighbour = index.readItem(other);
-      refreshIndexState(call);
-      if (neighbour.status === "stale") return { kind: "stale", row: other };
-      if (neighbour.status !== "item") return { kind: "unreadable" };
-      after.push({
-        item: neighbour.item,
-        onLineage: onLineage(other),
-        address: rowAddress(cover.session.key, other),
-        sessionKey: cover.session.key,
-      });
-    }
+    const beforeRead = indexNeighbours(
+      call,
+      index,
+      cover,
+      rows.slice(Math.max(0, position - context), position),
+      onLineage,
+    );
+    if (beforeRead.kind === "failure") return beforeRead.failure;
+    before = beforeRead.neighbours;
+    const afterRead = indexNeighbours(
+      call,
+      index,
+      cover,
+      rows.slice(position + 1, position + 1 + context),
+      onLineage,
+    );
+    if (afterRead.kind === "failure") return afterRead.failure;
+    after = afterRead.neighbours;
   }
   const partner = partnerRow(rows, row);
   return {
@@ -1320,6 +1349,16 @@ function addressedFromIndex(call: Call, cover: Cover, address: ItemAddress): Ind
   };
 }
 
+/** The neighbours among a slice of a direct read's items, in file order (specs/search-tool.md#get). */
+function readNeighbours(cover: Cover, items: readonly TranscriptItem[]): Neighbour[] {
+  return items.map((item) => ({
+    item,
+    onLineage: cover.onLineage?.has(item.entryId) === true,
+    address: formatItemAddress(itemAddress(cover.session.key, item)),
+    sessionKey: cover.session.key,
+  }));
+}
+
 /** The addressed item from a direct read of its session (specs/search-tool.md#get). */
 function addressedFromRead(call: Call, cover: Cover, address: ItemAddress): Addressed | undefined {
   const items = cover.items ?? [];
@@ -1333,25 +1372,11 @@ function addressedFromRead(call: Call, cover: Cover, address: ItemAddress): Addr
     (other) => other.entryId === item.entryId && other.part === item.part,
   );
   const context = call.settings.context;
-  const before: Neighbour[] = [];
-  const after: Neighbour[] = [];
+  let before: Neighbour[] = [];
+  let after: Neighbour[] = [];
   if (position >= 0 && context > 0) {
-    for (const other of ordered.slice(Math.max(0, position - context), position)) {
-      before.push({
-        item: other,
-        onLineage: cover.onLineage?.has(other.entryId) === true,
-        address: formatItemAddress(itemAddress(cover.session.key, other)),
-        sessionKey: cover.session.key,
-      });
-    }
-    for (const other of ordered.slice(position + 1, position + 1 + context)) {
-      after.push({
-        item: other,
-        onLineage: cover.onLineage?.has(other.entryId) === true,
-        address: formatItemAddress(itemAddress(cover.session.key, other)),
-        sessionKey: cover.session.key,
-      });
-    }
+    before = readNeighbours(cover, ordered.slice(Math.max(0, position - context), position));
+    after = readNeighbours(cover, ordered.slice(position + 1, position + 1 + context));
   }
   const partner = pairedItem(item, ordered);
   return {
