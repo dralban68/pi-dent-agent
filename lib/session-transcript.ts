@@ -512,14 +512,7 @@ export function entryItems(entry: TranscriptEntryRef): TranscriptItem[] {
   }
   if (type === "compaction") {
     return listOf(
-      buildItem(entry, {
-        kind: "summary",
-        part: undefined,
-        text: stringOf(value.summary) ?? "",
-        label: undefined,
-        toolCallId: undefined,
-        isError: false,
-      }),
+      buildItem(entry, textFields("summary", undefined, stringOf(value.summary) ?? "")),
     );
   }
   return [];
@@ -628,28 +621,10 @@ function messageItems(entry: TranscriptEntryRef, message: unknown): TranscriptIt
   if (!isPlainObject(message)) return [];
   const role = message.role;
   if (role === "user") {
-    return listOf(
-      buildItem(entry, {
-        kind: "user",
-        part: undefined,
-        text: contentText(message.content),
-        label: undefined,
-        toolCallId: undefined,
-        isError: false,
-      }),
-    );
+    return listOf(buildItem(entry, textFields("user", undefined, contentText(message.content))));
   }
   if (role === "system") {
-    return listOf(
-      buildItem(entry, {
-        kind: "system",
-        part: undefined,
-        text: systemPromptText(message),
-        label: undefined,
-        toolCallId: undefined,
-        isError: false,
-      }),
-    );
+    return listOf(buildItem(entry, textFields("system", undefined, systemPromptText(message))));
   }
   if (role === "toolResult") {
     return listOf(
@@ -679,31 +654,14 @@ function assistantItems(
       if (!isPlainObject(element)) continue;
       const part = String(index);
       const type = element.type;
-      if (type === "text") {
+      if (type === "text" || type === "thinking") {
+        const source = type === "text" ? element.text : element.thinking;
         pushItem(
           items,
-          buildItem(entry, {
-            kind: "assistant",
-            part,
-            text: stringOf(element.text) ?? "",
-            label: undefined,
-            toolCallId: undefined,
-            isError: false,
-          }),
-        );
-        continue;
-      }
-      if (type === "thinking") {
-        pushItem(
-          items,
-          buildItem(entry, {
-            kind: "thinking",
-            part,
-            text: stringOf(element.thinking) ?? "",
-            label: undefined,
-            toolCallId: undefined,
-            isError: false,
-          }),
+          buildItem(
+            entry,
+            textFields(type === "text" ? "assistant" : "thinking", part, stringOf(source) ?? ""),
+          ),
         );
         continue;
       }
@@ -724,19 +682,14 @@ function assistantItems(
   }
   const errorMessage = stringOf(message.errorMessage);
   if (errorMessage !== undefined) {
-    pushItem(
-      items,
-      buildItem(entry, {
-        kind: "error",
-        part: "error",
-        text: errorMessage,
-        label: undefined,
-        toolCallId: undefined,
-        isError: false,
-      }),
-    );
+    pushItem(items, buildItem(entry, textFields("error", "error", errorMessage)));
   }
   return items;
+}
+
+/** The fields of a text-only item: no tool call and no failure (specs/session-transcript.md#transcript-items). */
+function textFields(kind: ItemKind, part: string | undefined, text: string): ItemFields {
+  return { kind, part, text, label: undefined, toolCallId: undefined, isError: false };
 }
 
 /**
