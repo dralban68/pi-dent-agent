@@ -2587,7 +2587,7 @@ function stampOf(path: string): FileStamp | undefined {
 function statFile(path: string): Stats | undefined {
   try {
     return statSync(path);
-    // ast-grep-ignore: no-catch-return-silently -- specs/session-index.md#catch-up: a file that cannot be read has no catch-up, and no failure is reported for the read
+    // ast-grep-ignore: no-catch-return-silently -- undefined reads as absent for every caller: specs/session-index.md#catch-up for catch-up, and tryOpen and the index prune treat the file as gone
   } catch {
     return;
   }

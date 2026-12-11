@@ -31,7 +31,12 @@ rule:
                               - kind: "false"
                               - kind: number
                               - kind: string
-                              - kind: template_string
+                              # A template that interpolates (the error, as a rule) is a report.
+                              - all:
+                                  - kind: template_string
+                                  - not:
+                                      has:
+                                        kind: template_substitution
         # Nothing else in the block: the statement is its first and last non-comment child.
         - nthChild:
             position: 1

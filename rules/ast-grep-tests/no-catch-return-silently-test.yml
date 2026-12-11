@@ -29,6 +29,13 @@ valid:
       return fail("work failed");
     }
   - |
+    // The returned text carries the error: a report.
+    try {
+      work();
+    } catch (error) {
+      return `work failed: ${String(error)}`;
+    }
+  - |
     try {
       work();
     } catch (error) {
