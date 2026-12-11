@@ -195,7 +195,23 @@ payload cap is 262,144 bytes.
   timeout carries `code: "mcp-registration-timeout"` and, when the status read named the owning
   server, that `server`. Each such rejection is the run's MCP failure ([ui feed](#ui-feed)).
 - Tool calls made by a plugin UI call write no tool log. Tasks dispatched through `Agent` or
-  `Bash` register in the session's task registry as usual.
+  `Bash` register in the session's task registry as usual, and carry the host tags of the call.
+- Every task row a tool call of a plugin UI call registers MUST carry these host tags
+  ([task-registry.md, tags](task-registry.md#tags)), taken from the call's [`run`](#run) request:
+
+  | Key           | Value                                |
+  | ------------- | ------------------------------------ |
+  | `dent.plugin` | The request's `namespace`, verbatim. |
+  | `dent.script` | The request's `path`, verbatim.      |
+  | `dent.ui`     | The request's `id`, verbatim.        |
+  | `dent.root`   | The request's `root`, verbatim.      |
+
+  The tags do not depend on the call's outcome: a background task that outlives its plugin UI
+  call, or survives [`cancel`](#cancel), keeps them. A task a plugin UI call does not register
+  carries none: not a task a `Schedule` entry sends, even when a plugin UI call created that
+  entry, and not a task started by the replacement `tools` of a run override
+  ([extension event seam](#extension-event-seam)), which are the override's own.
+
 - On settlement (normal completion, `/dent-ui cancel`, or `session_shutdown`), every in-flight
   tool call's abort signal MUST be aborted ([script-tool.md, calling a tool](script-tool.md#calling-tool)). A
   foreground `Agent` or `Bash` call aborts with that signal; a task dispatched with

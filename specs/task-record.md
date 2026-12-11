@@ -14,18 +14,19 @@ A task record is one file named `<taskId>.task.json` in the dispatching session'
 ([agent-tool.md, child session](agent-tool.md#child-session)), where `<taskId>` is the task's task ID. It is a
 JSON object:
 
-| Field         | Type                                                  | Contract                                                                                                                                                      |
-| ------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `taskId`      | string                                                | Task ID; MUST equal the record file's `<taskId>`.                                                                                                             |
-| `agent`       | string                                                | Agent identity of the dispatch.                                                                                                                               |
-| `label`       | string                                                | The task row's `label`.                                                                                                                                       |
-| `model`       | string?                                               | Canonical serialization of the dispatch plan's model, when the row records one.                                                                               |
-| `cohort`      | string                                                | The task row's cohort ID.                                                                                                                                     |
-| `startedAt`   | number                                                | Registration time, milliseconds since the Unix epoch.                                                                                                         |
-| `sessionPath` | string                                                | Absolute path of the child session file.                                                                                                                      |
-| `status`      | `"running" \| "completed" \| "failed" \| "cancelled"` | `running` until the task settles; the terminal value once settled. A task record's `status` is never `interrupted` ([task.md, lifecycle](task.md#lifecycle)). |
-| `settledAt`   | number?                                               | Settlement time, milliseconds since the Unix epoch; present once settled.                                                                                     |
-| `resultPath`  | string?                                               | Present once settled with a result spill ([agent-tool.md, result contract](agent-tool.md#result-contract)).                                                   |
+| Field         | Type                                                  | Contract                                                                                                                                                                       |
+| ------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `taskId`      | string                                                | Task ID; MUST equal the record file's `<taskId>`.                                                                                                                              |
+| `agent`       | string                                                | Agent identity of the dispatch.                                                                                                                                                |
+| `label`       | string                                                | The task row's `label`.                                                                                                                                                        |
+| `model`       | string?                                               | Canonical serialization of the dispatch plan's model, when the row records one.                                                                                                |
+| `cohort`      | string                                                | The task row's cohort ID.                                                                                                                                                      |
+| `startedAt`   | number                                                | Registration time, milliseconds since the Unix epoch.                                                                                                                          |
+| `sessionPath` | string                                                | Absolute path of the child session file.                                                                                                                                       |
+| `status`      | `"running" \| "completed" \| "failed" \| "cancelled"` | `running` until the task settles; the terminal value once settled. A task record's `status` is never `interrupted` ([task.md, lifecycle](task.md#lifecycle)).                  |
+| `settledAt`   | number?                                               | Settlement time, milliseconds since the Unix epoch; present once settled.                                                                                                      |
+| `resultPath`  | string?                                               | Present once settled with a result spill ([agent-tool.md, result contract](agent-tool.md#result-contract)).                                                                    |
+| `tags`        | object?                                               | The task row's `tags` ([task-registry.md, tags](task-registry.md#tags)), written when the row has tags. A record without it rebuilds a row without tags ([rebuild](#rebuild)). |
 
 A record MUST NOT carry the task text or the settled result text.
 
@@ -79,14 +80,17 @@ A record MUST NOT carry the task text or the settled result text.
 - For a record with `status: "running"`, the inserted row MUST have `status` `"interrupted"`,
   `kind` `"agent"`, `background` `true`, `settledAt` the rebuild time, `consumed` `false`,
   `orphan` `false`, empty `progress`, `browserKill` `false`, no `result`, no `resultPath`, and the
-  record's `taskId`, `agent`, `label`, `model`, `cohort`, `startedAt`, and `sessionPath`.
+  record's `taskId`, `agent`, `label`, `model`, `cohort`, `startedAt`, `sessionPath`, and `tags`,
+  or `tags` `{}` when the record has none.
 - For a record with a terminal `status`, the inserted row MUST have that status, `kind` `"agent"`,
   `background` `true`, `settledAt` and `resultPath` from the record, `consumed` `false`,
   `orphan` `false`, empty `progress`, `browserKill` `false`, no `result`, and the record's `taskId`,
-  `agent`, `label`, `model`, `cohort`, `startedAt`, and `sessionPath`.
+  `agent`, `label`, `model`, `cohort`, `startedAt`, `sessionPath`, and `tags`, or `tags` `{}` when
+  the record has none.
 - A record that is not a JSON object, whose `taskId` does not equal the file's `<taskId>`, whose
-  `sessionPath` is not a string, whose `status` is not `running` while `settledAt` is absent, or
-  whose fields are otherwise not of the declared types MUST be skipped: no row is inserted and no
+  `sessionPath` is not a string, whose `status` is not `running` while `settledAt` is absent,
+  whose `tags` is not an object whose keys are tag keys and whose values are strings, or whose
+  fields are otherwise not of the declared types MUST be skipped: no row is inserted and no
   failure is reported. A record file that cannot be read is skipped the same way.
 - Rebuilt rows MUST be inserted in ascending `taskId` order and MUST NOT delete the records.
 - A rebuild MUST skip a record whose `taskId` is already a row of the task registry.
