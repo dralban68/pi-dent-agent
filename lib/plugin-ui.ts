@@ -24,7 +24,8 @@ import {
   selectTools,
   toolDeclarations,
 } from "./script-tool-types.ts";
-import { errorCode, errorMessage, isPlainObject, toJsonObject } from "./util.ts";
+import { errorCode, errorMessage, isPlainObject } from "./util.ts";
+import { toJsonObject } from "./json.ts";
 import type { PluginUiToolProxy } from "./plugin-ui-proxy.ts";
 import { isMcpServerToolName } from "./mcp/names.ts";
 import { mcpFailureFields, type McpFailure, type McpStatusProbe } from "./plugin-ui/mcp-failure.ts";

@@ -1444,7 +1444,7 @@ export function classifyAttempt(
   }
   // specs/agent-tool.md#recovery: the prompt's error message precedes the committed error; a
   // transient message classifies `auto-resume`, any other error is not recovered.
-  const transientFailure = (message: string): AttemptOutcome => ({
+  const attemptFailure = (message: string): AttemptOutcome => ({
     status: "failed",
     stopReason: "error",
     failureCode: "execution-error",
@@ -1453,8 +1453,8 @@ export function classifyAttempt(
     finalText,
     retry: isTransient(message) ? "auto-resume" : undefined,
   });
-  if (promptError !== undefined) return transientFailure(promptError);
-  if (committedError !== undefined) return transientFailure(committedError);
+  if (promptError !== undefined) return attemptFailure(promptError);
+  if (committedError !== undefined) return attemptFailure(committedError);
   if (candidate) {
     const stopReason = mapStopReason(candidate.stopReason);
     if (stopReason === "stop") {
