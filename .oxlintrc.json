@@ -139,7 +139,7 @@
     {
       "files": ["lib/bash-tool.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 756, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 754, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

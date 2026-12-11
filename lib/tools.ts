@@ -36,7 +36,7 @@ import {
   parsedModelGuidance,
 } from "./model-guidance.ts";
 import { mergedObject } from "./config.ts";
-import { lookupPlugin } from "./lookup.ts";
+import { lookupPlugin } from "./plugin-catalog.ts";
 import {
   type FleetCoordinator,
   type FleetSessionRecord,

@@ -9,26 +9,24 @@ import { Type, type Static } from "typebox";
 import type { ToolResult } from "./engine.ts";
 import type { HostSession } from "./host.ts";
 import type { BashTaskRow } from "./registry.ts";
-import {
-  type BackgroundToolDeps,
-  settledResult,
-  settleInBackground,
-  settleRunRow,
-} from "./background.ts";
 import { resolveCwdParam } from "./cwd-param.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { renderCardCall } from "./tool-card.ts";
 import {
-  LINE_CHARACTERS,
+  type BackgroundToolDeps,
+  failureReporter,
   isFileRedirected,
   killTreeWindows,
   labelFallback,
+  LINE_CHARACTERS,
   omissionNote,
   pointCount,
   prefixPoints,
-  failureReporter,
   rejectCall,
   renderToolCardResult,
+  settledResult,
+  settleInBackground,
+  settleRunRow,
   signalGroup,
   textError,
 } from "./tool-common.ts";

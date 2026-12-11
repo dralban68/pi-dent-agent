@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import type { ToolResult } from "./engine.ts";
+import type { HostSession } from "./host.ts";
 import type { TaskRegistry } from "./registry.ts";
-import type { TaskRow } from "./task-row.ts";
+import type { SettleStatus, TaskRow } from "./task-row.ts";
 import { renderCardResult, type CardContext, type CardTheme } from "./tool-card.ts";
 import { errorMessage, firstLine } from "./util.ts";
 
@@ -277,13 +278,63 @@ export function rejectCall(registry: TaskRegistry, row: TaskRow, message: string
 }
 
 /** Settle a background run whose promise failed, so no rejection escapes. */
-export function settleBackgroundFailure(
+function settleBackgroundFailure(
   registry: TaskRegistry,
   row: TaskRow,
   tool: "Bash" | "Script",
   error: unknown,
 ): void {
   registry.settle(row, { status: "failed", result: `${tool} error: ${errorMessage(error)}` });
+}
+
+/** The foreground result of a settled run: its text, its details, and `isError` when the run failed. */
+export function settledResult(
+  text: string,
+  details: Record<string, unknown>,
+  isError: boolean,
+): ToolResult {
+  return { content: [{ type: "text", text }], details, ...(isError ? { isError: true } : {}) };
+}
+
+/** Settle a finished run's row with its status, result text and output path. */
+export function settleRunRow(
+  registry: TaskRegistry,
+  row: TaskRow,
+  status: SettleStatus,
+  result: string,
+  resultPath: string,
+): void {
+  registry.settle(row, { status, result, resultPath });
+}
+
+/** The dependencies the Bash and Script tools share: the registry, the host and the call's environment. */
+export interface BackgroundToolDeps {
+  registry: () => TaskRegistry;
+  hostProvider: () => HostSession | undefined;
+  cohortFor: (toolCallId: string) => string;
+  /**
+   * The agent directory of the session that invokes the task (specs/agent-tool.md#child-session); the output file goes under its `output/` (specs/script-tool.md#timeout-delivery).
+   */
+  agentDir: (host: HostSession) => string;
+  /** Extra environment variables for the run, merged over the base environment (never mutating it). */
+  extraEnv?: () => Record<string, string> | undefined;
+}
+
+/**
+ * Settle a background run with `settle` once `promise` resolves; a failure settles the row as failed,
+ * so no rejection escapes.
+ */
+export function settleInBackground<T>(
+  promise: Promise<T>,
+  registry: TaskRegistry,
+  row: TaskRow,
+  tool: "Bash" | "Script",
+  settle: (outcome: T) => void,
+): void {
+  void promise.then(settle).catch((error: unknown) => {
+    // No unhandled rejection from a background run.
+    settleBackgroundFailure(registry, row, tool, error);
+  });
 }
 
 /** The result card of a `Bash` or `Script` call (tool-card.md). */
