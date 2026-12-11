@@ -381,3 +381,27 @@ test("a plain cancel is no browser kill and adds no notification suffix (specs/t
   registry.cancel(settled, true);
   assert.equal(settled.browserKill, false);
 });
+
+// specs/task-registry.md#registry-changes: a throwing listener is reported once and stops no other.
+test("reports a throwing registry listener and still notifies the others (specs/task-registry.md#registry-changes)", () => {
+  const reported: string[] = [];
+  const registry = new TaskRegistry(
+    () => undefined,
+    undefined,
+    (message) => reported.push(message),
+  );
+  let calls = 0;
+  registry.subscribe(() => {
+    throw new Error("listener boom");
+  });
+  registry.subscribe(() => {
+    throw "not an error";
+  });
+  registry.subscribe(() => calls++);
+  bg(registry, "c");
+  assert.equal(calls, 1);
+  assert.deepEqual(reported, [
+    "task registry listener failed: listener boom",
+    "task registry listener failed: not an error",
+  ]);
+});

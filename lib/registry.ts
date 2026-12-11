@@ -541,9 +541,9 @@ export class TaskRegistry {
       for (const listener of registry.listeners) {
         try {
           listener();
-          // ast-grep-ignore: no-empty-catch -- unreported failure: to fix
-        } catch {
-          // Isolated: the operation and other listeners are unaffected.
+        } catch (error) {
+          // Isolated: the operation and other listeners are unaffected (specs/task-registry.md#registry-changes).
+          registry.report?.(`task registry listener failed: ${errorMessage(error)}`);
         }
       }
       for (const parent of registry.parents) walk(parent);
