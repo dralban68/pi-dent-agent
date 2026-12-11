@@ -28,8 +28,6 @@ export async function checkProviderCredentials(
     const provider = registry.getProvider(model.provider);
     if (
       !provider ||
-      (!provider.auth.apiKey && !provider.auth.oauth) ||
-      provider.auth.apiKey?.check ||
       provider.filterAllModels ||
       provider.filterModels ||
       !(provider.getAllModels?.() ?? provider.getModels()).some(

@@ -349,15 +349,18 @@ call  >  agent model (static only)  >  persisted (resume source)  >  dispatching
 - While model guidance is active, plan resolution applies the dispatch restriction of
   [model-guidance.md, dispatch restriction](model-guidance.md#dispatch-restriction).
 - Once the rest of the plan is valid, the `Agent` tool MUST check the selected model's provider
-  against the host's current credential state on every call. If the host's live check establishes
-  that the provider requires credentials and none are configured, the tool MUST reject before
+  against the host's current credential state on every call. If the host's pre-prompt auth check
+  would fail, the tool MUST reject before
   starting the child with `provider-not-configured` and the text
   `Agent error: provider-not-configured: no credentials for <provider>; sign in with /login or set its API key`.
   `<provider>` is the selected model's provider ID. The tool MUST reject for missing credentials
   only when the check confirms that result in both the dispatching session's runtime and the
-  runtime the child would use. Absence from the host's available-model
-  snapshot alone does not establish that credentials are missing. Keyless providers, virtual
-  models, and cases the host cannot determine MUST NOT be rejected by this check. If the check
+  runtime the child would use. The host's pre-prompt auth check passes when it already reports
+  configured authentication or its live credential lookup finds an authentication source.
+  Absence from the host's available-model snapshot alone does not establish that credentials are
+  missing. A model whose provider passes the host's pre-prompt auth check MUST NOT be rejected.
+  Extension-registered providers, virtual models, and indeterminate checks MUST NOT cause a
+  credential rejection. If the check
   fails, the tool MUST report `Could not check credentials for <provider>: <error>` to the
   dispatching session and proceed without a credential rejection. The tool MUST NOT report a
   credential-check warning when the check was aborted.
