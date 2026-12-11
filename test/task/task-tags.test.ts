@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { TaskRegistry, type AgentTaskRow } from "../../lib/registry.ts";
-import { hostTagsOf, sortedTags, withHostTags, type TaskTags } from "../../lib/task-tags.ts";
+import { TaskRegistry } from "../../lib/registry.ts";
+import { hostTagsOf, sortedTags, withHostTagCall, type TaskTags } from "../../lib/task-tags.ts";
 import { readRecord, recordFileName, writeRunningRecord } from "../../lib/task-record.ts";
 import { rebuildInterruptedTasks } from "../../lib/task-rebuild.ts";
 import { taskFeedTasks } from "../../lib/task-feed.ts";
@@ -33,6 +33,11 @@ const pluginTags: TaskTags = hostTagsOf({
 
 const reg = (): TaskRegistry => new TaskRegistry(() => undefined);
 
+/** Runs `register` as one tool call of the plugin UI call `ui-1` carrying `tags`, as `Agent` and `Bash` run. */
+function registerInUiCall<R>(tags: TaskTags, register: (toolCallId: string) => R): Promise<R> {
+  return withHostTagCall("ui-1", tags, async (toolCallId) => register(toolCallId));
+}
+
 /** A registry whose rows are filed under `scope`, with the parent-row rules of specs/task-ledger.md#parent-row. */
 function scopedRegistry(scope: LedgerScope): TaskRegistry {
   return new TaskRegistry(() => undefined, undefined, undefined, new LedgerTap(scope), {
@@ -49,13 +54,13 @@ function mainScope(): LedgerScope {
   };
 }
 
-test("register sets the row's tags and no operation changes them (specs/task-registry.md#tags)", () => {
+test("register sets the row's tags and no operation changes them (specs/task-registry.md#tags)", async () => {
   const root = reg();
   const untagged = root.register({ kind: "agent", cohort: "c", label: "a", background: true });
   assert.deepEqual(untagged.tags, {});
 
-  const tagged = withHostTags(pluginTags, () =>
-    root.register({ kind: "bash", cohort: "c", label: "b", background: false }),
+  const tagged = await registerInUiCall(pluginTags, (toolCallId) =>
+    root.register({ toolCallId, kind: "bash", cohort: "c", label: "b", background: false }),
   );
   assert.deepEqual(tagged.tags, pluginTags);
   root.amend(tagged, { label: "renamed" });
@@ -67,20 +72,20 @@ test("register sets the row's tags and no operation changes them (specs/task-reg
   const parent = root.register({ kind: "agent", cohort: "c", label: "p", background: true });
   const child = reg();
   root.attach(parent, child);
-  const nested = withHostTags(pluginTags, () =>
-    child.register({ kind: "script", cohort: "c", label: "s", background: true }),
+  const nested = await registerInUiCall(pluginTags, (toolCallId) =>
+    child.register({ toolCallId, kind: "script", cohort: "c", label: "s", background: true }),
   );
   child.end();
   assert.equal(nested.orphan, true);
   assert.deepEqual(nested.tags, pluginTags);
 });
 
-test("a row inherits every tag of its parent row, at any depth and without the ledger", () => {
+test("a row inherits every tag of its parent row, at any depth and without the ledger", async () => {
   const scope = mainScope();
   const root = scopedRegistry(scope);
   assert.equal(scope.holder.ledger, undefined, "no task ledger is wired");
-  const parent = withHostTags(pluginTags, () =>
-    root.register({ kind: "agent", cohort: "c", label: "p", background: true }),
+  const parent = await registerInUiCall(pluginTags, (toolCallId) =>
+    root.register({ toolCallId, kind: "agent", cohort: "c", label: "p", background: true }),
   );
   assert.deepEqual(parent.tags, pluginTags);
 
@@ -126,49 +131,53 @@ test("a row inherits every tag of its parent row, at any depth and without the l
   assert.deepEqual(resumed.tags, {}, "the continued row's tags are not copied");
 });
 
-test("a row without a parent takes the host tags of the plugin UI call, and none outside one", () => {
+test("a row without a parent takes the host tags of the plugin UI tool call that registers it, and only it", async () => {
   const root = reg();
-  const inside = withHostTags(pluginTags, () => ({
-    agent: root.register({ kind: "agent", cohort: "c", label: "a", background: true }),
-    bash: root.register({ kind: "bash", cohort: "c", label: "b", background: true }),
-    query: root.register({
-      kind: "agent",
-      cohort: "c",
-      label: "q",
-      background: false,
-      fleetQuery: true,
-    }),
-  }));
+  let callId = "";
+  const inside = await registerInUiCall(pluginTags, (toolCallId) => {
+    callId = toolCallId;
+    return {
+      agent: root.register({
+        kind: "agent",
+        cohort: "c",
+        label: "a",
+        background: true,
+        toolCallId,
+      }),
+      bash: root.register({ kind: "bash", cohort: "c", label: "b", background: true, toolCallId }),
+      // Another tool call's row while the plugin UI tool call executes: a turn's, a query's.
+      other: root.register({
+        kind: "agent",
+        cohort: "c",
+        label: "q",
+        background: false,
+        fleetQuery: true,
+        toolCallId: "query-1",
+      }),
+      none: root.register({ kind: "agent", cohort: "c", label: "n", background: true }),
+    };
+  });
+  assert.match(callId, /^ui:ui-1\/\d+$/);
   assert.deepEqual(inside.agent.tags, pluginTags);
   assert.deepEqual(inside.bash.tags, pluginTags);
-  assert.deepEqual(
-    inside.query.tags,
-    pluginTags,
-    "a Fleet query dispatch of the call carries them",
-  );
+  assert.deepEqual(inside.other.tags, {}, "a row another tool call registers carries none");
+  assert.deepEqual(inside.none.tags, {}, "a row no tool call registers carries none");
 
-  const outside = root.register({ kind: "bash", cohort: "c", label: "later", background: true });
-  assert.deepEqual(outside.tags, {}, "a task started later is not in the plugin UI call");
-});
-
-test("a Schedule entry's later task carries no tags", async () => {
-  const root = reg();
-  // The entry a plugin UI call creates runs its prompt in a later turn, outside the call.
-  const due = withHostTags(
-    pluginTags,
-    () => () => root.register({ kind: "agent", cohort: "c", label: "scheduled", background: true }),
-  );
-  const row = await new Promise<AgentTaskRow>((resolve) => {
-    setTimeout(() => resolve(due()), 0);
+  const later = root.register({
+    kind: "bash",
+    cohort: "c",
+    label: "later",
+    background: true,
+    toolCallId: callId,
   });
-  assert.deepEqual(row.tags, {});
+  assert.deepEqual(later.tags, {}, "the tool call's ID carries no tags once the call has ended");
 });
 
-test("the task feed carries tags with keys in ascending code-unit order, absent when none", () => {
+test("the task feed carries tags with keys in ascending code-unit order, absent when none", async () => {
   const root = reg();
   const tags: TaskTags = { "dent.ui": "u", "dent.root": "/r", "b.tag": "2", "a.tag": "1" };
-  withHostTags(tags, () =>
-    root.register({ kind: "agent", cohort: "c", label: "a", background: true }),
+  await registerInUiCall(tags, (toolCallId) =>
+    root.register({ toolCallId, kind: "agent", cohort: "c", label: "a", background: true }),
   );
   root.register({ kind: "bash", cohort: "c", label: "b", background: true });
 
@@ -188,7 +197,7 @@ test("the task feed carries tags with keys in ascending code-unit order, absent 
   );
 });
 
-test("the task detail feed carries the task feed's tags verbatim, and none when not found", () => {
+test("the task detail feed carries the task feed's tags verbatim, and none when not found", async () => {
   const calls: Array<[string, string[] | undefined]> = [];
   const root = reg();
   const feed = new TaskDetailFeed({
@@ -200,8 +209,8 @@ test("the task detail feed carries the task feed's tags verbatim, and none when 
   });
   // A control character in a value stays verbatim (specs/task.md#task-detail-feed).
   const tags: TaskTags = { "dent.plugin": "demo\x07", "dent.script": "scripts/app.ts" };
-  const row = withHostTags(tags, () =>
-    root.register({ kind: "agent", cohort: "c", label: "a", background: true }),
+  const row = await registerInUiCall(tags, (toolCallId) =>
+    root.register({ toolCallId, kind: "agent", cohort: "c", label: "a", background: true }),
   );
   feed.watch(row.taskId);
   const found = JSON.parse(at(must(calls.at(-1))[1] ?? [], 0)) as Record<string, unknown>;

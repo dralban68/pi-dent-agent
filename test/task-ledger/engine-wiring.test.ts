@@ -17,7 +17,7 @@ import type { TaskLedger } from "../../lib/task-ledger.ts";
 import { LedgerHolder, NestedCalls, type LedgerScope } from "../../lib/task-ledger-wiring.ts";
 import { rebuildInterruptedTasks } from "../../lib/task-rebuild.ts";
 import { engineDeps } from "../support/engine-deps.ts";
-import { hostTagsOf, withHostTags } from "../../lib/task-tags.ts";
+import { hostTagsOf, withHostTagCall } from "../../lib/task-tags.ts";
 import { readRecord } from "../../lib/task-record.ts";
 import { must } from "../support/must.ts";
 import { makeBashTool } from "../../lib/bash-tool.ts";
@@ -136,10 +136,14 @@ function mainSession(
 }
 
 let calls = 0;
-function dispatch(main: Main, params: Record<string, unknown>): Promise<ToolResult> {
+function dispatch(
+  main: Main,
+  params: Record<string, unknown>,
+  toolCallId?: string,
+): Promise<ToolResult> {
   calls += 1;
   return main.engine.dispatch({
-    toolCallId: `call-${calls}`,
+    toolCallId: toolCallId ?? `call-${calls}`,
     params: { prompt: "P", ...params } as never,
     host: main.host,
     cohortId: `cohort-${calls}`,
@@ -637,7 +641,11 @@ test("a dispatch inside a plugin UI call writes its host tags and a nested task 
     path: "scripts/app.ts",
     root: "/p/demo",
   });
-  const result = await withHostTags(tags, () => dispatch(main, { task: "HOSTED" }));
+  // The plugin UI tool call registers the outer row; the inner row is registered by the outer
+  // task's own tool call, so it can carry the tags only through its parent row (rule 2).
+  const result = await withHostTagCall("ui-9", tags, (toolCallId) =>
+    dispatch(main, { task: "HOSTED" }, toolCallId),
+  );
   assert.equal(textOf(result), "outer done");
   const outer = must(main.engine.registry.rows[0]);
   await ledger.flushed();
@@ -653,7 +661,7 @@ test("a dispatch inside a plugin UI call writes its host tags and a nested task 
   assert.deepEqual(
     tagRowsOf(path, String(inner.row_id)),
     expected,
-    "the nested task inherits them",
+    "the nested task inherits them from its parent row",
   );
 
   // A resume is a new row and takes tags by the rules, not from the row it continues.
@@ -680,8 +688,8 @@ test("a background task's record carries the tags of the plugin UI call it runs 
     path: "scripts/bg.ts",
     root: "/p/demo",
   });
-  const started = await withHostTags(tags, () =>
-    dispatch(main, { task: "BACKGROUND", background: true }),
+  const started = await withHostTagCall("ui-7", tags, (toolCallId) =>
+    dispatch(main, { task: "BACKGROUND", background: true }, toolCallId),
   );
   assert.match(textOf(started), /started in background/);
   const outer = must(main.engine.registry.rows[0]);
