@@ -91,6 +91,11 @@ export interface ScriptRunRequest {
    * kept (no `env` option).
    */
   extraEnv?: Record<string, string>;
+  /**
+   * Reports the run's failure to start a spawned child's termination once, to the session's
+   * warning channel (specs/script-tool.md#timeout-delivery).
+   */
+  reportTermination?: (message: string) => void;
   /** The tool functions (specs/script-tool.md#tool-functions); absent binds none. */
   tools?: ScriptRunTools;
   /** Whether this run is a plugin UI call (specs/plugin-ui.md). */
@@ -168,9 +173,13 @@ function parseUiReturn(value: unknown): UiReturnOutcome | undefined {
 }
 
 /** Signal one spawned child by its process ID (Windows: its tree with taskkill /T /F). */
-function signalChild(pid: number, signal: NodeJS.Signals): void {
+function signalChild(
+  pid: number,
+  signal: NodeJS.Signals,
+  reportTermination: ((message: string) => void) | undefined,
+): void {
   if (process.platform === "win32") {
-    killTreeWindows(pid);
+    killTreeWindows(pid, reportTermination);
     return;
   }
   // ESRCH: already gone. macOS yields EPERM for a zombie — harmless, since
@@ -260,7 +269,7 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
      * has been dropped, so a reused pid is never signalled.
      */
     const signalTree = (pid: number, signal: NodeJS.Signals): void => {
-      if (childPids.has(pid)) signalChild(pid, signal);
+      if (childPids.has(pid)) signalChild(pid, signal, req.reportTermination);
       if (process.platform !== "win32" && groupPids.has(pid)) signalGroup(pid, signal);
     };
 

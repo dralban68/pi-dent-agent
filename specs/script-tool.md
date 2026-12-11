@@ -315,6 +315,10 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   in the host's process table: on a platform where a terminated process stays there until its parent
   reaps it, the worker reaps it before the tool terminates the worker, an `exit-called` settlement
   included.
+- On Windows, the signals of the rule above are one forced termination of the spawned child's
+  process tree. A failure to start it MUST be reported as one `warning` through the session's
+  warning channel ([agent-tool.md, tools](agent-tool.md#tools)), naming the failure and its error;
+  a later such failure in the same call is dropped.
 - Except for the source-shape rejection of [validation](#validation) and a call where [task.md, task kinds](task.md#task-kinds) registers no row, every call registers one task row (`kind: "script"`) after the host
   has accepted its arguments and the source shape, and before the remaining checks of [validation](#validation),
   `label` set to `description` when [parameter schema](#parameter-schema) does not treat it as absent, else to `path` when
