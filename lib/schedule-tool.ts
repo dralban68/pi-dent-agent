@@ -10,7 +10,7 @@ import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import type { ToolResult } from "./engine.ts";
 import { MAX_INSTANT, localStamp, parseDateTime } from "./schedule-time.ts";
-import { firstLine, errorMessage, isPlainObject, shortUuid } from "./util.ts";
+import { firstLine, errorMessage, getOrCreate, isPlainObject, shortUuid } from "./util.ts";
 
 /**
  * Checks run at most this far apart (specs/schedule-tool.md#checks): half the bound, so the next check is armed
@@ -397,17 +397,13 @@ export function scheduleRuntime(settings: {
   const zone = settings.zone;
 
   function sessionOf(sessionId: string): ScheduleSession {
-    const existing = store.sessions.get(sessionId);
-    if (existing !== undefined) return existing;
-    const created: ScheduleSession = {
+    return getOrCreate(store.sessions, sessionId, () => ({
       schedules: [],
       order: 0,
       window: undefined,
       cancelCheck: undefined,
       checkFailure: undefined,
-    };
-    store.sessions.set(sessionId, created);
-    return created;
+    }));
   }
 
   function updateStatus(session: ScheduleSession): void {
