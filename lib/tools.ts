@@ -74,39 +74,28 @@ export function buildAgentDescription(boot: BootSnapshot, models: string): strin
   return description;
 }
 
+/** An optional string that must contain a non-whitespace character. */
+function optionalNonBlank(description: string) {
+  return Type.Optional(Type.String({ pattern: "\\S", description }));
+}
+
 export const agentParameterSchema = Type.Object(
   {
-    agent: Type.Optional(
-      Type.String({
-        pattern: "\\S",
-        description:
-          "Name of an agent definition listed under Available agents; omit for an ad-hoc agent. Never a model id: models go in `model`. Exclusive with `prompt`.",
-      }),
+    agent: optionalNonBlank(
+      "Name of an agent definition listed under Available agents; omit for an ad-hoc agent. Never a model id: models go in `model`. Exclusive with `prompt`.",
     ),
-    prompt: Type.Optional(
-      Type.String({
-        pattern: "\\S",
-        description:
-          "System prompt of an ad-hoc agent; omitted, a general-purpose default. Exclusive with `agent`.",
-      }),
+    prompt: optionalNonBlank(
+      "System prompt of an ad-hoc agent; omitted, a general-purpose default. Exclusive with `agent`.",
     ),
     task: Type.String({
       minLength: 1,
       description: "Required. Task instructions; becomes the child's user message. Non-empty.",
     }),
-    model: Type.Optional(
-      Type.String({
-        pattern: "\\S",
-        description:
-          "Optional; the only parameter for a model: provider/id[:<thinking-level>] or a model class. Omitted: the agent definition's model, else the resumed session's, else this session's. Without a :<thinking-level> suffix, thinking is the class's level, else the resumed session's on its own model, else yours on your own model, else the model's default level: write the suffix to choose.",
-      }),
+    model: optionalNonBlank(
+      "Optional; the only parameter for a model: provider/id[:<thinking-level>] or a model class. Omitted: the agent definition's model, else the resumed session's, else this session's. Without a :<thinking-level> suffix, thinking is the class's level, else the resumed session's on its own model, else yours on your own model, else the model's default level: write the suffix to choose.",
     ),
-    resume: Type.Optional(
-      Type.String({
-        pattern: "\\S",
-        description:
-          "A task ID (given at the end of each foreground result and in the background start line) or an absolute path to a retained Agent session .jsonl; `task` continues that session as the agent it last ran as, unless `agent` or `prompt` is given.",
-      }),
+    resume: optionalNonBlank(
+      "A task ID (given at the end of each foreground result and in the background start line) or an absolute path to a retained Agent session .jsonl; `task` continues that session as the agent it last ran as, unless `agent` or `prompt` is given.",
     ),
     cwd: Type.Optional(
       Type.String({
@@ -127,12 +116,8 @@ export const taskParameterSchema = Type.Object(
     action: StringEnum(["read", "kill", "list", "wait"], {
       description: "Operation to perform on the session's task registry.",
     }),
-    taskId: Type.Optional(
-      Type.String({
-        pattern: "\\S",
-        description:
-          "Target task ID; required for read, kill, and wait, rejected for list. At least one character that is not white space.",
-      }),
+    taskId: optionalNonBlank(
+      "Target task ID; required for read, kill, and wait, rejected for list. At least one character that is not white space.",
     ),
     timeout: Type.Optional(
       Type.Integer({
