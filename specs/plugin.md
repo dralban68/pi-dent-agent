@@ -306,6 +306,9 @@ resolves; it is not the plugin catalog.
 - Every diagnostic of a late read — the configuration's and its plugin discovery's, in production
   order — MUST be reported once for that read, as a diagnostic produced after boot
   ([config-file.md, diagnostics](config-file.md#diagnostics)).
+- When the host `notify` API throws while showing a plugin diagnostic of this section (a late read's, the
+  catalog event's, or a plugin UI call's termination warning), no failure is reported and the surface MUST
+  carry on as if the notification had been shown.
 - When the late read of a `Plugin` or `Script` call throws, the call MUST report one
   diagnostic whose message is exactly
   `plugin: failed to read the configuration for the plugin lookup: <message>`, `<message>` being
