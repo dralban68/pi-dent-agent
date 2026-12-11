@@ -75,9 +75,9 @@ A tag is a key and a value, both strings. A task row holds at most one tag per k
 
 - A key MUST match `^[a-z][a-z0-9]*([.-][a-z0-9]+)*$` and MUST be at most 64 characters. A value
   is kept verbatim. Comparisons use the strings without normalization or case folding.
-- A key that starts with `dent.` is a host tag. Only pi-dent sets host tags: no tool parameter,
-  script binding, manifest key, configuration key or extension event MUST set, change or remove
-  one.
+- A key that starts with `dent.` is a host tag. Only pi-dent sets host tags: a tool parameter,
+  script binding, manifest key, configuration key or extension event MUST NOT set, change or
+  remove one.
 - `register` sets the row's `tags`; no operation changes them afterwards: `amend`, `settle` and
   adoption keep them ([operations](#operations)). A tag has no effect on execution, cancellation,
   ownership, delivery or cost.
