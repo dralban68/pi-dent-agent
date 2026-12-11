@@ -349,7 +349,7 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
           // The stderr line below stands in.
         }
       }
-      stderrLine(`pi-dent: ${failure}`);
+      if (!finished) appendStream(capture, "stderr", `pi-dent: ${failure}\n`, req.onOutput);
     };
 
     // The worker's process.env: the host's, the caller's extra env merged over it, then the
