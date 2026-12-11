@@ -401,6 +401,75 @@ test("a waiting credential check consumes and continues from a resume another ca
   assert.match(systemPromptAtStart ?? "", /OTHER AGENT PROMPT/);
 });
 
+// specs/agent-tool.md#model-thinking
+test("a waiting credential check checks a resume's newly recorded model again", async (t) => {
+  setEnvironment(t, keyName, "fixture-key");
+  const { host, engine, registry, model } = await hostFixture(t, "env-config", {
+    providerConfig: {
+      ...configModel,
+      apiKey: `$${keyName}`,
+      models: [
+        { id: "test-model", name: "Test model" },
+        { id: "other-model", name: "Other model" },
+      ],
+    },
+  });
+  stream.setResponses([() => fauxAssistantMessage("original")]);
+  await engine.dispatch({
+    host,
+    params: { task: "original" },
+    toolCallId: "original",
+    cohortId: "original",
+  });
+  const original = engine.registry.rows[0];
+  assert.ok(original instanceof AgentTaskRow);
+  const resume = must(original.sessionPath);
+  // A continuation records a model other than the one the waiting call resolved.
+  const other = must(
+    registry
+      .getAll()
+      .find((candidate) => candidate.provider === model.provider && candidate.id !== model.id),
+  );
+  const awaitCredential = deferred<void>();
+  const checkLanded = deferred<void>();
+  const live = registry.getAvailableOfType.bind(registry);
+  let heldFirst = true;
+  t.mock.method(
+    registry,
+    "getAvailableOfType",
+    async (type: "chat", id: string, options?: { signal?: AbortSignal }) => {
+      const available = await live(type, id, options);
+      if (heldFirst) {
+        heldFirst = false;
+        checkLanded.resolve();
+        await awaitCredential.promise;
+      }
+      return available;
+    },
+  );
+  const waiting = engine.dispatch({
+    host,
+    params: { task: "continue", resume },
+    toolCallId: "waiting",
+    cohortId: "waiting",
+  });
+  await checkLanded.promise;
+  stream.setResponses([() => fauxAssistantMessage("competing")]);
+  await engine.dispatch({
+    host,
+    params: { task: "competing", resume, model: `${other.provider}/${other.id}` },
+    toolCallId: "competing",
+    cohortId: "competing",
+  });
+  // The credentials the waiting call checked are gone by the time it looks again.
+  delete process.env[keyName];
+  awaitCredential.resolve();
+  assert.equal(
+    textOf(await waiting),
+    `Agent error: provider-not-configured: no credentials for ${model.provider}; sign in with /login or set its API key`,
+  );
+});
+
 for (const cause of ["kill", "registry end"]) {
   // specs/agent-tool.md#cancellation
   test(`${cause} during a background credential check cancels before any child starts`, async (t) => {
