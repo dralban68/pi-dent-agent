@@ -173,6 +173,23 @@ function readMarkdown(
 }
 
 /**
+ * The directory entries of `dir`, or undefined when the read failed: the failure is
+ * reported unless the path is absent, and the caller yields nothing for the directory.
+ */
+function readEntries(
+  dir: string,
+  diagnostics: Diagnostic[] | undefined,
+  kind: MarkdownKind | undefined,
+): Dirent[] | undefined {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    if (!isAbsentPath(error)) reportMarkdownUnreadable(diagnostics, kind, dir, error);
+    return undefined;
+  }
+}
+
+/**
  * `*.md` regular-file names in a flat resource directory, in code-unit order, symlinks followed:
  * an entry whose own stat fails is reported and left out, or — with `unreadableEntry` "keep" —
  * kept as a name (specs/plugin.md#slash-commands).
@@ -183,13 +200,8 @@ export function markdownFileNames(
   kind?: MarkdownKind,
   unreadableEntry: "report" | "keep" = "report",
 ): string[] {
-  let entries: Dirent[];
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch (error) {
-    if (!isAbsentPath(error)) reportMarkdownUnreadable(diagnostics, kind, dir, error);
-    return [];
-  }
+  const entries = readEntries(dir, diagnostics, kind);
+  if (!entries) return [];
   return entries
     .filter(
       (entry) =>
@@ -489,13 +501,8 @@ function scanSkillDirs(
   diagnostics?: Diagnostic[],
   kind?: MarkdownKind,
 ): string[] {
-  let entries: Dirent[];
-  try {
-    entries = readdirSync(skillsDir, { withFileTypes: true });
-  } catch (error) {
-    if (!isAbsentPath(error)) reportMarkdownUnreadable(diagnostics, kind, skillsDir, error);
-    return [];
-  }
+  const entries = readEntries(skillsDir, diagnostics, kind);
+  if (!entries) return [];
   return entries
     .filter((entry) => isDirectoryEntry(skillsDir, entry, diagnostics, kind))
     .map((entry) => entry.name)
