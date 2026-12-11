@@ -9,7 +9,7 @@ import { errorCode, errorMessage } from "./util.ts";
  * task text or the settled result text.
  */
 
-export type TaskRecordStatus = "running" | "completed" | "failed" | "cancelled";
+type TaskRecordStatus = "running" | "completed" | "failed" | "cancelled";
 
 /** The record fields of specs/task-record.md#format, and nothing else. */
 export interface TaskRecord {

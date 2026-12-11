@@ -120,16 +120,6 @@
         "UsageAggregate": {}
       }
     },
-    "lib/feeds.ts": {
-      "exports": {
-        "FEEDS_ENV": {}
-      }
-    },
-    "lib/fleet-feed.ts": {
-      "exports": {
-        "systemFleetFeedTimers": {}
-      }
-    },
     "lib/fleet.ts": {
       "exports": {
         "NO_LIVE_SESSION_QUERY_TEXT": {},
@@ -175,11 +165,6 @@
         "ModelEntry": {}
       }
     },
-    "lib/model-string.ts": {
-      "exports": {
-        "THINKING_LEVELS": {}
-      }
-    },
     "lib/plugin-dependencies.ts": {
       "types": {
         "PluginDependencyPackage": {},
@@ -214,11 +199,6 @@
         "PluginManifest": {},
         "PluginMcpOAuth": {},
         "PluginMcpServer": {}
-      }
-    },
-    "lib/recap.ts": {
-      "exports": {
-        "RECAP_PROMPT": {}
       }
     },
     "lib/registry.ts": {
@@ -317,16 +297,6 @@
         "ContinuationOutcome": {}
       }
     },
-    "lib/session-kind.ts": {
-      "exports": {
-        "sessionModeLine": {}
-      }
-    },
-    "lib/session-transcript.ts": {
-      "exports": {
-        "systemPromptText": {}
-      }
-    },
     "lib/task-browser.ts": {
       "exports": {
         "treeCounts": {}
@@ -345,26 +315,6 @@
         "TaskDetailSource": {}
       }
     },
-    "lib/task-ledger-usage.ts": {
-      "types": {
-        "LedgerEntryUsage": {}
-      }
-    },
-    "lib/task-ledger.ts": {
-      "exports": {
-        "LEDGER_VERSION": {},
-        "toolCallCount": {}
-      },
-      "types": {
-        "LedgerEntryUsage": {},
-        "LedgerTaskKey": {}
-      }
-    },
-    "lib/task-record.ts": {
-      "types": {
-        "TaskRecordStatus": {}
-      }
-    },
     "lib/task-widget.ts": {
       "exports": {
         "labelText": {},
@@ -378,11 +328,6 @@
       "exports": {
         "AGENT_PROMPT_SNIPPET": {},
         "continuationLine": {}
-      }
-    },
-    "lib/usage.ts": {
-      "exports": {
-        "addUsageSums": {}
       }
     }
   }
