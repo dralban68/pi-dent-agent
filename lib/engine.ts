@@ -631,6 +631,24 @@ export function defaultBuiltinExtensions(): InlineExtension[] {
   ];
 }
 
+/**
+ * The resource-loader options that drop everything the SDK would read from disk — skills,
+ * prompt templates, themes and context files. A child's skill catalog is its plan's
+ * (specs/agent-tool.md#skills); the plugin UI proxy session is in-memory
+ * (specs/plugin-ui.md#tool-proxy).
+ */
+export function droppedResourceOverrides() {
+  return {
+    noSkills: true,
+    skillsOverride: () => ({ skills: [], diagnostics: [] }),
+    promptsOverride: () => ({ prompts: [], diagnostics: [] }),
+    themesOverride: () => ({ themes: [], diagnostics: [] }),
+    noPromptTemplates: true,
+    noThemes: true,
+    noContextFiles: true,
+  };
+}
+
 /** The longest the child's extension shutdown may take (specs/agent-tool.md#tools). */
 export const EXTENSION_SHUTDOWN_TIMEOUT_MS = 1000;
 
@@ -945,16 +963,12 @@ export async function dispatchChildGuidance(
 export function readBootSnapshot(cwd = process.cwd()): BootSnapshot {
   const config = readConfig(cwd);
   const diagnostics = [...config.diagnostics];
-  for (const message of modelClassDiagnostics(config)) {
-    diagnostics.push({ level: "warning", message });
-  }
-  for (const message of parseTaskBrowser(config).diagnostics) {
-    diagnostics.push({ level: "warning", message });
-  }
-  for (const message of parseScript(config).diagnostics) {
-    diagnostics.push({ level: "warning", message });
-  }
-  for (const message of parsedModelGuidance(config).diagnostics) {
+  for (const message of [
+    ...modelClassDiagnostics(config),
+    ...parseTaskBrowser(config).diagnostics,
+    ...parseScript(config).diagnostics,
+    ...parsedModelGuidance(config).diagnostics,
+  ]) {
     diagnostics.push({ level: "warning", message });
   }
   const agents = discoverAgents(cwd, diagnostics);
@@ -1428,28 +1442,19 @@ export function classifyAttempt(
       retry: "ask-why",
     };
   }
-  if (promptError !== undefined) {
-    return {
-      status: "failed",
-      stopReason: "error",
-      failureCode: "execution-error",
-      failurePhase: "execution",
-      errorMessage: promptError,
-      finalText,
-      retry: isTransient(promptError) ? "auto-resume" : undefined,
-    };
-  }
-  if (committedError !== undefined) {
-    return {
-      status: "failed",
-      stopReason: "error",
-      failureCode: "execution-error",
-      failurePhase: "execution",
-      errorMessage: committedError,
-      finalText,
-      retry: isTransient(committedError) ? "auto-resume" : undefined,
-    };
-  }
+  // specs/agent-tool.md#recovery: the prompt's error message precedes the committed error; a
+  // transient message classifies `auto-resume`, any other error is not recovered.
+  const transientFailure = (message: string): AttemptOutcome => ({
+    status: "failed",
+    stopReason: "error",
+    failureCode: "execution-error",
+    failurePhase: "execution",
+    errorMessage: message,
+    finalText,
+    retry: isTransient(message) ? "auto-resume" : undefined,
+  });
+  if (promptError !== undefined) return transientFailure(promptError);
+  if (committedError !== undefined) return transientFailure(committedError);
   if (candidate) {
     const stopReason = mapStopReason(candidate.stopReason);
     if (stopReason === "stop") {
@@ -2169,24 +2174,21 @@ export class DispatchEngine {
         }
       | undefined;
 
+    const selectedFrom = (model: string) => {
+      const resolved = resolveModelString(model, resolveCtx);
+      return {
+        descriptor: resolved.descriptor,
+        model: resolved.model,
+        thinking: resolved.descriptor.thinking,
+      };
+    };
+
     if (params.model !== undefined) {
       // A call model that fails to resolve fails the plan; it never falls through.
-      const resolved = resolveModelString(params.model, resolveCtx);
-      selected = {
-        descriptor: resolved.descriptor,
-        model: resolved.model,
-        thinking: resolved.descriptor.thinking,
-        source: "call",
-      };
+      selected = { ...selectedFrom(params.model), source: "call" };
     }
     if (!selected && definition?.model !== undefined) {
-      const resolved = resolveModelString(definition.model, resolveCtx);
-      selected = {
-        descriptor: resolved.descriptor,
-        model: resolved.model,
-        thinking: resolved.descriptor.thinking,
-        source: "agent",
-      };
+      selected = { ...selectedFrom(definition.model), source: "agent" };
     }
     if (!selected && sessionPolicy.kind === "resume" && persisted?.model) {
       // specs/agent-tool.md#model-thinking: a level taken from the persisted thinking is not checked,
@@ -2196,13 +2198,7 @@ export class DispatchEngine {
         provider: persisted.model.provider,
         id: persisted.model.id,
       });
-      const resolved = resolveModelString(raw, resolveCtx);
-      selected = {
-        descriptor: resolved.descriptor,
-        model: resolved.model,
-        thinking: resolved.descriptor.thinking,
-        source: "persisted",
-      };
+      selected = { ...selectedFrom(raw), source: "persisted" };
     }
     if (!selected) {
       const mainModel = host.model();
@@ -2709,15 +2705,9 @@ export class DispatchEngine {
             });
           },
         ],
-        noSkills: true,
         // An inherited extension may discover resources; the child's skill catalog is
         // the plan's, so what the SDK would load is dropped (specs/agent-tool.md#tools and specs/agent-tool.md#skills).
-        skillsOverride: () => ({ skills: [], diagnostics: [] }),
-        promptsOverride: () => ({ prompts: [], diagnostics: [] }),
-        themesOverride: () => ({ themes: [], diagnostics: [] }),
-        noPromptTemplates: true,
-        noThemes: true,
-        noContextFiles: true,
+        ...droppedResourceOverrides(),
         systemPrompt,
       });
       await loader.reload();
@@ -2756,13 +2746,18 @@ export class DispatchEngine {
         if (!childEngine) throw new Error("child engine not initialized");
         return childEngine;
       };
+      // Bash and Script run their tasks through the same child registry, host session,
+      // cohorts, agent directory and environment (specs/agent-tool.md#child-session).
+      const childToolDeps = {
+        registry: () => childEngineOrThrow().registry,
+        hostProvider: () => childHost,
+        cohortFor: (toolCallId: string) => childCohorts.cohortFor(toolCallId),
+        agentDir: () => childDir,
+        extraEnv: () => ({ PI_DENT_SESSION_DIR: childDir, PI_DENT_SESSION_KIND: "agent" }),
+      };
       const childTools: ToolDefinition[] = [
         makeBashTool({
-          registry: () => childEngineOrThrow().registry,
-          hostProvider: () => childHost,
-          cohortFor: (toolCallId) => childCohorts.cohortFor(toolCallId),
-          agentDir: () => childDir,
-          extraEnv: () => ({ PI_DENT_SESSION_DIR: childDir, PI_DENT_SESSION_KIND: "agent" }),
+          ...childToolDeps,
           settings: this.bashSettings,
         }),
         makeAgentTool({
@@ -2790,11 +2785,7 @@ export class DispatchEngine {
         }),
         makeScriptTool({
           catalog: this.liveCatalog,
-          registry: () => childEngineOrThrow().registry,
-          hostProvider: () => childHost,
-          cohortFor: (toolCallId) => childCohorts.cohortFor(toolCallId),
-          agentDir: () => childDir,
-          extraEnv: () => ({ PI_DENT_SESSION_DIR: childDir, PI_DENT_SESSION_KIND: "agent" }),
+          ...childToolDeps,
           toolsAllow: () => parseScript(this.boot.config).toolsAllow ?? DEFAULT_TOOLS_ALLOW,
         }),
         // A child session binds `Search` when the tool cap includes it

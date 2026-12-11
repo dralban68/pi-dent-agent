@@ -14,10 +14,10 @@ import {
   createAssistantMessageEventStream,
   type AssistantMessage,
   type JsonObject,
-  type JsonValue,
 } from "@earendil-works/pi-ai";
 import {
   defaultBuiltinExtensions,
+  droppedResourceOverrides,
   EXTENSION_SHUTDOWN_TIMEOUT_MS,
   extensionShutdown,
   type InheritedExtensions,
@@ -25,7 +25,7 @@ import {
 import type { McpStatusProbe } from "./plugin-ui/mcp-failure.ts";
 import { ProxyMcpRegistration } from "./plugin-ui/reconnect.ts";
 import type { NestedCallOutcome } from "./script-tool-calls.ts";
-import { errorMessage, isPlainObject } from "./util.ts";
+import { errorMessage, isPlainObject, toJsonObject } from "./util.ts";
 
 /**
  * Plugin UI tool proxy (specs/plugin-ui.md#tool-proxy): one lazily created,
@@ -81,36 +81,6 @@ function realPathSafe(path: string): string {
   } catch {
     return path;
   }
-}
-
-function toJsonValue(value: unknown): JsonValue | undefined {
-  if (value === null || typeof value === "boolean" || typeof value === "string") return value;
-  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  if (Array.isArray(value)) {
-    const out: JsonValue[] = [];
-    for (const item of value) {
-      const converted = toJsonValue(item);
-      if (converted === undefined) return undefined;
-      out.push(converted);
-    }
-    return out;
-  }
-  if (isPlainObject(value)) {
-    const out: JsonObject = {};
-    for (const [k, v] of Object.entries(value)) {
-      const converted = toJsonValue(v);
-      if (converted === undefined) return undefined;
-      out[k] = converted;
-    }
-    return out;
-  }
-  return undefined;
-}
-
-function toJsonObject(value: unknown): JsonObject {
-  if (!isPlainObject(value)) return {};
-  const converted = toJsonValue(value);
-  return converted !== undefined && isPlainObject(converted) ? converted : {};
 }
 
 function emptyUsage(): AssistantMessage["usage"] {
@@ -341,7 +311,6 @@ export class PluginUiToolProxy {
     return this.startPromise;
   }
 
-  // oxlint-disable-next-line max-lines-per-function -- accepted size debt: plugin UI proxy session start
   private async startSession(): Promise<AgentSession> {
     const { cwd, isProjectTrusted, extensions } = this.options;
     const settingsManager = SettingsManager.create(cwd, getAgentDir());
@@ -413,13 +382,7 @@ export class PluginUiToolProxy {
         ...(this.options.extraExtensionFactories ?? []),
         providerFactory,
       ],
-      noSkills: true,
-      skillsOverride: () => ({ skills: [], diagnostics: [] }),
-      promptsOverride: () => ({ prompts: [], diagnostics: [] }),
-      themesOverride: () => ({ themes: [], diagnostics: [] }),
-      noPromptTemplates: true,
-      noThemes: true,
-      noContextFiles: true,
+      ...droppedResourceOverrides(),
       systemPrompt: "Plugin UI tool proxy.",
     });
 

@@ -151,7 +151,7 @@
     {
       "files": ["lib/engine.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 2851, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 2811, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -163,7 +163,7 @@
     {
       "files": ["lib/plugin-ui.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 732, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 700, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
