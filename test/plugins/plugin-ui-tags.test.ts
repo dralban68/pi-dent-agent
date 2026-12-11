@@ -14,6 +14,13 @@ import { hostTagsOf } from "../../lib/task-tags.ts";
 import type { BootSnapshot } from "../../lib/engine.ts";
 import type { ScriptRunTools } from "../../lib/script-runner.ts";
 import { makeFixture } from "../bash-tool/support.ts";
+import {
+  makeScheduleTool,
+  newScheduleStore,
+  scheduleRuntime,
+  type ScheduleClock,
+} from "../../lib/schedule-tool.ts";
+import { fakeWindow, SESSION, START, toolContext, ZONE } from "../schedule-tool/harness.ts";
 
 /**
  * The host tags of a plugin UI call's tasks per specs/plugin-ui.md#tool-functions and
@@ -79,7 +86,24 @@ function feed() {
 /** The real Bash tool over `registry`, running in a fixture directory. */
 function bashTool(registry: TaskRegistry) {
   const fixture = makeFixture();
-  const host: HostSession = {
+  const host = fixtureHost(fixture);
+  const tool = makeBashTool({
+    registry: () => registry,
+    hostProvider: () => host,
+    cohortFor: (id) => `cohort-${id}`,
+    agentDir: () => fixture.agentDir,
+    settings: () => ({}),
+    extraEnv: () => ({ PI_DENT_SESSION_DIR: fixture.sessionDir }),
+  });
+  return { tool, fixture };
+}
+
+/** The host session of a Bash fixture; `notify` delivers a completion notification. */
+function fixtureHost(
+  fixture: ReturnType<typeof makeFixture>,
+  notify: (message: string) => void = () => {},
+): HostSession {
+  return {
     cwd: () => fixture.root,
     sessionId: () => "session-ui",
     sessionFile: () => undefined,
@@ -91,17 +115,8 @@ function bashTool(registry: TaskRegistry) {
     configuredModels: () => [],
     contextWindow: () => undefined,
     compaction: () => undefined,
-    notify: () => {},
+    notify,
   };
-  const tool = makeBashTool({
-    registry: () => registry,
-    hostProvider: () => host,
-    cohortFor: (id) => `cohort-${id}`,
-    agentDir: () => fixture.agentDir,
-    settings: () => ({}),
-    extraEnv: () => ({ PI_DENT_SESSION_DIR: fixture.sessionDir }),
-  });
-  return { tool, fixture };
 }
 
 /** The real Agent tool over `registry`: its dispatch registers the row as the engine's does. */
@@ -246,6 +261,129 @@ test("a run override's tools add no tags, and neither does a task started after 
       "a task started after the call carries none",
     );
   } finally {
+    fx.cleanup();
+  }
+});
+
+/** Runs `scripts/<name>.ts` as one plugin UI call over `ownedTools`, resolving at its reply. */
+async function runUiCall(
+  fx: ReturnType<typeof pluginFixture>,
+  name: string,
+  ownedTools: ReturnType<typeof asUiCallableTool>[],
+  context: ExtensionToolContext,
+): Promise<UiRecord> {
+  const ctrl = new PluginUiController(fx.pluginIndex, {
+    reportWarning: () => {},
+    ownedTools: () => ownedTools,
+    allToolNames: () => ownedTools.map((tool) => tool.name),
+  });
+  const ui = feed();
+  ctrl.handleCommand(
+    `run ${JSON.stringify({ id: name, namespace: "demo", root: fx.pluginRoot, path: `scripts/${name}.ts` })}`,
+    { cwd: fx.dir, setWidget: ui.setWidget, toolContext: context },
+  );
+  return ui.waitForReply(name);
+}
+
+test("a task a Schedule entry sends carries no tags, though a plugin UI call created the entry", async () => {
+  const fx = pluginFixture();
+  const registry = new TaskRegistry(() => undefined);
+  // Real timers, armed by the call that arms them, with time moved on by each firing.
+  let now = START;
+  const clock: ScheduleClock = {
+    now: () => now,
+    after(ms, tick) {
+      const timer = setTimeout(() => {
+        now += ms;
+        tick();
+      }, 0);
+      return () => clearTimeout(timer);
+    },
+  };
+  const runtime = scheduleRuntime({ clock, store: newScheduleStore(), zone: ZONE });
+  const host = fakeWindow();
+  let turnRow: string | undefined;
+  const sent = new Promise<void>((resolve) => {
+    // The window's send starts the session's turn, whose tool call registers a task.
+    host.window.send = () => {
+      turnRow ??= registry.register({
+        kind: "agent",
+        cohort: "cohort-turn",
+        label: "turn task",
+        background: true,
+        toolCallId: "toolu-turn-1",
+      }).taskId;
+      resolve();
+    };
+  });
+  runtime.sessionStart({ sessionId: SESSION, reason: "startup", window: host.window });
+  try {
+    fx.writeScript(
+      "scripts/schedule.ts",
+      `await tools.Schedule({ action: "create", message: "later", delaySeconds: 1 });\nexport default "ok";\n`,
+    );
+    const reply = await runUiCall(
+      fx,
+      "schedule",
+      [asUiCallableTool(makeScheduleTool(runtime))],
+      toolContext(SESSION),
+    );
+    assert.equal(reply.ok, true, reply.error);
+    await sent;
+    assert.deepEqual(registry.get(turnRow ?? "")?.tags, {}, "the sent turn's task has no tags");
+  } finally {
+    runtime.sessionShutdown({ sessionId: SESSION, reason: "quit" });
+    fx.cleanup();
+  }
+});
+
+test("a task the completion notification of a plugin UI call's background task starts carries no tags", async () => {
+  const fx = pluginFixture();
+  const fixture = makeFixture();
+  let followUp: string | undefined;
+  let notified: () => void = () => {};
+  const delivered = new Promise<void>((resolve) => {
+    notified = resolve;
+  });
+  // The notification starts the session's follow-up turn, whose tool call registers a task.
+  const host = fixtureHost(fixture, () => {
+    followUp ??= registry.register({
+      kind: "agent",
+      cohort: "cohort-follow-up",
+      label: "follow-up task",
+      background: true,
+      toolCallId: "toolu-follow-up-1",
+    }).taskId;
+    notified();
+  });
+  const registry = new TaskRegistry(() => host);
+  const tool = makeBashTool({
+    registry: () => registry,
+    hostProvider: () => host,
+    cohortFor: (id) => `cohort-${id}`,
+    agentDir: () => fixture.agentDir,
+    settings: () => ({}),
+    extraEnv: () => ({ PI_DENT_SESSION_DIR: fixture.sessionDir }),
+  });
+  try {
+    fx.writeScript(
+      "scripts/background.ts",
+      `await tools.Bash({ command: "sleep 0.2; echo done", background: true });\nexport default "ok";\n`,
+    );
+    const reply = await runUiCall(
+      fx,
+      "background",
+      [asUiCallableTool(tool)],
+      {} as ExtensionToolContext,
+    );
+    assert.equal(reply.ok, true, reply.error);
+    await delivered;
+    const [background, next] = registry.list();
+    assert.equal(background?.tags["dent.ui"], "background", "the call's own task is tagged");
+    assert.equal(next?.taskId, followUp);
+    assert.deepEqual(next?.tags, {}, "the follow-up turn's task has no tags");
+  } finally {
+    fixture.cleanup();
     fx.cleanup();
   }
 });
