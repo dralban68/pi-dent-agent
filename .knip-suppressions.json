@@ -1,11 +1,6 @@
 {
   "version": 1,
   "suppressions": {
-    "lib/plugin-ui.ts": {
-      "types": {
-        "PluginUiCancelTagPayload": {}
-      }
-    },
     "lib/plugins.ts": {
       "types": {
         "PluginCommand": {},

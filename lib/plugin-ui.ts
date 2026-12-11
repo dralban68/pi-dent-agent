@@ -52,11 +52,6 @@ export interface PluginUiRunOverrideRequest {
   result?: { ok: true; tools?: ScriptRunTools; stateDir?: string } | { ok: false; error: string };
 }
 
-export interface PluginUiCancelTagPayload {
-  check: string;
-  reason?: string;
-}
-
 /** One plugin of `pi-dent:plugin-catalog:v1`'s payload (specs/plugin-ui.md#extension-event-seam). */
 export interface PluginCatalogEntry {
   namespace: string;
