@@ -2530,7 +2530,7 @@ function sessionFilePath(path: string): string {
  * How the index compares the two paths of specs/session-index.md#location: a path it cannot examine counts as
  * absent, and a path that does not exist resolves as far as symbolic links let it.
  */
-const INDEX_PATH_IDENTITY: PathIdentity = {
+export const INDEX_PATH_IDENTITY: PathIdentity = {
   stat: statFile,
   resolveMissing: (path) => resolve(realPath(path)),
 };
@@ -2547,6 +2547,9 @@ function readBytesAt(path: string, start: number, length: number): Buffer | unde
   }
   try {
     return readAt(fd, start, length);
+    // ast-grep-ignore: no-catch-return-silently -- probe: a range the file cannot hold (a corrupt index row) is unreadable
+  } catch {
+    return;
   } finally {
     closeSync(fd);
   }
