@@ -655,6 +655,18 @@ test("a dispatch inside a plugin UI call writes its host tags and a nested task 
     expected,
     "the nested task inherits them",
   );
+
+  // A resume is a new row and takes tags by the rules, not from the row it continues.
+  assert.ok(outer instanceof AgentTaskRow);
+  const resumed = await dispatch(main, { task: "again", resume: must(outer.sessionPath) });
+  assert.equal(resumed.isError, undefined, textOf(resumed));
+  const resumedRow = must(main.engine.registry.rows.at(-1));
+  await ledger.flushed();
+  assert.deepEqual(
+    tagRowsOf(path, String(rowIdOf(path, resumedRow))),
+    [],
+    "the continued row's tags are not copied",
+  );
   ledger.close();
 });
 
