@@ -308,10 +308,6 @@ const NON_TRANSIENT_PATTERN =
 /** Session files held by a running dispatch, shared across every engine (per resolved path). */
 const inFlightSessions = new Set<string>();
 
-/**
- * A file's real path, symbolic links and `..` segments resolved (specs/agent-tool.md#resume); a path that cannot be resolved compares as resolved. Two rows name
- * one session file when this yields one value for both.
- */
 function planError(code: PlanFailureCode, message: string): PlanError {
   return new PlanError(code, message);
 }
