@@ -77,7 +77,12 @@ or `user`.
 - Each change invokes `listener(key, value)`, where `value` is `undefined` for a deletion and the
   stored JSON-compatible value for an addition or update.
 - Changes observed in one diff MUST be delivered in lexicographic order of `key`.
-  An exception thrown by a listener MUST NOT stop later listeners or crash the watcher.
+  An exception thrown by a listener MUST NOT stop later listeners or crash the watcher. When
+  `onError` is provided, the watcher MUST invoke `onError(error)` with it: an `Error` as is, any
+  other thrown value as `new Error(<its message>)`. Without `onError` it is unreported. When
+  `onError` itself throws, the watcher MUST write `pi-dent: failed to report a plugin state watch error: <message>`
+  to the process standard error, `<message>` the error's message, and run on. A watch refresh that
+  rejects for any other reason is reported the same way.
 - When `state.json` is corrupt or unreadable during a watch read, the watcher MUST invoke
   `onError(error)` if provided and MUST keep its previous snapshot without resetting it.
 
@@ -134,7 +139,7 @@ or throw the host operating system `Error` with its native `code` rather than `P
   - `set(key, value)` -> `Promise<void>`
   - `delete(key)` -> `Promise<void>`
   - `keys()` -> `Promise<string[]>` (lexicographic order)
-  - `onChange(listener)` -> `() => void` (synchronous; throws `TypeError("onChange listener must be a function")` when `listener` is not a function; takes no error callback, so watch-read errors on a corrupt store are unreported while the store remains unreadable)
+  - `onChange(listener)` -> `() => void` (synchronous; throws `TypeError("onChange listener must be a function")` when `listener` is not a function; takes no error callback, so watch-read errors on a corrupt store, and a listener's exception, are unreported)
   - `dir` (getter returning the absolute path of the scope's `data` directory, creating it lazily
     on first access).
 - Active `onChange` watchers in a script MUST be closed automatically when the script settles and

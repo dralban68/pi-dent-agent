@@ -391,12 +391,13 @@ test("watchPluginState reports own-process and cross-process changes in UTF-16 o
       // Corrupt file reports to onError without resetting snapshot.
       const paths = pluginStatePaths(ws);
       writeFileSync(paths.storeFile, "{corrupt", "utf8");
+      const corrupt = (): Error | undefined =>
+        errors.find((err) => /Plugin state store is corrupt/.test(err.message));
       const errDeadline = Date.now() + 2000;
-      while (errors.length === 0 && Date.now() < errDeadline) {
+      while (corrupt() === undefined && Date.now() < errDeadline) {
         await new Promise((r) => setTimeout(r, 25));
       }
-      assert.ok(errors.length >= 1);
-      assert.match(errors[0]?.message ?? "", /Plugin state store is corrupt/);
+      assert.match(corrupt()?.message ?? "", /Plugin state store is corrupt/);
     } finally {
       watcher.close();
     }
@@ -627,6 +628,84 @@ test("resolves relative userStateRoot to absolute paths, recovers stale locks, e
     );
     assert.equal((res.details as { returnValue?: unknown }).returnValue, expectedPaths.dataDir);
   } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-state.md#watching: a listener's exception goes to onError and stops no later listener.
+test("reports a throwing listener to onError and keeps notifying later changes", async () => {
+  const fx = makeTempWorkspace();
+  try {
+    const ws: PluginStateTarget = {
+      namespace: "listen",
+      scope: "workspace",
+      workspaceRoot: fx.dir,
+    };
+    const events: string[] = [];
+    const errors: Error[] = [];
+    const watcher = watchPluginState(
+      ws,
+      (key) => {
+        events.push(key);
+        if (key === "bad-error") throw new Error("listener boom");
+        if (key === "bad-value") throw "not an error";
+      },
+      (err) => errors.push(err),
+    );
+    try {
+      await watcher.ready;
+      await setPluginState(ws, "bad-error", 1);
+      await setPluginState(ws, "bad-value", 2);
+      await setPluginState(ws, "good", 3);
+      assert.deepEqual(events, ["bad-error", "bad-value", "good"]);
+      assert.deepEqual(
+        errors.map((err) => [err instanceof Error, err.message]),
+        [
+          [true, "listener boom"],
+          [true, "not an error"],
+        ],
+      );
+    } finally {
+      watcher.close();
+    }
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-state.md#watching: a failing onError is written to stderr and the watcher runs on.
+test("writes a failing onError to stderr and keeps the watcher running", async () => {
+  const fx = makeTempWorkspace();
+  const stderrWrite = process.stderr.write;
+  let stderr = "";
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderr += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    const ws: PluginStateTarget = { namespace: "sink", scope: "workspace", workspaceRoot: fx.dir };
+    const events: string[] = [];
+    const watcher = watchPluginState(
+      ws,
+      (key) => {
+        events.push(key);
+        if (key === "bad") throw new Error("listener boom");
+      },
+      () => {
+        throw new Error("sink down");
+      },
+    );
+    try {
+      await watcher.ready;
+      await setPluginState(ws, "bad", 1);
+      await setPluginState(ws, "good", 2);
+      assert.deepEqual(events, ["bad", "good"]);
+      assert.equal(stderr, "pi-dent: failed to report a plugin state watch error: sink down\n");
+    } finally {
+      watcher.close();
+    }
+  } finally {
+    process.stderr.write = stderrWrite;
     fx.cleanup();
   }
 });
