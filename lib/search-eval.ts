@@ -196,7 +196,7 @@ export type SearchAction = "find" | "get" | "sessions";
 export type SearchScope = "session" | "tree" | "project" | "project-trees";
 
 /** The order of a `find` call's hits (specs/search-tool.md#result). */
-export type SearchOrder = "newest" | "oldest";
+type SearchOrder = "newest" | "oldest";
 
 /** One session a call reaches (specs/search-tool.md#reach). */
 export interface Reached {
