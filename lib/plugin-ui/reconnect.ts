@@ -35,16 +35,11 @@ function owningServer(
   // Pi's 64-character names with a hash suffix can truncate the server segment itself.
   if (owner === undefined && name.length === 64 && /_[0-9a-f]{8}$/.test(name)) return undefined;
   const matches = servers.filter(({ label }) =>
-    owner === undefined
-      ? name.startsWith(`mcp__${label.replace(/[^A-Za-z0-9_]/g, "_")}__`)
-      : label === owner,
+    owner === undefined ? namesTool(label, name) : label === owner,
   );
-  const match = matches.length === 1 ? matches[0] : undefined;
-  // A single prefix match still names no server when a longer name could explain the tool
+  // The tool has no owner unless exactly one server meets the three conditions
   // (specs/plugin-ui.md#tool-proxy).
-  return match === undefined || (owner === undefined && !namesTool(match.label, name))
-    ? undefined
-    : match;
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 function needsReconnect(server: ServerStatus): boolean {
