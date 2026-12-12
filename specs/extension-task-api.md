@@ -89,30 +89,28 @@ pi-dent MUST check the request in this order and answer the first failure with
 | `run` is not a function                                             | `run must be a function`                                            |
 | The registering session's task registry is not live                 | `task registry is not live: <cause>`, `<cause>` per the table below |
 
-For this API, a main session's task registry is live from the moment pi-dent's `session_start`
-handler has created it, after the registry the factory call made has ended, until it ends
-([task-registry.md, ownership](task-registry.md#ownership)); a child session's is live while an
-attempt runs in it ([event buses](#buses)). The first row that applies gives `<cause>`:
+When a task registry is created and live is [task-registry.md, ownership](task-registry.md#ownership)'s.
+The first row that applies gives `<cause>`:
 
-| Case                                                                                                                | `<cause>`                        |
-| ------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| The registering session has ended                                                                                   | `the session has ended`          |
-| The registering session is the main session and pi-dent's `session_start` handler has not created its task registry | `the session has not started`    |
-| The registering session is a child session in which no attempt runs                                                 | `no attempt of the session runs` |
+| Case                                                                                   | `<cause>`                        |
+| -------------------------------------------------------------------------------------- | -------------------------------- |
+| The registering session is the main session and has ended                              | `the session has ended`          |
+| The registering session is the main session and its task registry has not been created | `the session has not started`    |
+| The registering session is a child session in which no attempt runs                    | `no attempt of the session runs` |
 
 A request that passes the checks either joins a live job ([joining](#joining)) or creates a job
 ([extension job](#job)) and registers its first row. Its result is
 `{ ok: true, taskId, joined, warning? }`: `taskId` the task ID of the row that represents the job
 in the registering session's registry, `joined` `true` when the request joined a job, else
 `false`, and `warning` present, with the text `toolCallId names no tool execution of the session`,
-exactly when the request carries a `toolCallId` that gives the row no registering tool call.
+exactly when the request carries a `toolCallId` that names no tool execution the registering
+session has started, whether or not it registers a row.
 
 Every row this API registers has `background` `true`, so its completion is unconsumed until
 delivered ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)); its
 `extension` and `key` fields are the request's ([task-registry.md, task row](task-registry.md#task-row)).
 The registering tool call of the row is the tool call `toolCallId` names, when the registering
-session has started a tool execution with that ID, a tool call of a plugin UI call included
-([plugin-ui.md, tool functions](plugin-ui.md#tool-functions)); the row's cohort, tags
+session has started a tool execution with that ID; the row's cohort, tags
 ([task-registry.md, tags](task-registry.md#tags)), and parent row
 ([task-ledger.md, parent row](task-ledger.md#parent-row)) follow from it as for a row that call
 registers. A row without a registering tool call has no originating assistant message, and so a
@@ -301,6 +299,9 @@ session has started, the job table holds no job, so `live` is `false`.
 
 - A `run` that never settles after its stop grace goes on unobserved, and a queued job of the same
   `extension` and `key` starts beside it.
+- An extension tool run through the plugin UI tool proxy finds no pi-dent on its bus: the proxy
+  session's extensions get a bus of their own
+  ([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)).
 - The registering extension's own `session_shutdown` handler can run before pi-dent's, while its
   job still runs; the host's handler order decides whether the extension's teardown comes before
   the job settles.
