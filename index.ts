@@ -91,6 +91,7 @@ import {
   type SessionKind,
   SESSION_KIND_ENV,
   appendSessionMode,
+  deactivateWithoutUi,
   sessionKindForMain,
 } from "./lib/session-kind.ts";
 import {
@@ -117,6 +118,7 @@ import { GuidanceController } from "./lib/guidance-controller.ts";
 import { renderGuidanceMessage } from "./lib/guidance-render.ts";
 import { readLocalZone } from "./lib/billing-text.ts";
 import { localLinkDiagnostics } from "./lib/local-links.ts";
+import { wireExtensionTasks } from "./lib/extension/channel.ts";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -196,19 +198,6 @@ const BASH_BLOCKED_REASON = "The `bash` tool is disabled: use `Bash`.";
 /** specs/bash-tool.md#builtin-suppression: the warning of a selection with no shell tool. */
 const NO_SHELL_NOTICE =
   "pi-dent: the tool selection names `bash`, which is disabled, and omits `Bash`: the session has no shell tool";
-
-/**
- * specs/ask-user-question-tool.md#activation and specs/schedule-tool.md#activation: in a
- * session without a user interface the named tool leaves the active tool set before the
- * session's first model request, every other tool's activity unchanged; in a user session,
- * its activity stays as the host set it.
- */
-function deactivateWithoutUi(pi: ExtensionAPI, ctx: ExtensionContext, name: string): void {
-  if (ctx.hasUI) return;
-  const active = pi.getActiveTools();
-  if (!active.includes(name)) return;
-  pi.setActiveTools(active.filter((toolName) => toolName !== name));
-}
 
 /**
  * specs/bash-tool.md#builtin-suppression: every session_start deactivates the built-in `bash`,
@@ -999,6 +988,8 @@ export default function (pi: ExtensionAPI) {
     // specs/billing.md#diagnostics: the next diagnostic waits for the next session_start.
     sessionUi = undefined;
   });
+  // specs/extension-task-api.md#buses: after the handlers above, which create and end the registry.
+  wireExtensionTasks(pi, cohorts, () => engine.registry, reportDiagnostic);
 
   // Task browser (task-browser.md): the shortcut opens the overlay; the overlay closes itself on it.
   const taskBrowserShortcut = parseTaskBrowser(boot.config).shortcut;
