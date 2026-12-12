@@ -17,6 +17,23 @@ export function sessionKindForMain(hasUI: boolean): SessionKind {
   return hasUI ? "user" : "agent";
 }
 
+/**
+ * specs/ask-user-question-tool.md#activation and specs/schedule-tool.md#activation: in a
+ * session without a user interface the named tool leaves the active tool set before the
+ * session's first model request, every other tool's activity unchanged; in a user session,
+ * its activity stays as the host set it.
+ */
+export function deactivateWithoutUi(
+  pi: { getActiveTools(): string[]; setActiveTools(names: string[]): void },
+  ctx: { hasUI: boolean },
+  name: string,
+): void {
+  if (ctx.hasUI) return;
+  const active = pi.getActiveTools();
+  if (!active.includes(name)) return;
+  pi.setActiveTools(active.filter((toolName) => toolName !== name));
+}
+
 /** The normative system prompt mode line for a session kind (specs/session-tool.md#prompt-mode). */
 function sessionModeLine(kind: SessionKind): string {
   return kind === "user" ? USER_SESSION_MODE_LINE : AGENT_SESSION_MODE_LINE;
