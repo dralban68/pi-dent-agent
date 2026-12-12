@@ -64,7 +64,7 @@ A row carries the common fields above plus exactly the kind-specific fields of i
 | `bash`      | `command`     | string         | The command text of the call, unchanged; set by the owning contract.                                                                                                                         |
 | `extension` | `extension`   | string         | The name of the extension that registered the row ([extension-task-api.md, `register`](extension-task-api.md#register)).                                                                     |
 | `extension` | `key`         | string?        | The row's job key, when its request gave one ([extension-task-api.md, `register`](extension-task-api.md#register)).                                                                          |
-| `extension` | `counts`      | object?        | The latest counts of the row's extension job ([extension-task-api.md, progress](extension-task-api.md#progress)); absent until it has any.                                                   |
+| `extension` | `counts`      | object?        | The counts of the row's extension job ([extension-task-api.md, progress](extension-task-api.md#progress)); absent while the job has none.                                                    |
 
 The display label of a task row is the first line of `label` with ANSI escape sequences and
 control characters removed. Every surface that shows a task row's label MUST render the display
