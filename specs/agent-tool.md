@@ -192,7 +192,8 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
   working directory. Built-in extensions MUST be enabled explicitly in the child loader, including
   `builtin:mcp` when it sources a parent tool or when [plugin.md, plugin MCP servers](plugin.md#mcp-servers)
   has the child register servers. Pi-dent's extension is not loaded again in the child; the child's plugin
-  MCP servers are registered as that section requires. An inherited
+  MCP servers are registered as that section requires. The child's extensions share an event bus
+  pi-dent creates for the child ([extension-task-api.md, event buses](extension-task-api.md#buses)). An inherited
   extension provides its own MCP server registrations and configuration when loaded in the child.
   Before its first prompt, the child MUST run the
   loaded extensions' session-start lifecycle with the child's session context, so tools registered

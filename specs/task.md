@@ -1,11 +1,13 @@
 # Task specification
 
 This document specifies the task: the supervised execution of one `Agent`, `Script`, or `Bash`
-invocation or one `Fleet` query dispatch, its kinds, lifecycle, task tree, and task tree widget. The task
+invocation, one `Fleet` query dispatch, or one extension job's work for one session, its kinds,
+lifecycle, task tree, and task tree widget. The task
 row, its storage, and completion notification are owned by
 [task-registry.md](task-registry.md). How a task executes, what it outputs, and how it cancels
-belong to the tool that starts it ([agent-tool.md](agent-tool.md),
-[script-tool.md](script-tool.md), [bash-tool.md](bash-tool.md), [fleet-tool.md](fleet-tool.md)).
+belong to the tool or API that starts it ([agent-tool.md](agent-tool.md),
+[script-tool.md](script-tool.md), [bash-tool.md](bash-tool.md), [fleet-tool.md](fleet-tool.md),
+[extension-task-api.md](extension-task-api.md)).
 The inspection and cancellation surface is [task-tool.md](task-tool.md); the task browser's
 kill key cancels through the same path ([task-browser.md, kill key](task-browser.md#kill-key)). The
 permanent history of tasks is the task ledger ([task-ledger.md](task-ledger.md)).
@@ -16,13 +18,16 @@ Every `Agent`, `Script`, and `Bash` invocation, foreground or background, includ
 rejection, MUST register exactly one task row before execution begins, except three cases: a
 schema rejection, which registers none; a `Script` call whose arguments carry no source shape,
 which registers none either ([script-tool.md, validation](script-tool.md#validation)); and an invocation whose task registry is not live, which fails without a row
-([task-registry.md, ownership](task-registry.md#ownership)). The row's kind is:
+([task-registry.md, ownership](task-registry.md#ownership)). A `register` request of the extension
+task API registers at most one row, by the rules of
+[extension-task-api.md, `register`](extension-task-api.md#register). The row's kind is:
 
-| Task kind | Started by                        | Owning contract                                                                             |
-| --------- | --------------------------------- | ------------------------------------------------------------------------------------------- |
-| `agent`   | `Agent`; a `Fleet` query dispatch | [agent-tool.md](agent-tool.md); [fleet-tool.md](fleet-tool.md) for a `Fleet` query dispatch |
-| `script`  | `Script`                          | [script-tool.md](script-tool.md)                                                            |
-| `bash`    | `Bash`                            | [bash-tool.md](bash-tool.md)                                                                |
+| Task kind   | Started by                                                       | Owning contract                                                                             |
+| ----------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `agent`     | `Agent`; a `Fleet` query dispatch                                | [agent-tool.md](agent-tool.md); [fleet-tool.md](fleet-tool.md) for a `Fleet` query dispatch |
+| `script`    | `Script`                                                         | [script-tool.md](script-tool.md)                                                            |
+| `bash`      | `Bash`                                                           | [bash-tool.md](bash-tool.md)                                                                |
+| `extension` | Another extension's `register` request of the extension task API | [extension-task-api.md](extension-task-api.md)                                              |
 
 A schema rejection is a call the host rejects because its arguments do not satisfy the tool's
 parameter schema ([bash-tool.md, parameter schema](bash-tool.md#parameter-schema); [script-tool.md, parameter schema](script-tool.md#parameter-schema); [agent-tool.md, parameter schema](agent-tool.md#parameter-schema)). The host rejects it before the tool
@@ -105,7 +110,7 @@ when the session has an interactive terminal UI.
     Render both token counts per [agent-tool.md, usage](agent-tool.md#usage).
   - `<label>` is the task row's display label ([task-registry.md, task row](task-registry.md#task-row)).
   - `<detail>` is owned by the task kind: for `agent` the row's `model` when present, else
-    empty; for `script` and `bash` empty. ANSI escape sequences and control characters are removed.
+    empty; for `script` and `bash` empty; for `extension` the row's `extension`. ANSI escape sequences and control characters are removed.
 - Each line MUST be plain text colored only through the host theme — `interrupted`: `warning`; `orphan`: `warning`; `<elapsed>`: `muted`;
   `<detail>`: `dim` — truncated to the render width, never wrapped.
 - At most 10 lines are rendered: when the content exceeds 10 lines, the first 9 are rendered
@@ -128,21 +133,21 @@ of `{ "piDent": "tasks/2", "tasks": [<task>…] }`, one `<task>` per member of t
 ([task tree](#task-tree)), whatever its `status` and `consumed`, depth-first, siblings in registration order,
 with no limit on their number:
 
-| Field        | Type    | Value                                                                                                                                                                                                   |
-| ------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `taskId`     | string  | The task ID.                                                                                                                                                                                            |
-| `depth`      | number  | 0 for a root, else one more than its parent's.                                                                                                                                                          |
-| `kind`       | string  | `agent`, `script`, or `bash`.                                                                                                                                                                           |
-| `background` | boolean | The row's `background`.                                                                                                                                                                                 |
-| `status`     | string  | The row's `status`.                                                                                                                                                                                     |
-| `orphan`     | boolean | `true` for an adopted task row.                                                                                                                                                                         |
-| `startedAt`  | number  | The row's `startedAt`, milliseconds since the Unix epoch.                                                                                                                                               |
-| `settledAt`  | number? | The row's `settledAt`, present once the task has settled.                                                                                                                                               |
-| `detail`     | string  | `<detail>` of [task tree widget](#task-tree-widget).                                                                                                                                                    |
-| `label`      | string  | The display label, with the agent-directory substitution of [agent-tool.md, child session](agent-tool.md#child-session).                                                                                |
-| `usage`      | object? | The row's `usage` ([agent-tool.md, usage](agent-tool.md#usage)) — `{ input, output, cacheRead, cacheWrite, cost, turns }`, own usage only — when present; absent for a row without usage.               |
-| `toolCalls`  | number? | The row's `toolCalls` ([task-registry.md, task row](task-registry.md#task-row)), own calls only, when present; absent for a `bash` row and for a rebuilt row, which has none, never `0` in their place. |
-| `tags`       | object? | The row's `tags` ([task-registry.md, tags](task-registry.md#tags)) with its keys in ascending UTF-16 code-unit order, keys and values verbatim; absent for a row without tags.                          |
+| Field        | Type    | Value                                                                                                                                                                                                                     |
+| ------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `taskId`     | string  | The task ID.                                                                                                                                                                                                              |
+| `depth`      | number  | 0 for a root, else one more than its parent's.                                                                                                                                                                            |
+| `kind`       | string  | `agent`, `script`, `bash`, or `extension`.                                                                                                                                                                                |
+| `background` | boolean | The row's `background`.                                                                                                                                                                                                   |
+| `status`     | string  | The row's `status`.                                                                                                                                                                                                       |
+| `orphan`     | boolean | `true` for an adopted task row.                                                                                                                                                                                           |
+| `startedAt`  | number  | The row's `startedAt`, milliseconds since the Unix epoch.                                                                                                                                                                 |
+| `settledAt`  | number? | The row's `settledAt`, present once the task has settled.                                                                                                                                                                 |
+| `detail`     | string  | `<detail>` of [task tree widget](#task-tree-widget).                                                                                                                                                                      |
+| `label`      | string  | The display label, with the agent-directory substitution of [agent-tool.md, child session](agent-tool.md#child-session).                                                                                                  |
+| `usage`      | object? | The row's `usage` ([agent-tool.md, usage](agent-tool.md#usage)) — `{ input, output, cacheRead, cacheWrite, cost, turns }`, own usage only — when present; absent for a row without usage.                                 |
+| `toolCalls`  | number? | The row's `toolCalls` ([task-registry.md, task row](task-registry.md#task-row)), own calls only, when present; absent for a `bash` row, an `extension` row, and a rebuilt row, which have none, never `0` in their place. |
+| `tags`       | object? | The row's `tags` ([task-registry.md, tags](task-registry.md#tags)) with its keys in ascending UTF-16 code-unit order, keys and values verbatim; absent for a row without tags.                                            |
 
 - The client computes elapsed times itself: the feed MUST be set on a registry change
   ([task-registry.md, registry changes](task-registry.md#registry-changes)) that changes its text, and MUST NOT be set
@@ -168,7 +173,7 @@ breaks and tabs removed:
 | `piDent`     | string   | `"task/1"`.                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `taskId`     | string   | The task ID.                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `found`      | boolean  | `false` when no row of the task tree, nor a row the task tree once held, has the task ID; every field below is then absent.                                                                                                                                                                                                                                                                                   |
-| `kind`       | string   | `agent`, `script`, or `bash`.                                                                                                                                                                                                                                                                                                                                                                                 |
+| `kind`       | string   | `agent`, `script`, `bash`, or `extension`.                                                                                                                                                                                                                                                                                                                                                                    |
 | `background` | boolean  | The row's `background`.                                                                                                                                                                                                                                                                                                                                                                                       |
 | `orphan`     | boolean  | The row's `orphan`.                                                                                                                                                                                                                                                                                                                                                                                           |
 | `status`     | string   | The row's `status`.                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -179,11 +184,11 @@ breaks and tabs removed:
 | `toolCalls`  | number?  | The `toolCalls` field of [task feed](#task-feed), when present.                                                                                                                                                                                                                                                                                                                                               |
 | `tags`       | object?  | The `tags` field of [task feed](#task-feed), exempt from the removal of control characters above; absent when `found` is `false` or the row has no tags.                                                                                                                                                                                                                                                      |
 | `killable`   | boolean  | Whether the kill key applies to the row ([task-browser.md, kill key](task-browser.md#kill-key)).                                                                                                                                                                                                                                                                                                              |
-| `fields`     | object[] | One `{ name, value }` per line of the `Agent`, `Script`, or `Bash` section of its details page, in order, other than `delivery`.                                                                                                                                                                                                                                                                              |
+| `fields`     | object[] | One `{ name, value }` per line of the `Agent`, `Script`, `Bash`, or `Extension` section of its details page, in order, other than `delivery`.                                                                                                                                                                                                                                                                 |
 | `error`      | string?  | The `Error` section's text of an `agent` row, when present.                                                                                                                                                                                                                                                                                                                                                   |
 | `task`       | string?  | The `Task` section's text of an `agent` row, when present.                                                                                                                                                                                                                                                                                                                                                    |
-| `command`    | string?  | The `Command` section's text of a `bash` row ([task-browser.md, `script` and `bash`](task-browser.md#script-bash)); absent for a row of another kind.                                                                                                                                                                                                                                                         |
-| `output`     | string[] | The `Output` section's lines of a `script` or `bash` row, at most the latest 500; empty for an `agent` row.                                                                                                                                                                                                                                                                                                   |
+| `command`    | string?  | The `Command` section's text of a `bash` row ([task-browser.md, `script`, `bash`, and `extension`](task-browser.md#script-bash)); absent for a row of another kind.                                                                                                                                                                                                                                           |
+| `output`     | string[] | The `Output` section's lines of a `script`, `bash`, or `extension` row, at most the latest 500; empty for an `agent` row.                                                                                                                                                                                                                                                                                     |
 | `events`     | object[] | For an `agent` row, its session events ([task-browser.md, session events](task-browser.md#session-events)), at most the latest 200, each `{ time, kind, summary, content, error }`: `time` is the session entry's timestamp as read; `content` is its expanded content, the first 200 unwrapped lines with no omission marker; `error` `true` for a `toolResult` with `isError` `true`; empty for other rows. |
 
 `error`, `task`, `command`, `output`, and the `events` fields carry the text as the row or the

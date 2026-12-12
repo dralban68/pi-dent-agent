@@ -7,6 +7,8 @@ are in the term registry, [.pi/pi-dent/terms.yaml](../.pi/pi-dent/terms.yaml).
 ## Tools and what they touch
 
 - Start a task: `Agent` (through a dispatch), `Script`, `Bash`. They share the `cwd` parameter.
+  Another extension starts one through the extension task API, an event on the session's event
+  bus ([extension-task-api.md](../specs/extension-task-api.md)).
 - `Bash` and `Script` name the session temporary folder, `PI_DENT_SESSION_DIR/tmp`, in `TMPDIR`,
   `TMP`, and `TEMP`.
 - Observe and cancel tasks: `Task`, on the invoking session's own task registry only; the task
@@ -126,7 +128,8 @@ session (main or child)
    ├─ task row, kind agent ── children ──> task registry of the current attempt's child session
    │                                       └─ task rows … (recursively)
    ├─ task row, kind script
-   └─ task row, kind bash
+   ├─ task row, kind bash
+   └─ task row, kind extension ── one of the rows of an extension job (shared by rows of one job key)
 ```
 
 - One task is one task row, identified by its task ID, in one task registry at a time. The task
@@ -141,6 +144,11 @@ session (main or child)
 - When a task registry ends (with its attempt, its session, or a reload), running and unconsumed
   rows move by adoption to the nearest live attaching task registry, each marked `orphan`; with no
   live task registry to adopt them, the ending registry cancels them and warns with their task IDs.
+- An extension task is a row of an extension job: the background work of another extension,
+  started by a `register` request. Requests of one extension with the same job key join one job,
+  each session of the task tree getting its own row; the job runs once, all its rows settle with
+  it, and a cancel of any of them aborts it. It has no task record: resuming the work later is the
+  extension's.
 - Task registries do not survive a reload; a task record does. A background `agent` task has one,
   and at the main session's start a rebuild turns task records back into task rows. One still
   running becomes an interrupted task, which `Agent` `resume` can continue.
@@ -169,7 +177,8 @@ session (main or child)
 
 Specs: [task.md, task kinds](../specs/task.md#task-kinds), [task.md, lifecycle](../specs/task.md#lifecycle), [task.md, task tree](../specs/task.md#task-tree); [task-registry.md, ownership](../specs/task-registry.md#ownership) and [task-registry.md, registry end and adoption](../specs/task-registry.md#registry-end), [task-registry.md, cohorts and completion notification](../specs/task-registry.md#cohorts), [task-registry.md, nesting](../specs/task-registry.md#nesting); [task-record.md](../specs/task-record.md);
 [task-ledger.md](../specs/task-ledger.md);
-[task-tool.md](../specs/task-tool.md); [task-browser.md](../specs/task-browser.md).
+[task-tool.md](../specs/task-tool.md); [task-browser.md](../specs/task-browser.md);
+[extension-task-api.md](../specs/extension-task-api.md).
 
 ## Fleet and the local session store
 
