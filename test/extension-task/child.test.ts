@@ -99,7 +99,11 @@ interface Probe {
   early: Array<Result | undefined>;
   /** The `register` results of `StartJob` calls. */
   registered: Result[];
+  /** Answers on the child's bus at its session shutdown, after its last attempt ended. */
+  late: Array<Result | undefined>;
   key?: string;
+  /** The `toolCallId` `StartJob` registers with instead of its own. */
+  toolCallId?: string;
   run: ManualRun;
 }
 
@@ -124,6 +128,9 @@ function jobsExtension(probe: Probe): InlineExtension {
       pi.on("session_start", () => {
         probe.early.push(emit(pi.events, register(probe)));
       });
+      pi.on("session_shutdown", () => {
+        probe.late.push(emit(pi.events, register(probe)));
+      });
       pi.registerTool(
         defineTool({
           name: "StartJob",
@@ -131,7 +138,9 @@ function jobsExtension(probe: Probe): InlineExtension {
           description: "starts an extension task",
           parameters: Type.Object({}),
           async execute(toolCallId) {
-            const result = must(emit(pi.events, register(probe, { toolCallId })));
+            const result = must(
+              emit(pi.events, register(probe, { toolCallId: probe.toolCallId ?? toolCallId })),
+            );
             probe.registered.push(result);
             return { content: [{ type: "text", text: JSON.stringify(result) }], details: {} };
           },
@@ -166,6 +175,10 @@ interface World {
   /** Messages the main session's host took. */
   mainNotices: string[];
   probe: Probe;
+  /** Tool executions the main session has started. */
+  mainStarted: Set<string>;
+  /** The main session's model registry, as its extension context reads it. */
+  modelRegistry: object;
   dispatch(signal?: AbortSignal): Promise<ToolResult>;
 }
 
@@ -188,10 +201,12 @@ function world(): World {
     notify: (message) => mainNotices.push(message),
     warn: () => {},
   };
-  const probe: Probe = { early: [], registered: [], run: manualRun() };
+  const probe: Probe = { early: [], registered: [], late: [], run: manualRun() };
+  const mainStarted = new Set<string>();
+  const modelRegistry = { name: "main model registry" };
   const tasks = new ExtensionTasks({
-    started: () => false,
-    cohortFor: (toolCallId) => toolCallId,
+    started: (toolCallId) => mainStarted.has(toolCallId),
+    cohortFor: (toolCallId) => `main-cohort-of-${toolCallId}`,
     clear: () => {},
   });
   const mainBus = createEventBus();
@@ -209,7 +224,7 @@ function world(): World {
   tasks.sessionStarted({
     registry: () => engine.registry,
     cwd: () => root,
-    modelRegistry: () => ({}),
+    modelRegistry: () => modelRegistry,
   });
   return {
     engine,
@@ -217,6 +232,8 @@ function world(): World {
     mainBus,
     mainNotices,
     probe,
+    mainStarted,
+    modelRegistry,
     dispatch: (signal) =>
       engine.dispatch({
         toolCallId: "call-1",
@@ -237,8 +254,9 @@ async function until(check: () => boolean, what: string): Promise<void> {
   }
 }
 
-const agentRow = (engine: DispatchEngine): AgentTaskRow =>
-  must(engine.registry.list().find((row) => row instanceof AgentTaskRow));
+const agentRowIn = (registry: TaskRegistry): AgentTaskRow =>
+  must(registry.list().find((row) => row instanceof AgentTaskRow));
+const agentRow = (engine: DispatchEngine): AgentTaskRow => agentRowIn(engine.registry);
 /** The task registry of the dispatch's running attempt. */
 const childRegistry = (engine: DispatchEngine): TaskRegistry => must(agentRow(engine).children);
 const extensionRows = (registry: TaskRegistry): TaskRow[] =>
@@ -387,4 +405,128 @@ test("the main session and a child join one job by key, each with a row of its o
   assert.equal(mainRow.status, "completed");
   assert.equal(childRow.status, "completed");
   assert.equal(childRow.result, "reformatted");
+});
+
+// specs/extension-task-api.md#register (first cause row) and specs/extension-task-api.md#session-end:
+// once the main session has ended, a child whose attempt is still live registers nothing, so no job
+// escapes the session-end cancel.
+test("a child's register after the main session ended is refused while its attempt is still live", async () => {
+  scriptChild();
+  const w = world();
+  const pending = w.dispatch();
+  await until(childTurnsEnded(w.engine, 2), "the child's stop turn");
+  const child = childRegistry(w.engine);
+  const refused = { ok: false, error: "task registry is not live: the session has ended" };
+  // pi-dent's main session_shutdown ends the main registry before the API's handler runs.
+  w.engine.registry.end();
+  assert.equal(child.live, true, "the child's attempt has not ended yet");
+  assert.deepEqual(emit(must(w.probe.bus), register(w.probe)), refused);
+  const ended = w.tasks.sessionEnded();
+  assert.equal(child.live, true);
+  assert.deepEqual(emit(must(w.probe.bus), register(w.probe)), refused);
+  // The main registry's end cancelled the dispatch, which ends without waiting for the job.
+  await pending;
+  w.probe.run.settle({ status: "cancelled", result: "stopped" });
+  await ended;
+  assert.equal(w.probe.run.controllers.length, 1, "only the job registered before the end runs");
+  assert.deepEqual(extensionRows(child).length, 1);
+});
+
+// specs/extension-task-api.md#controller
+test("a child job's controller carries the main session's model registry", async () => {
+  scriptChild();
+  const w = world();
+  const pending = w.dispatch();
+  await until(() => w.probe.run.controllers.length > 0, "the job's run");
+  assert.equal(must(w.probe.run.controllers[0]).modelRegistry, w.modelRegistry);
+  w.probe.run.settle({ status: "completed", result: "done" });
+  await pending;
+});
+
+// specs/extension-task-api.md#register: the child's own tool executions decide; a call ID only the
+// main session started names none of the child's.
+test("a child's register naming a tool call the child never started gets the warning and a fresh cohort", async () => {
+  scriptChild();
+  const w = world();
+  w.mainStarted.add("main-call");
+  w.probe.toolCallId = "main-call";
+  const pending = w.dispatch();
+  await until(childTurnsEnded(w.engine, 2), "the child's stop turn");
+  const registered = must(w.probe.registered[0]);
+  assert.equal(registered.ok, true);
+  assert.equal(registered.warning, "toolCallId names no tool execution of the session");
+  const row = must(extensionRows(childRegistry(w.engine))[0]);
+  assert.equal(row.taskId, registered.taskId);
+  assert.notEqual(row.cohort, "call-job", "not the cohort of the child's own call");
+  assert.notEqual(row.cohort, "main-cohort-of-main-call", "not the main session's cohort");
+  w.probe.run.settle({ status: "completed", result: "done" });
+  await pending;
+});
+
+// specs/extension-task-api.md#register and specs/task-registry.md#nesting: once the child's attempt
+// has ended, its task registry is no longer live.
+test("a child whose attempt has ended answers register with no attempt of the session runs", async () => {
+  faux.setResponses([() => fauxAssistantMessage("plain")]);
+  const w = world();
+  const result = await w.dispatch();
+  assert.equal(text(result), "plain");
+  // From the child extension's session_shutdown, which runs after its last attempt ended.
+  assert.deepEqual(w.probe.late, [
+    { ok: false, error: "task registry is not live: no attempt of the session runs" },
+  ]);
+  assert.equal(w.probe.run.controllers.length, 0);
+});
+
+// specs/extension-task-api.md#buses: the job table serves the bus of every child session at any
+// depth; a grandchild's row goes into its own attempt's registry and joins the main session's job.
+test("a grandchild's extension registers into its attempt's registry and joins the main session's job", async () => {
+  let outerTurn = 0;
+  let innerTurn = 0;
+  faux.setResponses(
+    Array.from({ length: 8 }, () => (context) => {
+      const notified = JSON.stringify(context.messages.at(-1)).includes("Background tasks settled");
+      if (JSON.stringify(context.messages[0]).includes("INNER-PROMPT")) {
+        if (innerTurn++ === 0) {
+          return fauxAssistantMessage([fauxToolCall("StartJob", {}, { id: "call-job" })], {
+            stopReason: "toolUse",
+          });
+        }
+        return fauxAssistantMessage(notified ? "inner notified" : "inner started");
+      }
+      if (outerTurn++ === 0) {
+        return fauxAssistantMessage(
+          [fauxToolCall("Agent", { prompt: "INNER-PROMPT", task: "job", background: false })],
+          { stopReason: "toolUse" },
+        );
+      }
+      return fauxAssistantMessage("outer done");
+    }),
+  );
+  const w = world();
+  w.probe.key = "page-1";
+  const main = must(emit(w.mainBus, register(w.probe)));
+  const pending = w.dispatch();
+  await until(() => w.probe.registered.length > 0, "the grandchild's register");
+  const joined = must(w.probe.registered[0]);
+  assert.equal(joined.ok, true);
+  assert.equal(joined.joined, true);
+  const grandchild = must(agentRowIn(childRegistry(w.engine)).children);
+  const row = must(extensionRows(grandchild)[0]);
+  assert.equal(row.taskId, joined.taskId);
+  assert.equal(row.cohort, "call-job");
+  assert.equal(extensionRows(childRegistry(w.engine)).length, 0, "the child holds no row");
+  const find = { action: "find", extension: "web-fetch", key: "page-1" };
+  assert.deepEqual(emit(must(w.probe.bus), { ...find }), {
+    ok: true,
+    live: true,
+    taskId: joined.taskId,
+  });
+  assert.deepEqual(emit(w.mainBus, { ...find }), { ok: true, live: true, taskId: main.taskId });
+
+  w.probe.run.settle({ status: "completed", result: "reformatted" });
+  const result = await pending;
+  assert.equal(text(result), "outer done");
+  assert.equal(w.probe.run.controllers.length, 1, "the joined job runs once");
+  assert.equal(row.status, "completed");
+  assert.equal(innerTurn, 3, "the grandchild's attempt took the completion notification's turn");
 });
