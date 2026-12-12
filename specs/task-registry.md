@@ -7,7 +7,9 @@ nesting, and registry changes. Task kinds, status meaning, and the task tree are
 
 ## 1. Ownership {#ownership}
 
-- A main session MUST own exactly one live task registry at a time, created with the session. A
+- A main session MUST own exactly one live task registry at a time, created by pi-dent's
+  `session_start` handler for the session; until that handler has created it, the session has no
+  task registry. A
   child session MUST own exactly one while an attempt runs in it, created for that attempt
   ([nesting](#nesting)). A task registry is kept in extension memory and never persisted; the task ledger
   ([task-ledger.md](task-ledger.md)) keeps a history of its rows.
