@@ -65,6 +65,8 @@ import { checkDispatchCredentials } from "./agent/tool/credentials.ts";
 import { sharedModelRuntime, syncExtensionProviders } from "./agent/tool/runtime.ts";
 import { appendSessionMode, sessionKindForMain } from "./session-kind.ts";
 import type { BillingService } from "./billing.ts";
+import { type ChildBuses, childEventBus } from "./extension/channel.ts";
+import { providerResponseObserver } from "./agent/observation.ts";
 import {
   childGuidance,
   guidanceActive,
@@ -1552,6 +1554,11 @@ export interface EngineDeps {
    * tool-sourcing built-ins; a test supplies its own.
    */
   builtinExtensions?: readonly InlineExtension[] | undefined;
+  /**
+   * The extension instance's extension task API (specs/extension-task-api.md#buses), shared with
+   * every child and query engine: it answers on the event bus of each child session.
+   */
+  extensionTasks?: ChildBuses | undefined;
 }
 
 export class DispatchEngine {
@@ -1620,6 +1627,15 @@ export class DispatchEngine {
     return this.current;
   }
 
+  /**
+   * Answer the extension task API on the bus of every child session this engine creates from now
+   * on (specs/extension-task-api.md#buses): for the main session's engine, whose extension instance
+   * wires the API after creating it.
+   */
+  serveChildBuses(tasks: ChildBuses): void {
+    this.deps.extensionTasks = tasks;
+  }
+
   /** A live registry whose rows the task ledger records (specs/task-ledger.md#write-rules). */
   private newRegistry(): TaskRegistry {
     const scope = this.deps.ledger;
@@ -1683,6 +1699,7 @@ export class DispatchEngine {
         settingsWarned: this.warned,
         reportWarning: this.deps.reportWarning,
         builtinExtensions: this.deps.builtinExtensions,
+        extensionTasks: this.deps.extensionTasks,
         liveCatalog: this.liveCatalog,
         // A query counts in the main session's tally, like the dispatch it is (specs/agent-tool.md#usage).
         usageTally: this.usageTally,
@@ -2636,8 +2653,19 @@ export class DispatchEngine {
       );
       // Set once the effective tool cap is known, before the child's first run.
       let childCap: readonly string[] | undefined;
+      // The child's extensions share a bus of the child's own; its requests register into the
+      // running attempt's task registry. A Fleet query child loads no extension source and gets
+      // no such subscription (specs/extension-task-api.md#buses).
+      const eventBus = childEventBus(
+        this.deps.extensionTasks,
+        opts.fleetQuery === true
+          ? undefined
+          : { registry: () => childEngine?.registry, cwd: plan.cwd, calls: childCohorts },
+        notifyWarning,
+      );
       const loader = new DefaultResourceLoader({
         cwd: plan.cwd,
+        eventBus,
         agentDir: getAgentDir(),
         settingsManager: childSettings,
         noExtensions: true,
@@ -2671,24 +2699,7 @@ export class DispatchEngine {
               event.systemPromptOptions.selectedTools = tools;
             });
           },
-          (pi) => {
-            pi.on("after_provider_response", (event, ctx) => {
-              const headers: Record<string, string> = {};
-              for (const [name, value] of Object.entries(event.headers)) {
-                headers[name] = Array.isArray(value) ? value.join(", ") : String(value);
-              }
-              try {
-                this.responseBus?.emit("purse:observe:v1", {
-                  protocol: 1,
-                  provider: ctx.model?.provider ?? plan.model.provider,
-                  headers,
-                });
-                // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#observation
-              } catch {
-                // Observation cannot fail a dispatch.
-              }
-            });
-          },
+          providerResponseObserver(this.responseBus, plan.model.provider),
         ],
         // An inherited extension may discover resources; the child's skill catalog is
         // the plan's, so what the SDK would load is dropped (specs/agent-tool.md#tools and specs/agent-tool.md#skills).
@@ -3352,6 +3363,7 @@ export class DispatchEngine {
           reportWarning: this.deps.reportWarning,
           reportNotification: opts.fleetQuery === true ? undefined : notifyWarning,
           builtinExtensions: this.deps.builtinExtensions,
+          extensionTasks: this.deps.extensionTasks,
           liveCatalog: this.liveCatalog,
           // The child's messages count in the main session's tally (specs/agent-tool.md#usage).
           usageTally: this.usageTally,

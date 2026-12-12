@@ -1,11 +1,12 @@
 /**
- * The extension task API's channel on the main session's event bus
- * (specs/extension-task-api.md#channel): the `probe`, `register`, and `find` requests other
- * extensions emit, answered synchronously into the request's `result`.
+ * The extension task API's channel on the main session's event bus and on the bus of every child
+ * session (specs/extension-task-api.md#channel, specs/extension-task-api.md#buses): the `probe`,
+ * `register`, and `find` requests other extensions emit, answered synchronously into the
+ * request's `result`, all served by one job table.
  */
 
 import { randomUUID } from "node:crypto";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { createEventBus, type EventBus, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { TaskRegistry } from "../registry.ts";
 import { type Diagnostic, errorMessage } from "../util.ts";
 import { findFields, registerFields } from "./checks.ts";
@@ -42,6 +43,31 @@ interface Bus {
   on(channel: string, handler: (data: unknown) => void): unknown;
 }
 
+/** A child session whose extensions' bus pi-dent answers on (specs/extension-task-api.md#buses). */
+export interface ChildSessionTasks {
+  /** The task registry of the attempt running now, or of the last one (specs/task-registry.md#nesting); none before the first. */
+  registry(): TaskRegistry | undefined;
+  /** The child session's working directory (specs/task-ledger.md#ledger-row). */
+  cwd: string;
+  /** The child session's tool executions and the cohorts of the rows they register. */
+  calls: Pick<ExtensionTaskDeps, "started" | "cohortFor">;
+}
+
+/** What a dispatch needs to give a child session's extensions their bus (specs/extension-task-api.md#buses). */
+export interface ChildBuses {
+  subscribeChild(bus: Bus, child: ChildSessionTasks, report: (message: string) => void): void;
+}
+
+/** The registering session of a request: the session whose bus carried it (specs/extension-task-api.md#buses). */
+interface RegisteringSession {
+  /** Its live task registry and working directory, or the cause it has none (specs/extension-task-api.md#register). */
+  liveRegistry(): { registry: TaskRegistry; cwd: string } | string;
+  /** The registry whose running rows `find` reports (specs/extension-task-api.md#find). */
+  findRegistry(): TaskRegistry | undefined;
+  started(toolCallId: string): boolean;
+  cohortFor(toolCallId: string): string;
+}
+
 type Result = Record<string, unknown>;
 
 /** Whether `value` is an object a result can be set on (specs/extension-task-api.md#channel). */
@@ -49,27 +75,66 @@ function isRequest(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && Object.isExtensible(value);
 }
 
-/** The extension task API of one extension instance and its main session. */
-export class ExtensionTasks {
+/** The extension task API of one extension instance, its main session, and every child session under it. */
+export class ExtensionTasks implements ChildBuses {
   private session: MainSession = { state: "unstarted" };
   private readonly jobs: JobTable;
-  private readonly deps: ExtensionTaskDeps;
+  private readonly main: RegisteringSession;
 
   constructor(deps: ExtensionTaskDeps) {
-    this.deps = deps;
     this.jobs = new JobTable(() =>
       this.session.state === "live" ? this.session.modelRegistry() : undefined,
     );
+    this.main = {
+      liveRegistry: () => this.mainRegistry(),
+      findRegistry: () => {
+        const session = this.session;
+        if (session.state === "live") return session.registry();
+        return session.state === "ended" ? session.registry : undefined;
+      },
+      started: (toolCallId) => deps.started(toolCallId),
+      cohortFor: (toolCallId) => deps.cohortFor(toolCallId),
+    };
   }
 
   /** specs/extension-task-api.md#buses: subscribe on the instance's own bus; a failure is reported. */
   subscribe(bus: Bus | undefined, report: (message: string) => void): void {
+    this.listen(bus, this.main, report);
+  }
+
+  /**
+   * specs/extension-task-api.md#buses: subscribe on a child session's bus before its first
+   * extension factory runs; its requests register into the task registry of the child's running
+   * attempt, and while none runs, `register` is refused.
+   */
+  subscribeChild(bus: Bus, child: ChildSessionTasks, report: (message: string) => void): void {
+    this.listen(
+      bus,
+      {
+        liveRegistry: () => {
+          const registry = child.registry();
+          if (registry?.live !== true) return "no attempt of the session runs";
+          return { registry, cwd: child.cwd };
+        },
+        findRegistry: () => child.registry(),
+        started: (toolCallId) => child.calls.started(toolCallId),
+        cohortFor: (toolCallId) => child.calls.cohortFor(toolCallId),
+      },
+      report,
+    );
+  }
+
+  private listen(
+    bus: Bus | undefined,
+    session: RegisteringSession,
+    report: (message: string) => void,
+  ): void {
     if (typeof bus?.on !== "function") {
       report("extension task API: the event bus offers no subscription");
       return;
     }
     try {
-      bus.on(EXTENSION_TASK_CHANNEL, (request) => this.answer(request));
+      bus.on(EXTENSION_TASK_CHANNEL, (request) => this.answerFor(session, request));
     } catch (error) {
       report(`extension task API: failed to subscribe: ${errorMessage(error)}`);
     }
@@ -91,27 +156,31 @@ export class ExtensionTasks {
     return this.jobs.whenEmpty();
   }
 
-  /** Answer one request during its emission (specs/extension-task-api.md#channel). */
+  /** Answer one request of the main session's bus during its emission (specs/extension-task-api.md#channel). */
   answer(request: unknown): void {
-    if (!isRequest(request)) return;
-    request.result = this.result(request);
+    this.answerFor(this.main, request);
   }
 
-  private result(request: Record<string, unknown>): Result {
+  private answerFor(session: RegisteringSession, request: unknown): void {
+    if (!isRequest(request)) return;
+    request.result = this.result(session, request);
+  }
+
+  private result(session: RegisteringSession, request: Record<string, unknown>): Result {
     switch (request.action) {
       case "probe":
         return { ok: true, api: 1 };
       case "register":
-        return this.register(request);
+        return this.register(session, request);
       case "find":
-        return this.find(request);
+        return this.find(session, request);
       default:
         return { ok: false, error: ACTION_ERROR };
     }
   }
 
   /** The live registry of the main session, or the cause it is not live (specs/extension-task-api.md#register). */
-  private liveRegistry(): { registry: TaskRegistry; cwd: string } | string {
+  private mainRegistry(): { registry: TaskRegistry; cwd: string } | string {
     const session = this.session;
     if (session.state === "unstarted") return "the session has not started";
     if (session.state === "ended") return "the session has ended";
@@ -120,36 +189,43 @@ export class ExtensionTasks {
     return { registry, cwd: session.cwd() };
   }
 
-  private register(request: Record<string, unknown>): Result {
+  private register(session: RegisteringSession, request: Record<string, unknown>): Result {
     const fields = registerFields(request);
     if (typeof fields === "string") return { ok: false, error: fields };
-    const live = this.liveRegistry();
+    const live = session.liveRegistry();
     if (typeof live === "string") return { ok: false, error: `task registry is not live: ${live}` };
     const { toolCallId } = fields;
-    const started = toolCallId !== undefined && this.deps.started(toolCallId);
+    const started = toolCallId !== undefined && session.started(toolCallId);
     const { taskId, joined } = this.jobs.register(fields, {
       ...live,
       // A row without a registering tool call gets a fresh cohort (specs/extension-task-api.md#register).
-      cohort: started ? this.deps.cohortFor(toolCallId) : `extension-${randomUUID()}`,
+      cohort: started ? session.cohortFor(toolCallId) : `extension-${randomUUID()}`,
       toolCallId: started ? toolCallId : undefined,
     });
     const warning = toolCallId !== undefined && !started ? { warning: UNKNOWN_TOOL_CALL } : {};
     return { ok: true, taskId, joined, ...warning };
   }
 
-  private find(request: Record<string, unknown>): Result {
+  private find(session: RegisteringSession, request: Record<string, unknown>): Result {
     const fields = findFields(request);
     if (typeof fields === "string") return { ok: false, error: fields };
     const { extension, key } = fields;
-    const session = this.session;
-    const registry =
-      session.state === "live"
-        ? session.registry()
-        : session.state === "ended"
-          ? session.registry
-          : undefined;
-    return { ok: true, ...this.jobs.find(extension, key, registry) };
+    return { ok: true, ...this.jobs.find(extension, key, session.findRegistry()) };
   }
+}
+
+/**
+ * A child session's own event bus, created as the host creates one, the extension task API
+ * answering on it for `child` when given (specs/extension-task-api.md#buses).
+ */
+export function childEventBus(
+  tasks: ChildBuses | undefined,
+  child: ChildSessionTasks | undefined,
+  report: (message: string) => void,
+): EventBus {
+  const bus = createEventBus();
+  if (child !== undefined) tasks?.subscribeChild(bus, child, report);
+  return bus;
 }
 
 /**
