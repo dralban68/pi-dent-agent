@@ -5,7 +5,6 @@ import {
   AgentTaskRow,
   BashTaskRow,
   plainText,
-  shownLabel,
   ScriptTaskRow,
   type TaskPaint,
   type TaskRow,
@@ -17,9 +16,11 @@ import {
   flattenTree,
   hasRunningTask,
 } from "./task-widget.ts";
-import { formatUsage } from "./usage.ts";
-import { errorMessage, shortenSessionDir } from "./util.ts";
+import { errorMessage } from "./util.ts";
 import { parseDateTime } from "./schedule-time.ts";
+import { agentFields, fieldLine, scriptFields, shownPath } from "./task/browser/fields.ts";
+
+export { agentFields, type DetailField, scriptFields } from "./task/browser/fields.ts";
 
 /**
  * Task browser per specs/task-browser.md: the list page of the whole task
@@ -77,12 +78,6 @@ function detailsHint(row: TaskRow, killable: boolean, armed: boolean): string {
 /** `<time>` per specs/task-browser.md#common-rendering: `HH:MM:SS` in the local zone. */
 function clock(ms: number, zone: string): string {
   return localStampIn(ms, zone).slice(11, 19);
-}
-
-/** `<datetime>` per specs/task-browser.md#common-rendering: `YYYY-MM-DD HH:MM:SS` in the local zone. */
-function dateTime(ms: number, zone: string): string {
-  const stamp = localStampIn(ms, zone);
-  return `${stamp.slice(0, 10)} ${stamp.slice(11, 19)}`;
 }
 
 /**
@@ -439,37 +434,6 @@ function sectionsToLines(sections: Section[]): string[] {
   return out;
 }
 
-function deliveryValue(row: TaskRow, theme: BrowserTheme): string {
-  return `${row.delivery}${row.orphan ? ` · ${theme.fg("warning", "orphan")}` : ""}`;
-}
-
-const shownPath = (path: string): string => shortenSessionDir(plainText(path));
-
-/** One `<name>: <value>` line of a details section (specs/task-browser.md#agent-details, specs/task-browser.md#script-bash). */
-export interface DetailField {
-  name: string;
-  value: string;
-}
-
-const fieldLine = (field: DetailField): string => `${field.name}: ${field.value}`;
-
-/** The `Agent` section fields of specs/task-browser.md#agent-details, absent values omitted. */
-export function agentFields(row: AgentTaskRow, theme: BrowserTheme, zone: string): DetailField[] {
-  const fields: DetailField[] = [];
-  if (row.agent !== undefined) fields.push({ name: "agent", value: plainText(row.agent) });
-  if (row.model !== undefined) fields.push({ name: "model", value: plainText(row.model) });
-  fields.push({ name: "delivery", value: deliveryValue(row, theme) });
-  fields.push({ name: "started", value: dateTime(row.startedAt, zone) });
-  if (row.settledAt !== undefined)
-    fields.push({ name: "settled", value: dateTime(row.settledAt, zone) });
-  if (row.usage !== undefined) fields.push({ name: "usage", value: formatUsage(row.usage) });
-  if (row.sessionPath !== undefined)
-    fields.push({ name: "session", value: shownPath(row.sessionPath) });
-  if (row.resultPath !== undefined)
-    fields.push({ name: "result", value: shownPath(row.resultPath) });
-  return fields;
-}
-
 /** The `Task` section of specs/task-browser.md#agent-details: every line of the task text, wrapped to the body width. */
 function taskLines(task: string, width: number): string[] {
   return task
@@ -530,20 +494,6 @@ function codeSection(
   );
   if (cache) cache.set(key, { width, lines });
   return { name: "Code", lines };
-}
-
-/** The section fields of specs/task-browser.md#script-bash, shared by `script` and `bash` rows. */
-export function scriptFields(row: TaskRow, theme: BrowserTheme, zone: string): DetailField[] {
-  const fields: DetailField[] = [
-    { name: "label", value: shownLabel(row.label) },
-    { name: "delivery", value: deliveryValue(row, theme) },
-    { name: "started", value: dateTime(row.startedAt, zone) },
-  ];
-  if (row.settledAt !== undefined)
-    fields.push({ name: "settled", value: dateTime(row.settledAt, zone) });
-  if (row.resultPath !== undefined)
-    fields.push({ name: "result", value: shownPath(row.resultPath) });
-  return fields;
 }
 
 interface CachedEventLines {
