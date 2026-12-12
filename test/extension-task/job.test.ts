@@ -421,8 +421,21 @@ test("a run whose error or value throws when read settles failed", async () => {
   };
   const cannotRead = "Extension task failed: an error that cannot be read or converted to a string";
   const invalid = "Extension task settled with an invalid value: expected { status, result }.";
+  const convertible = {
+    get message(): string {
+      throw new Error("getter boom");
+    },
+    toString(): string {
+      return "as text";
+    },
+  };
   const cases: Array<[string, () => unknown, string]> = [
     ["a rejection", () => Promise.reject(unreadable), cannotRead],
+    [
+      "a rejection whose message throws but converts",
+      () => Promise.reject(convertible),
+      "Extension task failed: as text",
+    ],
     [
       "a throw",
       () => {
