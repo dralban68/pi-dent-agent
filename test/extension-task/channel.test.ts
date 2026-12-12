@@ -4,8 +4,9 @@ import { ExtensionTaskRow } from "../../lib/registry.ts";
 import { harness, manualRun, settled } from "./support.ts";
 
 /**
- * The channel and its requests per specs/extension-task-api.md#channel, #probe, #register, and
- * #find, on a host event bus.
+ * The channel and its requests per specs/extension-task-api.md#channel,
+ * specs/extension-task-api.md#probe, specs/extension-task-api.md#register, and
+ * specs/extension-task-api.md#find, on a host event bus.
  */
 
 // specs/extension-task-api.md#probe
