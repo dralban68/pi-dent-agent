@@ -1,6 +1,13 @@
 import { localStampIn } from "../../billing-text.ts";
 import type { BrowserTheme } from "../../task-browser.ts";
-import { type AgentTaskRow, plainText, shownLabel, type TaskRow } from "../../task-row.ts";
+import {
+  type AgentTaskRow,
+  ExtensionTaskRow,
+  plainText,
+  shownLabel,
+  type TaskCounts,
+  type TaskRow,
+} from "../../task-row.ts";
 import { formatUsage } from "../../usage.ts";
 import { shortenSessionDir } from "../../util.ts";
 
@@ -48,10 +55,26 @@ export function agentFields(row: AgentTaskRow, theme: BrowserTheme, zone: string
   return fields;
 }
 
+/** `<counts>` of specs/task-browser.md#script-bash: each count as `<name> <value>`, in key order, joined by ` · `. */
+function countsValue(counts: TaskCounts): string {
+  return Object.entries(counts)
+    .map(([name, value]) => `${plainText(name)} ${String(value)}`)
+    .join(" · ");
+}
+
+/** The `extension`, `key`, and `counts` lines of an `extension` row (specs/task-browser.md#script-bash), absent fields omitted. */
+function extensionFields(row: ExtensionTaskRow): DetailField[] {
+  const fields: DetailField[] = [{ name: "extension", value: plainText(row.extension) }];
+  if (row.key !== undefined) fields.push({ name: "key", value: plainText(row.key) });
+  if (row.counts !== undefined) fields.push({ name: "counts", value: countsValue(row.counts) });
+  return fields;
+}
+
 /** The section fields of specs/task-browser.md#script-bash, shared by `script`, `bash`, and `extension` rows. */
 export function scriptFields(row: TaskRow, theme: BrowserTheme, zone: string): DetailField[] {
   const fields: DetailField[] = [
     { name: "label", value: shownLabel(row.label) },
+    ...(row instanceof ExtensionTaskRow ? extensionFields(row) : []),
     { name: "delivery", value: deliveryValue(row, theme) },
     { name: "started", value: dateTime(row.startedAt, zone) },
   ];
