@@ -179,7 +179,7 @@ export interface LedgerFigureRow {
 export const FIGURE_COLUMNS =
   "row_id, parent_id, kind, status, dispatched, started_at, settled_at, input, output, cache_read, cache_write, cost, turns, tool_calls";
 
-const KINDS: readonly string[] = ["agent", "script", "bash"];
+const KINDS: readonly string[] = ["agent", "script", "bash", "extension"];
 const STATUSES: readonly string[] = ["running", "completed", "failed", "cancelled", "interrupted"];
 
 function isKind(value: unknown): value is TaskKind {

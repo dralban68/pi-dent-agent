@@ -11,7 +11,14 @@ import { shortenSessionDir } from "./util.ts";
  * owns its `<detail>` segment of the task tree widget line (specs/task.md#task-tree-widget).
  */
 
-export type TaskKind = "agent" | "script" | "bash";
+export type TaskKind = "agent" | "script" | "bash" | "extension";
+/**
+ * What a `cancel` came from (specs/task-registry.md#operations): a `Task` `kill`, a browser kill, or a
+ * `cancelAll`; a handler that does not need it ignores it.
+ */
+export type CancelCause = "kill" | "browser" | "end";
+/** An extension job's counts (specs/extension-task-api.md#progress), in their key order. */
+export type TaskCounts = Readonly<Record<string, number>>;
 export type TaskStatus = "running" | "completed" | "failed" | "cancelled" | "interrupted";
 export type TerminalStatus = Exclude<TaskStatus, "running">;
 /** What `settle` may produce: `interrupted` is set only by a rebuild, never by `settle` (specs/task-registry.md#task-row). */
@@ -126,7 +133,7 @@ export abstract class TaskRow {
   /** Tags of the row, set at `register`; never changed afterwards (specs/task-registry.md#tags). */
   readonly tags: TaskTags;
   /** Cancellation handler, set by the owning contract; present while running. */
-  cancel?: (() => void) | undefined;
+  cancel?: ((cause?: CancelCause) => void) | undefined;
   /** The row's ledger row (specs/task-ledger.md#ledger-row); absent when it has none. */
   ledger?: LedgerLink | undefined;
 
@@ -307,6 +314,41 @@ export class BashTaskRow extends TaskRow {
   }
 }
 
+/** An extension job's row (specs/task-registry.md#task-row, specs/extension-task-api.md#register). */
+export class ExtensionTaskRow extends TaskRow {
+  readonly kind = "extension";
+  /** The registering extension's name; set by `register`. */
+  extension = "";
+  /** The job key, when the request gave one; set by `register`. */
+  key?: string | undefined;
+  /** The job's counts; absent while the job has none (specs/extension-task-api.md#progress). */
+  counts?: TaskCounts | undefined;
+
+  /** An empty `counts` clears them (specs/extension-task-api.md#progress). */
+  override apply(fields: { label?: string; counts?: TaskCounts }): boolean {
+    let changed = super.apply(fields);
+    if (fields.counts !== undefined && !sameCounts(fields.counts, this.counts)) {
+      this.counts = Object.keys(fields.counts).length === 0 ? undefined : { ...fields.counts };
+      changed = true;
+    }
+    return changed;
+  }
+
+  protected detail(): string {
+    return this.extension;
+  }
+}
+
+/** Whether two counts hold the same names, values, and order; no counts equals empty ones. */
+function sameCounts(a: TaskCounts, b: TaskCounts | undefined): boolean {
+  const left = Object.entries(a);
+  const right = Object.entries(b ?? {});
+  return (
+    left.length === right.length &&
+    left.every(([name, value], i) => right[i]?.[0] === name && Object.is(right[i]?.[1], value))
+  );
+}
+
 /** A row's `toolCalls` (specs/task-registry.md#task-row): none for a `bash` row or a rebuilt row. */
 export function toolCallsOf(row: TaskRow): number | undefined {
   if (row instanceof AgentTaskRow || row instanceof ScriptTaskRow) return row.toolCalls;
@@ -316,11 +358,15 @@ export function toolCallsOf(row: TaskRow): number | undefined {
 /** Fields `amend` may replace on a row of type `R` (specs/task-registry.md#operations). */
 export type TaskAmendment<R extends TaskRow> = Parameters<R["apply"]>[0];
 
-export function createTaskRow(kind: "agent", init: TaskRowInit): AgentTaskRow;
-export function createTaskRow(kind: "script", init: TaskRowInit): ScriptTaskRow;
-export function createTaskRow(kind: "bash", init: TaskRowInit): BashTaskRow;
-export function createTaskRow(kind: TaskKind, init: TaskRowInit): TaskRow;
 export function createTaskRow(kind: TaskKind, init: TaskRowInit): TaskRow {
-  if (kind === "agent") return new AgentTaskRow(init);
-  return kind === "script" ? new ScriptTaskRow(init) : new BashTaskRow(init);
+  switch (kind) {
+    case "agent":
+      return new AgentTaskRow(init);
+    case "script":
+      return new ScriptTaskRow(init);
+    case "bash":
+      return new BashTaskRow(init);
+    case "extension":
+      return new ExtensionTaskRow(init);
+  }
 }
