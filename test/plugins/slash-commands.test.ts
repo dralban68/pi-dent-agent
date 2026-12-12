@@ -72,8 +72,20 @@ function makeStubPi(): StubPi {
     pi: undefined as unknown as ExtensionAPI,
   };
   stub.pi = {
-    on: (event: string, handler: (event?: unknown, ctx?: unknown) => unknown) =>
-      handlers.set(event, handler),
+    // The host runs every handler of an event in registration order; chain them so a later
+    // registration (the extension task API's hooks) does not hide pi-dent's main handler.
+    on: (event: string, handler: (event?: unknown, ctx?: unknown) => unknown) => {
+      const earlier = handlers.get(event);
+      handlers.set(
+        event,
+        earlier === undefined
+          ? handler
+          : (e?: unknown, c?: unknown) => {
+              earlier(e, c);
+              return handler(e, c);
+            },
+      );
+    },
     registerTool: (_tool: unknown) => {},
     registerCommand: (name: string, def: CommandDef) => commands.set(name, def),
     registerMessageRenderer: () => {},
