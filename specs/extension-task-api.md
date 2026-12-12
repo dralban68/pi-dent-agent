@@ -24,6 +24,8 @@ channel; its string field `action` names the action: `probe` ([`probe`](#probe))
 - A request that is not an extensible object gets no `result` and changes nothing.
 - A request whose `action` is not one of the three names gets
   `{ ok: false, error: "action must be \"probe\", \"register\" or \"find\"" }`.
+- A request field, or a field of a `progress` update ([progress](#progress)), whose value is
+  `undefined` is absent.
 - A request field this document does not name is ignored, with no diagnostic; the unknown-key
   rule ([config-file.md, format](config-file.md#format)) does not apply to a request.
 - An emission that returns with no `result` set means that the request is not an extensible object
@@ -92,11 +94,11 @@ pi-dent MUST check the request in this order and answer the first failure with
 When a task registry is created and live is [task-registry.md, ownership](task-registry.md#ownership)'s.
 The first row that applies gives `<cause>`:
 
-| Case                                                                                   | `<cause>`                        |
-| -------------------------------------------------------------------------------------- | -------------------------------- |
-| The registering session is the main session and has ended                              | `the session has ended`          |
-| The registering session is the main session and its task registry has not been created | `the session has not started`    |
-| The registering session is a child session in which no attempt runs                    | `no attempt of the session runs` |
+| Case                                                                                                                | `<cause>`                        |
+| ------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| The registering session is the main session and has ended, and no later `session_start` has created a task registry | `the session has ended`          |
+| The registering session is the main session and its task registry has not been created                              | `the session has not started`    |
+| The registering session is a child session in which no attempt runs                                                 | `no attempt of the session runs` |
 
 A request that passes the checks either joins a live job ([joining](#joining)) or creates a job
 ([extension job](#job)) and registers its first row. Its result is
@@ -141,11 +143,11 @@ An extension job is the work one `register` request that does not join starts: o
 
 - A job whose `key` equals that of a stopping live job of the same `extension` is queued: its
   `run` is called only when that job leaves the job table. Every other job starts at once.
-- pi-dent MUST call `run` at most once per job, and exactly once unless the job is cancelled while
-  queued, with the job's controller: in a microtask queued
+- pi-dent MUST call `run` at most once per job, and exactly once unless the job is cancelled before
+  that call, with the job's controller: in a microtask queued
   during the emission that created the job, or, for a queued job, in a microtask queued when the
-  job it waits for leaves the job table. A queued job cancelled before that call is never run
-  ([cancellation and stop grace](#cancellation)).
+  job it waits for leaves the job table. A job cancelled before that call, queued or not, is never
+  run ([cancellation and stop grace](#cancellation)).
 - pi-dent sets no limit on the number of jobs that run at once; any limit on the work inside a job
   is the extension's.
 - An extension row has a ledger row ([task-ledger.md, ledger row](task-ledger.md#ledger-row)) and no
@@ -189,11 +191,11 @@ that needed it.
 
 `progress(update)` takes an object with at least one of these fields:
 
-| Field    | Type   | Contract                                                                                                                                                                                                                                                               |
-| -------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `line`   | string | Progress text, split into lines at LF, CRLF, and CR; each line is one progress entry. A line break at the end of `line` ends its last line and starts no new one; an empty `line` is one empty line.                                                                   |
-| `counts` | object | The job's counts: at most 32 own enumerable string keys, each 1 to 64 characters long, each mapped to a finite number. It replaces the previous counts whole; their order is the object's key order. An empty object clears them: the job and its rows then have none. |
-| `label`  | string | A new row label, holding a character that is not white space.                                                                                                                                                                                                          |
+| Field    | Type   | Contract                                                                                                                                                                                                                                                                                                                                     |
+| -------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `line`   | string | Progress text, split into lines at LF, CRLF, and CR; each line is one progress entry. A line break at the end of `line` ends its last line and starts no new one; an empty `line` is one empty line.                                                                                                                                         |
+| `counts` | object | The job's counts: a plain object, whose prototype is `Object.prototype` or `null`, with at most 32 own enumerable string keys, each 1 to 64 characters long, each mapped to a finite number. It replaces the previous counts whole; their order is the object's key order. An empty object clears them: the job and its rows then have none. |
+| `label`  | string | A new row label, holding a character that is not white space.                                                                                                                                                                                                                                                                                |
 
 - A call after the job has left the job table changes nothing and does not throw, whatever its
   argument.
@@ -253,10 +255,10 @@ cancels the job, for every one of its rows:
   pi-dent MUST settle every running row of the job `cancelled` with the result
   `Extension task did not stop within <grace> ms of cancellation: <reason>`, `<grace>` the stop
   grace in milliseconds and `<reason>` the abort reason's `message`, and the job leaves the job table.
-- A queued job cancelled before its `run` is called leaves the job table at once, and pi-dent MUST
-  settle every running row of it `cancelled` with the result
-  `Extension task cancelled before it started: <reason>`, `<reason>` the text the first bullet gives
-  for the cause.
+- A job cancelled before its `run` is called, queued or not, leaves the job table at once, and
+  pi-dent MUST settle every running row of it `cancelled`, in a microtask queued at the cancel,
+  with the result `Extension task cancelled before it started: <reason>`, `<reason>` the text the
+  first bullet gives for the cause.
 
 ### 4.5 Session end {#session-end}
 
