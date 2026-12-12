@@ -90,13 +90,25 @@ function failureText(error: unknown): string {
   return readableText(error) ?? UNREADABLE_ERROR;
 }
 
-/** The error's string `message`, else the error as a string; none when reading or converting it throws. */
+/** The error's string `message`, else the error as a string; none when neither can be read. */
 function readableText(error: unknown): string | undefined {
+  const message = errorMessage(error);
+  if (message !== undefined) return message;
   try {
-    const message: unknown =
-      typeof error === "object" && error !== null ? Reflect.get(error, "message") : undefined;
-    return typeof message === "string" ? message : String(error);
+    return String(error);
     // ast-grep-ignore: no-catch-return-silently -- failureText reports it as UNREADABLE_ERROR
+  } catch {
+    return undefined;
+  }
+}
+
+/** The error's string `message`; none when it has none or reading it throws. */
+function errorMessage(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  try {
+    const message: unknown = Reflect.get(error, "message");
+    return typeof message === "string" ? message : undefined;
+    // ast-grep-ignore: no-catch-return-silently -- readableText falls back to String(error)
   } catch {
     return undefined;
   }
