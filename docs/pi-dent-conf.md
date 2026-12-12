@@ -65,10 +65,11 @@ substitution in [specs/config-file.md, diagnostics](../specs/config-file.md#diag
   // The terms extension's settings (pi-dent-terms, specs/terms-tool.md, Section 4.2).
   "terms": { "checkAfterEdit": true },
 
-  // The web extension's settings (pi-dent-web-fetch, specs/web-fetch.md, Section 8). With
-  // `reformatModel` set, `reformat` defaults to true; `false` turns it off. `cache` is
-  // "project" (default, <cwd>/.pi/web-cache), "session" or a folder; PI_DENT_WEB_CACHE_DIR overrides it.
-  "web": { "reformat": false, "reformatModel": "fast", "cache": ".cache" },
+  // The web extension's settings (pi-dent-web-fetch, specs/web-fetch.md, Section 8).
+  // `reformatModel` is the model a WebFetch `action: "reformat"` call uses; reformat runs only on
+  // that explicit call, as an extension task. `cache` is "project" (default, <cwd>/.pi/web-cache),
+  // "session" or a folder; PI_DENT_WEB_CACHE_DIR overrides it.
+  "web": { "reformatModel": "fast", "cache": ".cache" },
 
   // The search extension's settings (pi-dent-web-search, specs/web-search.md, Section 7). API keys
   // fall back to EXA_API_KEY, PERPLEXITY_API_KEY, BRAVE_API_KEY and GEMINI_API_KEY.
