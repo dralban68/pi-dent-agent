@@ -310,7 +310,8 @@ test("a job that does not stop within the stop grace settles cancelled and leave
   );
 });
 
-// specs/extension-task-api.md#job and #joining: a request behind a stopping job is queued.
+// specs/extension-task-api.md#job and specs/extension-task-api.md#joining: a request behind a
+// stopping job is queued.
 test("a request whose job is stopping creates a queued job that runs once that job leaves", async () => {
   const h = harness();
   h.start();
