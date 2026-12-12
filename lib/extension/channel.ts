@@ -105,13 +105,18 @@ export class ExtensionTasks implements ChildBuses {
   /**
    * specs/extension-task-api.md#buses: subscribe on a child session's bus before its first
    * extension factory runs; its requests register into the task registry of the child's running
-   * attempt, and while none runs, `register` is refused.
+   * attempt, and `register` is refused once the main session has ended, then while no attempt
+   * runs (specs/extension-task-api.md#register).
    */
   subscribeChild(bus: Bus, child: ChildSessionTasks, report: (message: string) => void): void {
     this.listen(
       bus,
       {
         liveRegistry: () => {
+          // A job registered after the main session ended would escape its cancel
+          // (specs/extension-task-api.md#session-end).
+          const main = this.mainRegistry();
+          if (main === "the session has ended") return main;
           const registry = child.registry();
           if (registry?.live !== true) return "no attempt of the session runs";
           return { registry, cwd: child.cwd };
