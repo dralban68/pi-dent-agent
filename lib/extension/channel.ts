@@ -23,13 +23,19 @@ interface LiveSession {
   modelRegistry: () => unknown;
 }
 
-type MainSession = { state: "unstarted" } | { state: "ended" } | ({ state: "live" } & LiveSession);
+/** An ended main session keeps its registry, whose running rows `find` still reports (specs/extension-task-api.md#find). */
+type MainSession =
+  | { state: "unstarted" }
+  | { state: "ended"; registry: TaskRegistry | undefined }
+  | ({ state: "live" } & LiveSession);
 
 export interface ExtensionTaskDeps {
   /** Whether the main session has started a tool execution with this ID. */
   started(toolCallId: string): boolean;
   /** The cohort ID of a row that tool call registers (specs/task-registry.md#cohorts). */
   cohortFor(toolCallId: string): string;
+  /** Forget the tool executions of the previous main session. */
+  clear(): void;
 }
 
 interface Bus {
@@ -79,7 +85,8 @@ export class ExtensionTasks {
    * job; resolves once each has left the job table, at most one stop grace later.
    */
   sessionEnded(): Promise<void> {
-    this.session = { state: "ended" };
+    const registry = this.session.state === "live" ? this.session.registry() : undefined;
+    this.session = { state: "ended", registry };
     this.jobs.cancelAll();
     return this.jobs.whenEmpty();
   }
@@ -134,7 +141,13 @@ export class ExtensionTasks {
     const fields = findFields(request);
     if (typeof fields === "string") return { ok: false, error: fields };
     const { extension, key } = fields;
-    const registry = this.session.state === "live" ? this.session.registry() : undefined;
+    const session = this.session;
+    const registry =
+      session.state === "live"
+        ? session.registry()
+        : session.state === "ended"
+          ? session.registry
+          : undefined;
     return { ok: true, ...this.jobs.find(extension, key, registry) };
   }
 }
@@ -154,6 +167,9 @@ export function wireExtensionTasks(
   const tasks = new ExtensionTasks(calls);
   tasks.subscribe(pi.events, (message) => report({ level: "warning", message }));
   pi.on("session_start", (_event, ctx) => {
+    // A tool call ID of an earlier session names no tool execution of this one
+    // (specs/extension-task-api.md#register).
+    calls.clear();
     tasks.sessionStarted({
       registry,
       cwd: () => ctx.cwd,

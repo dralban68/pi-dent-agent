@@ -396,3 +396,170 @@ test("the session's end cancels every job and resolves once each has left, at mo
   );
   assert.equal(elsewhere.list()[0]?.status, "cancelled");
 });
+
+// specs/extension-task-api.md#controller: `modelRegistry` is read when `run` is called.
+test("the controller's modelRegistry is the one the main session has when run is called", async () => {
+  const h = harness();
+  h.start();
+  const job = manualRun();
+  h.register({ run: job.run });
+  const later = { name: "replaced after the register" };
+  h.modelRegistry = later;
+  await settled();
+  assert.equal(job.controllers[0]?.modelRegistry, later);
+});
+
+// specs/extension-task-api.md#settlement: a value or error that throws when read still settles the job.
+test("a run whose error or value throws when read settles failed", async () => {
+  const unreadable = {
+    get message(): string {
+      throw new Error("getter boom");
+    },
+    toString(): string {
+      throw new Error("no text either");
+    },
+  };
+  const cannotRead = "Extension task failed: an error that cannot be read or converted to a string";
+  const invalid = "Extension task settled with an invalid value: expected { status, result }.";
+  const cases: Array<[string, () => unknown, string]> = [
+    ["a rejection", () => Promise.reject(unreadable), cannotRead],
+    [
+      "a throw",
+      () => {
+        throw unreadable;
+      },
+      cannotRead,
+    ],
+    [
+      "a value",
+      async () => ({
+        get status(): string {
+          throw new Error("getter boom");
+        },
+        result: "x",
+      }),
+      invalid,
+    ],
+    [
+      "a thenable",
+      () => ({
+        // oxlint-disable-next-line unicorn/no-thenable -- the case under test is a thenable whose `then` throws
+        get then(): unknown {
+          throw new Error("then getter");
+        },
+      }),
+      "Extension task failed: then getter",
+    ],
+  ];
+  for (const [what, run, result] of cases) {
+    const h = harness();
+    h.start();
+    h.register({ run });
+    await settled();
+    const [row] = h.registry.list();
+    assert.equal(row?.status, "failed", what);
+    assert.equal(row?.result, result, what);
+  }
+});
+
+// specs/extension-task-api.md#progress: counts are a plain object.
+test("counts that are not a plain object throw the counts TypeError; a null-prototype object and a __proto__ name are kept", async () => {
+  const h = harness();
+  h.start();
+  const job = manualRun();
+  h.register({ run: job.run });
+  await settled();
+  const controller = must(job.controllers[0]);
+  controller.progress({ counts: { done: 1 } });
+  class Counts {
+    done = 2;
+  }
+  for (const counts of [new Map([["done", 2]]), new Date(), [4, 5], new Counts()]) {
+    assert.throws(() => controller.progress({ counts }), {
+      name: "TypeError",
+      message: "counts must map at most 32 names to finite numbers",
+    });
+  }
+  const row = h.registry.list()[0];
+  assert.ok(row instanceof ExtensionTaskRow);
+  assert.deepEqual(row.counts, { done: 1 }, "a refused update changes nothing");
+
+  const bare: Record<string, number> = Object.create(null) as Record<string, number>;
+  bare.done = 3;
+  controller.progress({ counts: bare });
+  assert.deepEqual(Object.entries(row.counts ?? {}), [["done", 3]]);
+  controller.progress({ counts: JSON.parse('{"__proto__":3,"a":1}') as unknown });
+  assert.deepEqual(Object.entries(row.counts ?? {}), [
+    ["__proto__", 3],
+    ["a", 1],
+  ]);
+});
+
+// specs/extension-task-api.md#job and specs/extension-task-api.md#cancellation: a job cancelled
+// before its run, though not queued.
+test("a job cancelled before its run is never run, and its rows settle in a microtask after the cancel", async () => {
+  const h = harness();
+  h.start();
+  const job = manualRun();
+  const { taskId } = h.register({ run: job.run, key: "k" });
+  const row = must(h.registry.get(String(taskId)));
+  killTask(h.registry, row);
+  assert.equal(row.status, "running", "not during the cancel");
+  await settled();
+  assert.equal(job.controllers.length, 0);
+  assert.equal(row.status, "cancelled");
+  assert.equal(row.result, "Extension task cancelled before it started: killed with Task kill");
+  assert.deepEqual(h.notices, [], "the Task kill consumed the row before it settled");
+});
+
+// specs/extension-task-api.md#find: a queued job is live.
+test("find reports a queued job's running row", async () => {
+  const h = harness();
+  h.start();
+  const stopping = manualRun();
+  const first = h.register({ run: stopping.run, key: "k" });
+  await settled();
+  killTask(h.registry, must(h.registry.get(String(first.taskId))));
+  // The queued job's only row is in a registry that holds no row of the stopping job.
+  h.start(registryWithHost([]));
+  const queued = h.register({ run: manualRun().run, key: "k" });
+  assert.equal(queued.joined, false);
+  assert.deepEqual(h.emit({ action: "find", extension: "web-fetch", key: "k" }), {
+    ok: true,
+    live: true,
+    taskId: queued.taskId,
+  });
+});
+
+// specs/extension-task-api.md#register: a registry its main session ended, before the job table hears of it.
+test("register after the main session's task registry ended is refused as ended", () => {
+  const h = harness();
+  h.start();
+  h.registry.end();
+  assert.deepEqual(h.register({ run: manualRun().run }), {
+    ok: false,
+    error: "task registry is not live: the session has ended",
+  });
+});
+
+// specs/extension-task-api.md#find and specs/extension-task-api.md#session-end
+test("find still names the ended registry's running row while the session's end waits for the job", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = harness();
+  h.start();
+  const { taskId } = h.register({ run: manualRun().run, key: "k" });
+  await settled();
+  h.registry.end();
+  const ended = h.tasks.sessionEnded();
+  assert.deepEqual(h.emit({ action: "find", extension: "web-fetch", key: "k" }), {
+    ok: true,
+    live: true,
+    taskId,
+  });
+  t.mock.timers.tick(1000);
+  await ended;
+  assert.deepEqual(h.emit({ action: "find", extension: "web-fetch", key: "k" }), {
+    ok: true,
+    live: false,
+  });
+});

@@ -5,7 +5,14 @@ import { LedgerHolder, LedgerTap, NestedCalls } from "../../lib/task-ledger-wiri
 import { makeTaskTool } from "../../lib/tools.ts";
 import { collectTaskTree, renderTaskTree } from "../../lib/task-widget.ts";
 import { openLedger, raw } from "../task-ledger/support.ts";
-import { harness, manualRun, settled, stoppableRun, type Controller } from "./support.ts";
+import {
+  harness,
+  manualRun,
+  registryWithHost,
+  settled,
+  stoppableRun,
+  type Controller,
+} from "./support.ts";
 
 /**
  * An `extension` row through the `Task` tool (specs/task-tool.md), the task ledger
@@ -154,6 +161,38 @@ test("an extension row's ledger row is dispatched when its run is called", async
         result_path: null,
       },
     ]);
+  } finally {
+    db.close();
+    ledger.close();
+  }
+});
+
+// specs/task-ledger.md#ledger-row: a row that joins a job already run is dispatched at registration.
+test("a joining row of a job already run is dispatched at registration", async () => {
+  const { ledger, path } = openLedger();
+  const holder = new LedgerHolder();
+  holder.ledger = ledger;
+  const tap = new LedgerTap({
+    holder,
+    sessionId: () => "s",
+    cwd: () => "/work",
+    calls: new NestedCalls(),
+  });
+  const h = harness(tap);
+  h.start();
+  const job = manualRun();
+  h.register({ run: job.run, key: "k", label: "first" });
+  await settled();
+  h.start(registryWithHost([], tap));
+  const joined = h.register({ run: job.run, key: "k", label: "joined" });
+  assert.equal(joined.joined, true);
+  await ledger.flushed();
+  const db = raw(path);
+  try {
+    const row = db
+      .prepare("SELECT dispatched, status FROM tasks WHERE task_id = ?")
+      .get(String(joined.taskId));
+    assert.deepEqual({ ...row }, { dispatched: 1, status: "running" });
   } finally {
     db.close();
     ledger.close();

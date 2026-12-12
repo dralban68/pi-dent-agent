@@ -254,6 +254,12 @@ export class CohortTracker {
   started(toolCallId: string): boolean {
     return this.map.has(toolCallId);
   }
+
+  /** A new main session started: no tool execution of it has started yet. */
+  clear(): void {
+    this.anchor = undefined;
+    this.map.clear();
+  }
 }
 
 interface AgentToolDeps {

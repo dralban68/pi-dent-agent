@@ -149,12 +149,20 @@ function makeCtx(project: string): ExtensionContext {
   } as unknown as ExtensionContext;
 }
 
+/** Resolves once `check` holds, letting pending callbacks run; fails after 1000 turns. */
+async function until(check: () => boolean, what: string): Promise<void> {
+  for (let turn = 0; !check(); turn++) {
+    if (turn > 1000) throw new Error(`never reached ${what}`);
+    await settled();
+  }
+}
+
 async function fire(stub: Stub, event: string, payload: unknown, ctx: unknown): Promise<void> {
   for (const handler of stub.handlers.get(event) ?? []) await handler(payload, ctx);
 }
 
 // specs/extension-task-api.md#buses, specs/extension-task-api.md#register, and specs/extension-task-api.md#session-end
-test("pi-dent answers on its bus from load, registers once the session started, and its shutdown waits for every job", async () => {
+test("pi-dent answers on its bus from load, registers once the session started, and its shutdown waits for every job", async (t) => {
   const box = sandbox();
   const stub = makeStub();
   const ctx = makeCtx(box.project);
@@ -190,10 +198,15 @@ test("pi-dent answers on its bus from load, registers once the session started, 
       [[registered.taskId, "running"]],
     );
 
-    await fire(stub, "session_shutdown", { reason: "quit" }, ctx);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const shutdown = fire(stub, "session_shutdown", { reason: "quit" }, ctx);
     shutDown = true;
-    assert.equal((must(controllers[0]).signal.reason as Error).message, "its task registry ended");
-    // The handler returned only once the job left the job table, by its stop grace.
+    const signal = must(controllers[0]).signal;
+    await until(() => signal.aborted, "the job's cancel");
+    assert.equal((signal.reason as Error).message, "its task registry ended");
+    // The job never stops: the handlers return only once its stop grace took it out of the table.
+    t.mock.timers.tick(1000);
+    await shutdown;
     const read = await task({ action: "read", taskId: registered.taskId });
     assert.equal(read.details.status, "cancelled");
     assert.equal(
@@ -206,6 +219,42 @@ test("pi-dent answers on its bus from load, registers once the session started, 
     });
   } finally {
     if (!shutDown) await fire(stub, "session_shutdown", { reason: "quit" }, ctx);
+    box.restore();
+  }
+});
+
+// specs/extension-task-api.md#register: a tool call ID of an earlier main session names no tool
+// execution of the current one.
+test("a tool call of the previous main session draws the warning after a new session_start", async () => {
+  const box = sandbox();
+  const stub = makeStub();
+  const ctx = makeCtx(box.project);
+  let open = false;
+  try {
+    await factory(stub.pi);
+    const register = {
+      action: "register",
+      extension: "web-fetch",
+      label: "reformat",
+      toolCallId: "call-1",
+      run: async () => ({ status: "completed", result: "ok" }),
+    };
+    await fire(stub, "session_start", { reason: "startup" }, ctx);
+    open = true;
+    await fire(stub, "tool_execution_start", { toolCallId: "call-1", toolName: "Read" }, ctx);
+    const known = must(stub.emit({ ...register }));
+    assert.equal(known.ok, true);
+    assert.equal(known.warning, undefined);
+    await settled();
+
+    await fire(stub, "session_shutdown", { reason: "new" }, ctx);
+    await fire(stub, "session_start", { reason: "new" }, ctx);
+    const stale = must(stub.emit({ ...register }));
+    assert.equal(stale.ok, true);
+    assert.equal(stale.warning, "toolCallId names no tool execution of the session");
+    await settled();
+  } finally {
+    if (open) await fire(stub, "session_shutdown", { reason: "quit" }, ctx);
     box.restore();
   }
 });

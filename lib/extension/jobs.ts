@@ -26,6 +26,7 @@ const CAUSE_TEXT: Record<CancelCause, string> = {
 };
 
 const INVALID_VALUE = "Extension task settled with an invalid value: expected { status, result }.";
+const UNREADABLE_ERROR = "an error that cannot be read or converted to a string";
 
 /** Where a request registers its row: the registering session's live task registry. */
 export interface RowSite {
@@ -86,22 +87,33 @@ class Job {
 
 /** `<error>` of a failed run: its string `message`, else the error as a string (specs/extension-task-api.md#settlement). */
 function failureText(error: unknown): string {
-  const message: unknown =
-    typeof error === "object" && error !== null ? Reflect.get(error, "message") : undefined;
-  if (typeof message === "string") return message;
+  return readableText(error) ?? UNREADABLE_ERROR;
+}
+
+/** The error's string `message`, else the error as a string; none when reading or converting it throws. */
+function readableText(error: unknown): string | undefined {
   try {
-    return String(error);
-  } catch (conversion) {
-    return `an error that cannot be converted to a string (${failureText(conversion)})`;
+    const message: unknown =
+      typeof error === "object" && error !== null ? Reflect.get(error, "message") : undefined;
+    return typeof message === "string" ? message : String(error);
+    // ast-grep-ignore: no-catch-return-silently -- failureText reports it as UNREADABLE_ERROR
+  } catch {
+    return undefined;
   }
 }
 
-/** The outcome a settled `run` value gives (specs/extension-task-api.md#settlement). */
+/** The outcome a settled `run` value gives (specs/extension-task-api.md#settlement); a value that throws when read is invalid. */
 function outcomeOf(value: unknown): Outcome {
   if (typeof value !== "object" || value === null)
     return { status: "failed", result: INVALID_VALUE };
-  const status: unknown = Reflect.get(value, "status");
-  const result: unknown = Reflect.get(value, "result");
+  let status: unknown;
+  let result: unknown;
+  try {
+    status = Reflect.get(value, "status");
+    result = Reflect.get(value, "result");
+  } catch {
+    return { status: "failed", result: INVALID_VALUE };
+  }
   if (
     (status === "completed" || status === "failed" || status === "cancelled") &&
     typeof result === "string"
@@ -207,7 +219,9 @@ export class JobTable {
       });
       return;
     }
-    void Promise.resolve(value).then(
+    // Awaited as `await` does; inside an async function, a value that throws while awaited rejects.
+    const awaited = async (): Promise<unknown> => await value;
+    void awaited().then(
       (settled) => this.settle(job, outcomeOf(settled)),
       (error: unknown) =>
         this.settle(job, {
