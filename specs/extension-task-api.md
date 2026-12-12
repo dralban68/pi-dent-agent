@@ -94,11 +94,11 @@ pi-dent MUST check the request in this order and answer the first failure with
 When a task registry is created and live is [task-registry.md, ownership](task-registry.md#ownership)'s.
 The first row that applies gives `<cause>`:
 
-| Case                                                                                                                | `<cause>`                        |
-| ------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| The registering session is the main session and has ended, and no later `session_start` has created a task registry | `the session has ended`          |
-| The registering session is the main session and its task registry has not been created                              | `the session has not started`    |
-| The registering session is a child session in which no attempt runs                                                 | `no attempt of the session runs` |
+| Case                                                                                                                                                                              | `<cause>`                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| The main session of the job table ([event buses](#buses)) has ended, and no later `session_start` has created a task registry, whichever bus of the job table carried the request | `the session has ended`          |
+| The registering session is the main session and its task registry has not been created                                                                                            | `the session has not started`    |
+| The registering session is a child session in which no attempt runs                                                                                                               | `no attempt of the session runs` |
 
 A request that passes the checks either joins a live job ([joining](#joining)) or creates a job
 ([extension job](#job)) and registers its first row. Its result is
