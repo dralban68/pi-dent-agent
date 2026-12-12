@@ -40,7 +40,9 @@ Each file is `<name>.md`; a tool spec (`<name>-tool.md`) links its resource spec
   dangling symbolic link or a name containing `\`; a plugin state watch read that fails with no
   `onError` given; a plugin state watch listener's exception with no `onError` given
   ([plugin-state.md, watching](plugin-state.md#watching)); a dangling symbolic link, an invalid basename, or an unreadable or uncontained
-  plugin command file in discovery; a bounded buffer dropping its oldest entries.
+  plugin command file in discovery; a bounded buffer dropping its oldest entries; a request field
+  of the extension task API that its spec does not name
+  ([extension-task-api.md, channel](extension-task-api.md#channel)).
 - `../docs/concepts.md` is non-normative; a change to a key term or its relationships updates it.
 
 ## Terms

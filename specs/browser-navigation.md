@@ -56,7 +56,7 @@ specification gives it.
 - A page has a selection action when its own specification gives `right` or `enter` a behaviour
   on that page; a page without one MUST ignore `right` and `enter`. The task browser's list page
   and `agent` details page are such pages ([task-browser.md, list page](task-browser.md#list-page) and
-  [task-browser.md, `agent`](task-browser.md#agent-details)); its `script` and `bash` details page is not.
+  [task-browser.md, `agent`](task-browser.md#agent-details)); its `script`, `bash`, and `extension` details page is not.
 
 ## 4. `g` and `G` {#home-end-keys}
 

@@ -199,7 +199,9 @@ payload cap is 262,144 bytes.
 - Every task row a tool call of a plugin UI call registers MUST carry these host tags
   ([task-registry.md, tags](task-registry.md#tags)), taken from the call's [`run`](#run) request.
   A tool call registers a task row when the `Agent` or `Bash` tool it executes registers that row
-  for it, before the tool call ends:
+  for it, or a `register` request of the extension task API names the tool call as its
+  `toolCallId` and registers that row ([extension-task-api.md, `register`](extension-task-api.md#register)),
+  before the tool call ends:
 
   | Key           | Value                                |
   | ------------- | ------------------------------------ |

@@ -26,15 +26,17 @@ channel; its string field `action` names the action: `probe` ([`probe`](#probe))
   `{ ok: false, error: "action must be \"probe\", \"register\" or \"find\"" }`.
 - A request field this document does not name is ignored, with no diagnostic; the unknown-key
   rule ([config-file.md, format](config-file.md#format)) does not apply to a request.
-- An emission that returns with no `result` set means that no pi-dent instance answers this API on
-  that bus: pi-dent is not loaded, is a version without this API, or has not subscribed yet
-  ([event buses](#buses)). The API version is the channel suffix, `v1`.
+- An emission that returns with no `result` set means that the request is not an extensible object
+  or that no pi-dent instance answers this API on that bus: pi-dent is not loaded, is a version
+  without this API, or has not subscribed yet ([event buses](#buses)). The API version is the
+  channel suffix, `v1`.
 - `probe` is the request for detecting pi-dent: it is answered on every bus pi-dent subscribes to,
   whether or not a task registry is live there, and it changes nothing. An emission on the channel
   that no listener handles leaves the request as it was and has no other effect
   ([host terms](#host-terms)). pi-dent subscribes in its factory call, so an emission made from a
   tool call or an event handler finds it subscribed when it is loaded; only an emission made while
-  extension factories still run can come before the subscription.
+  extension factories still run can come before the subscription. A `register` made before the
+  main session has started is refused ([`register`](#register)).
 
 ### 1.1 Event buses {#buses}
 
@@ -73,30 +75,44 @@ A `register` request asks for one task row of kind `extension`
 | `label`      | string   | The row's `label` ([task-registry.md, task row](task-registry.md#task-row)); it holds a character that is not white space.                                                |
 | `key`        | string?  | The job key: requests of one `extension` with equal keys join one job ([joining](#joining)); compared as strings, without normalization. Absent: the request never joins. |
 | `toolCallId` | string?  | The tool-call ID of the tool call that makes the request.                                                                                                                 |
-| `run`        | function | Called once per job with its controller ([controller](#controller)); its awaited value settles the job ([settlement](#settlement)).                                       |
+| `run`        | function | Called at most once per job with its controller ([extension job](#job)); its awaited value settles the job ([settlement](#settlement)).                                   |
 
 pi-dent MUST check the request in this order and answer the first failure with
 `{ ok: false, error }`, `error` being the text in the second column:
 
-| Failure                                                                                                         | `error`                                                           |
-| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `extension` is not a string of that pattern and length                                                          | `invalid extension name`                                          |
-| `label` is not a string holding a character that is not white space                                             | `label must be a string with a character that is not white space` |
-| `key` is present and is not a non-empty string                                                                  | `key must be a non-empty string`                                  |
-| `toolCallId` is present and is not a string                                                                     | `toolCallId must be a string`                                     |
-| `run` is not a function                                                                                         | `run must be a function`                                          |
-| The registering session's task registry is not live ([task-registry.md, ownership](task-registry.md#ownership)) | `task registry is not live: the owning session has ended`         |
+| Failure                                                             | `error`                                                             |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `extension` is not a string of that pattern and length              | `invalid extension name`                                            |
+| `label` is not a string holding a character that is not white space | `label must be a string with a character that is not white space`   |
+| `key` is present and is not a non-empty string                      | `key must be a non-empty string`                                    |
+| `toolCallId` is present and is not a string                         | `toolCallId must be a string`                                       |
+| `run` is not a function                                             | `run must be a function`                                            |
+| The registering session's task registry is not live                 | `task registry is not live: <cause>`, `<cause>` per the table below |
+
+For this API, a main session's task registry is live from the moment pi-dent's `session_start`
+handler has created it, after the registry the factory call made has ended, until it ends
+([task-registry.md, ownership](task-registry.md#ownership)); a child session's is live while an
+attempt runs in it ([event buses](#buses)). The first row that applies gives `<cause>`:
+
+| Case                                                                                                                | `<cause>`                        |
+| ------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| The registering session has ended                                                                                   | `the session has ended`          |
+| The registering session is the main session and pi-dent's `session_start` handler has not created its task registry | `the session has not started`    |
+| The registering session is a child session in which no attempt runs                                                 | `no attempt of the session runs` |
 
 A request that passes the checks either joins a live job ([joining](#joining)) or creates a job
-([extension job](#job)) and registers its first row. Its result is `{ ok: true, taskId, joined }`:
-`taskId` the task ID of the row that represents the job in the registering session's registry,
-`joined` `true` when the request joined a job, else `false`.
+([extension job](#job)) and registers its first row. Its result is
+`{ ok: true, taskId, joined, warning? }`: `taskId` the task ID of the row that represents the job
+in the registering session's registry, `joined` `true` when the request joined a job, else
+`false`, and `warning` present, with the text `toolCallId names no tool execution of the session`,
+exactly when the request carries a `toolCallId` that gives the row no registering tool call.
 
 Every row this API registers has `background` `true`, so its completion is unconsumed until
 delivered ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)); its
 `extension` and `key` fields are the request's ([task-registry.md, task row](task-registry.md#task-row)).
 The registering tool call of the row is the tool call `toolCallId` names, when the registering
-session has started a tool execution with that ID; the row's cohort, tags
+session has started a tool execution with that ID, a tool call of a plugin UI call included
+([plugin-ui.md, tool functions](plugin-ui.md#tool-functions)); the row's cohort, tags
 ([task-registry.md, tags](task-registry.md#tags)), and parent row
 ([task-ledger.md, parent row](task-ledger.md#parent-row)) follow from it as for a row that call
 registers. A row without a registering tool call has no originating assistant message, and so a
@@ -113,8 +129,9 @@ does not call `run`, and:
 - When the registering session's task registry holds a running row of that job, the request
   registers nothing; its `taskId` is the first such row in registration order.
 - Otherwise it registers a new row of the job in that registry, with the request's `label`, the
-  job's latest counts ([progress](#progress)) as `counts`, and, when the job has had a progress
-  line, one progress entry holding the latest one; its `taskId` is the new row's.
+  job's counts ([progress](#progress)) as `counts`, absent when the job has none, and, when the job
+  has a latest entry ([progress](#progress)), one progress entry holding that entry's `line`; its
+  `taskId` is the new row's.
 
 A request with a `key` whose only live job of that `extension` and `key` is stopping creates a
 queued job ([extension job](#job)).
@@ -126,7 +143,8 @@ An extension job is the work one `register` request that does not join starts: o
 
 - A job whose `key` equals that of a stopping live job of the same `extension` is queued: its
   `run` is called only when that job leaves the job table. Every other job starts at once.
-- pi-dent MUST call `run` exactly once per job, with the job's controller: in a microtask queued
+- pi-dent MUST call `run` at most once per job, and exactly once unless the job is cancelled while
+  queued, with the job's controller: in a microtask queued
   during the emission that created the job, or, for a queued job, in a microtask queued when the
   job it waits for leaves the job table. A queued job cancelled before that call is never run
   ([cancellation and stop grace](#cancellation)).
@@ -135,7 +153,9 @@ An extension job is the work one `register` request that does not join starts: o
 - An extension row has a ledger row ([task-ledger.md, ledger row](task-ledger.md#ledger-row)) and no
   task record ([task-record.md, lifecycle](task-record.md#lifecycle)): no rebuild restores it, and a
   job does not survive its extension instance of pi-dent, a reload, or its process. Resuming the
-  work after that is the extension's, from the state it keeps.
+  work after that is the extension's, from the state it keeps, and from a later tool call, not from
+  its `session_start` handler, where a `register` can come before pi-dent's handler and is refused
+  ([`register`](#register)).
 
 ### 4.1 Controller {#controller}
 
@@ -148,10 +168,11 @@ The controller is the one argument of `run`:
 | `progress`      | function    | Reports progress ([progress](#progress)).                                                                                                                                 |
 | `modelRegistry` | object      | The host model registry of the main session of the job table ([event buses](#buses)): the `modelRegistry` of that session's extension context, read when `run` is called. |
 
-A job can outlive the session whose tool call registered it: when that session is a child
-session, its rows are adopted when its attempt ends
+An attempt of a child session does not end normally while its task registry holds a running row
+([agent-tool.md, child session](agent-tool.md#child-session)), so a job registered in a child
+session keeps that attempt waiting. When the attempt ends otherwise, its rows are adopted
 ([task-registry.md, registry end and adoption](task-registry.md#registry-end)) and the job goes on,
-while that session's extension context becomes stale ([host terms](#host-terms)). The main
+while the child's extension context becomes stale ([host terms](#host-terms)). The main
 session's extension context, and so `modelRegistry`, stays usable until every job has left the job
 table at that session's end ([session end](#session-end)), since the host makes it stale only
 after pi-dent's `session_shutdown` handler has returned.
@@ -170,14 +191,16 @@ that needed it.
 
 `progress(update)` takes an object with at least one of these fields:
 
-| Field    | Type   | Contract                                                                                                                                                                                             |
-| -------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `line`   | string | Progress text. Each of its lines, split at LF, CRLF, and CR, is one progress entry.                                                                                                                  |
-| `counts` | object | The job's counts: at most 32 own enumerable string keys, each 1 to 64 characters long, each mapped to a finite number. It replaces the previous counts whole; their order is the object's key order. |
-| `label`  | string | A new row label, holding a character that is not white space.                                                                                                                                        |
+| Field    | Type   | Contract                                                                                                                                                                                                                                                               |
+| -------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `line`   | string | Progress text, split into lines at LF, CRLF, and CR; each line is one progress entry. A line break at the end of `line` ends its last line and starts no new one; an empty `line` is one empty line.                                                                   |
+| `counts` | object | The job's counts: at most 32 own enumerable string keys, each 1 to 64 characters long, each mapped to a finite number. It replaces the previous counts whole; their order is the object's key order. An empty object clears them: the job and its rows then have none. |
+| `label`  | string | A new row label, holding a character that is not white space.                                                                                                                                                                                                          |
 
-- A call that fails a check MUST throw a `TypeError`, with the first failure in this order, and
-  change nothing: an `update` that is not an object or carries none of the three fields,
+- A call after the job has left the job table changes nothing and does not throw, whatever its
+  argument.
+- Any other call that fails a check MUST throw a `TypeError`, with the first failure in this
+  order, and change nothing: an `update` that is not an object or carries none of the three fields,
   `progress update must carry line, counts or label`; a `line` that is not a string,
   `line must be a string`; a `counts` that breaks its contract,
   `counts must map at most 32 names to finite numbers`; a `label` that breaks its contract,
@@ -186,14 +209,15 @@ that needed it.
   those given, by one `amend`, then append each line of `line` in order by `progress`
   ([task-registry.md, operations](task-registry.md#operations)); the progress cap applies, so a row
   keeps only its latest entries up to that cap, the oldest dropped without a report. The job
-  keeps its latest counts and its latest line for joining rows ([joining](#joining)).
-- A call after the job has left the job table changes nothing and does not throw.
+  keeps its counts and its latest entry, the last progress entry a call appended, for joining rows
+  ([joining](#joining)).
 - pi-dent applies no rate limit: every call that passes reaches the rows.
 
 ### 4.3 Settlement {#settlement}
 
 pi-dent awaits the value `run` returns, as `await` does, and settles every running row of the job
-with the outcome, in registration order, with no `resultPath`:
+with the outcome, with no `resultPath`, in the order the job's requests registered the rows,
+whatever registry holds each row by then:
 
 | Value                                                                                                  | `status`      | `result`                                                                                                                                              |
 | ------------------------------------------------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -206,17 +230,12 @@ with the outcome, in registration order, with no `resultPath`:
   carry the stop-grace result.
 - The task status is the extension's choice: a job that did part of its work and stopped can
   settle `completed`, `failed`, or `cancelled`, its `result` saying which part.
-- A row settled with any status, `completed` included, reaches the model through the completion
-  notification of its cohort, which starts a turn, once no row of that cohort runs
-  ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)), unless a
-  `Task` `read` or `wait` consumed it first ([task-tool.md, `read`](task-tool.md#read)). The
-  notification carries the row's summary line, not its `result`; `Task` `read` and `wait` return
-  the `result`.
-- pi-dent keeps `result` whole and cuts it nowhere: an extension row has no `resultPath`, so `Task`
-  `read` and `wait` return the `result` verbatim ([task-tool.md, `read`](task-tool.md#read)), and the
-  task ledger stores no result text ([task-ledger.md, ledger row](task-ledger.md#ledger-row)). A
-  surface that shows the label shows the display label, its first line
-  ([task-registry.md, task row](task-registry.md#task-row)).
+- Every settled row, whatever its `status`, `completed` included, is delivered as a background
+  row is ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)).
+- pi-dent cuts no `result`: what `Task` `read` and `wait` return of a row without a `resultPath`
+  is [task-tool.md, `read`](task-tool.md#read)'s, and the task ledger stores no result text
+  ([task-ledger.md, ledger row](task-ledger.md#ledger-row)). A surface shows the row's display
+  label ([task-registry.md, task row](task-registry.md#task-row)).
 
 ### 4.4 Cancellation and stop grace {#cancellation}
 
@@ -258,7 +277,8 @@ A `find` request carries `extension` and `key`, checked in that order as in [`re
 Its result is `{ ok: true, live, taskId? }`: `live` is `true` when the job table holds a live job of
 that `extension` and `key`, stopping and queued jobs included; `taskId`, present only when the
 registering session's task registry holds a running row of such a job, is the first such row in
-registration order. A `find` registers nothing and needs no live task registry.
+registration order. A `find` registers nothing and needs no live task registry; before the main
+session has started, the job table holds no job, so `live` is `false`.
 
 ## 6. Host terms {#host-terms}
 
@@ -281,6 +301,9 @@ registration order. A `find` registers nothing and needs no live task registry.
 
 - A `run` that never settles after its stop grace goes on unobserved, and a queued job of the same
   `extension` and `key` starts beside it.
+- The registering extension's own `session_shutdown` handler can run before pi-dent's, while its
+  job still runs; the host's handler order decides whether the extension's teardown comes before
+  the job settles.
 - A job is shared within one job table only: two pi-dent extension instances alive at once in one
   process, and two processes, can run jobs of the same `extension` and `key` side by side.
 - Whether the main session's model registry offers a model that only a child session's model
