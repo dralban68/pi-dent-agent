@@ -29,6 +29,12 @@ channel; its string field `action` names the action: `probe` ([`probe`](#probe))
 - An emission that returns with no `result` set means that no pi-dent instance answers this API on
   that bus: pi-dent is not loaded, is a version without this API, or has not subscribed yet
   ([event buses](#buses)). The API version is the channel suffix, `v1`.
+- `probe` is the request for detecting pi-dent: it is answered on every bus pi-dent subscribes to,
+  whether or not a task registry is live there, and it changes nothing. An emission on the channel
+  that no listener handles leaves the request as it was and has no other effect
+  ([host terms](#host-terms)). pi-dent subscribes in its factory call, so an emission made from a
+  tool call or an event handler finds it subscribed when it is loaded; only an emission made while
+  extension factories still run can come before the subscription.
 
 ### 1.1 Event buses {#buses}
 
@@ -150,6 +156,16 @@ session's extension context, and so `modelRegistry`, stays usable until every jo
 table at that session's end ([session end](#session-end)), since the host makes it stale only
 after pi-dent's `session_shutdown` handler has returned.
 
+What a job can rely on after its registering call returns is the controller and the plain values
+it copied at the call (strings, numbers, a model's provider and ID). A model object or model
+registry taken from a child session's extension context belongs to that child's model runtime,
+which pi-dent can change or drop once the child's attempt ends; a job that outlives the child looks
+its model up again in `modelRegistry` by provider and ID. The child's model runtime shares the main
+session's credentials ([agent-tool.md, child session](agent-tool.md#child-session)), and
+`modelRegistry` resolves them at each request ([host terms](#host-terms)), so a job that keeps no
+credential string needs no refresh of its own; a failed resolution is the failure of the request
+that needed it.
+
 ### 4.2 Progress {#progress}
 
 `progress(update)` takes an object with at least one of these fields:
@@ -168,7 +184,8 @@ after pi-dent's `session_shutdown` handler has returned.
   `label must be a string with a character that is not white space`.
 - A call that passes MUST, on every running row of the job, first replace `label` and `counts`,
   those given, by one `amend`, then append each line of `line` in order by `progress`
-  ([task-registry.md, operations](task-registry.md#operations)); the progress cap applies. The job
+  ([task-registry.md, operations](task-registry.md#operations)); the progress cap applies, so a row
+  keeps only its latest entries up to that cap, the oldest dropped without a report. The job
   keeps its latest counts and its latest line for joining rows ([joining](#joining)).
 - A call after the job has left the job table changes nothing and does not throw.
 - pi-dent applies no rate limit: every call that passes reaches the rows.
@@ -189,10 +206,17 @@ with the outcome, in registration order, with no `resultPath`:
   carry the stop-grace result.
 - The task status is the extension's choice: a job that did part of its work and stopped can
   settle `completed`, `failed`, or `cancelled`, its `result` saying which part.
-- A failed or cancelled row reaches the model through the completion notification of its cohort
+- A row settled with any status, `completed` included, reaches the model through the completion
+  notification of its cohort, which starts a turn, once no row of that cohort runs
   ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)), unless a
-  `Task` `read` or `wait` consumed it first ([task-tool.md, `read`](task-tool.md#read)); `Task`
-  `read` and `wait` return the `result`.
+  `Task` `read` or `wait` consumed it first ([task-tool.md, `read`](task-tool.md#read)). The
+  notification carries the row's summary line, not its `result`; `Task` `read` and `wait` return
+  the `result`.
+- pi-dent keeps `result` whole and cuts it nowhere: an extension row has no `resultPath`, so `Task`
+  `read` and `wait` return the `result` verbatim ([task-tool.md, `read`](task-tool.md#read)), and the
+  task ledger stores no result text ([task-ledger.md, ledger row](task-ledger.md#ledger-row)). A
+  surface that shows the label shows the display label, its first line
+  ([task-registry.md, task row](task-registry.md#task-row)).
 
 ### 4.4 Cancellation and stop grace {#cancellation}
 
@@ -241,13 +265,17 @@ registration order. A `find` registers nothing and needs no live task registry.
 - The event bus of an extension instance is the host's inter-extension bus, `pi.events`. Its
   `emit(channel, data)` calls each listener of the channel with `data`, in subscription order,
   during the call; the code of a listener up to its first `await` runs before `emit` returns, and
-  the host catches what a listener throws, so the emitter never sees it. Each extension instance
+  the host catches what a listener throws, so the emitter never sees it. An `emit` on a channel
+  with no listener calls nothing and leaves `data` as it was. Each extension instance
   has its own bus ([billing.md, extension instance and held billing](billing.md#held-billing)); a
   host extension loader given no bus creates one of its own.
 - An extension context is the `ctx` the host passes to a tool's `execute` and to event handlers.
   After the session it belongs to has ended, the host can make it stale: reading its fields then
   throws. The host makes a session's extension context stale only after every handler of that
   session's `session_shutdown` has returned.
+- A model registry's stream and completion calls resolve the provider's credentials at each
+  request, renewing an expiring OAuth token through the credential store, which the host locks
+  while it writes so that sessions and processes sharing it renew a token once.
 
 ## 7. Specification gaps {#gaps}
 
@@ -264,3 +292,7 @@ registration order. A `find` registers nothing and needs no live task registry.
 - The task ledger keeps an extension row's `label` and kind but not its `extension`, `key`, or
   counts.
 - The task feed ([task.md, task feed](task.md#task-feed)) carries no counts.
+- No cap bounds the size of an extension row's `result`, which `Task` `read` and `wait` place whole
+  in the model's context.
+- The task browser's details page shows no `result` text of an extension row
+  ([task-browser.md, `script`, `bash`, and `extension`](task-browser.md#script-bash)).
