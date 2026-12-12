@@ -5,6 +5,7 @@
  */
 
 import type { TaskCounts } from "../task-row.ts";
+import { isPlainObject } from "../util.ts";
 
 const EXTENSION_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const MAX_EXTENSION_LENGTH = 64;
@@ -81,19 +82,34 @@ function progressLines(line: string): string[] {
   return lines;
 }
 
-/** A copy of `value` when it is valid counts, in its key order; else none. */
+/** Whether `value` is a plain object: its prototype is `Object.prototype` or `null`. */
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (!isPlainObject(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * A copy of `value` when it is valid counts, in its key order, a `__proto__` name kept; else
+ * none, also when reading it throws (specs/extension-task-api.md#progress).
+ */
 function countsOf(value: unknown): TaskCounts | undefined {
-  if (typeof value !== "object" || value === null) return;
-  const names = Object.keys(value);
-  if (names.length > MAX_COUNTS) return;
-  const counts: Record<string, number> = {};
-  for (const name of names) {
-    const count: unknown = Reflect.get(value, name);
-    if (name.length < 1 || name.length > MAX_COUNT_NAME) return;
-    if (typeof count !== "number" || !Number.isFinite(count)) return;
-    counts[name] = count;
+  try {
+    if (!isPlainRecord(value)) return;
+    const entries = Object.entries(value);
+    if (entries.length > MAX_COUNTS) return;
+    const counts: Array<[string, number]> = [];
+    for (const [name, count] of entries) {
+      if (name.length < 1 || name.length > MAX_COUNT_NAME) return;
+      if (typeof count !== "number" || !Number.isFinite(count)) return;
+      counts.push([name, count]);
+    }
+    // `fromEntries` defines each name as an own property, `__proto__` included.
+    return Object.fromEntries(counts);
+    // ast-grep-ignore: no-catch-return-silently -- the caller throws the counts TypeError
+  } catch {
+    return;
   }
-  return counts;
 }
 
 /**

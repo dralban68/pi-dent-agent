@@ -11,6 +11,7 @@ export interface Harness {
   notices: string[];
   /** Tool executions the main session has started. */
   started: Set<string>;
+  /** The main session's model registry as its extension context reads now; replaceable. */
   modelRegistry: object;
   /** Start the main session, its task registry `registry` unless another is given. */
   start(registry?: TaskRegistry): void;
@@ -32,27 +33,27 @@ export function harness(observer?: TaskObserver): Harness {
   const tasks = new ExtensionTasks({
     started: (toolCallId) => started.has(toolCallId),
     cohortFor: (toolCallId) => `cohort-of-${toolCallId}`,
+    clear: () => started.clear(),
   });
   const bus = createEventBus();
   tasks.subscribe(bus, (message) => {
     throw new Error(`unexpected report: ${message}`);
   });
-  const modelRegistry = { name: "main model registry" };
   const emit = (request: object): unknown => {
     bus.emit(EXTENSION_TASK_CHANNEL, request);
     return (request as { result?: unknown }).result;
   };
-  return {
+  const h: Harness = {
     tasks,
     registry,
     notices,
     started,
-    modelRegistry,
+    modelRegistry: { name: "main model registry" },
     start: (live = registry) =>
       tasks.sessionStarted({
         registry: () => live,
         cwd: () => "/work",
-        modelRegistry: () => modelRegistry,
+        modelRegistry: () => h.modelRegistry,
       }),
     emit,
     register: (fields) =>
@@ -61,6 +62,7 @@ export function harness(observer?: TaskObserver): Harness {
         unknown
       >,
   };
+  return h;
 }
 
 /** A `run` the test settles by hand, recording each controller it was called with. */
