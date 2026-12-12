@@ -55,7 +55,7 @@ host key identifier MUST produce one diagnostic naming its layer file ([config-f
   A body shorter than its area is padded with empty lines; a longer one scrolls.
 - Every line MUST be plain text colored only through the host theme, truncated to the render
   width, never wrapped, except the `Error` and `Task` lines of [`agent`](#agent-details), the `Command` lines of
-  [`script` and `bash`](#script-bash), and the expanded content lines of [session events](#session-events), which are wrapped to the render
+  [`script`, `bash`, and `extension`](#script-bash), and the expanded content lines of [session events](#session-events), which are wrapped to the render
   width. ANSI escape sequences and control characters MUST be removed from every task-row and
   session-file value before rendering.
 - `<time>` is a wall-clock time `HH:MM:SS` in the local zone ([billing.md, billing text](billing.md#billing-text)); `<datetime>` is `YYYY-MM-DD HH:MM:SS` in that zone.
@@ -112,7 +112,7 @@ The details page renders one task row. It MUST keep rendering that row after the
 task tree.
 
 - Title line: `Task <taskId> · <kind> · <status> · <elapsed>`.
-- Body: the sections of the row's task kind ([`agent`](#agent-details), [`script` and `bash`](#script-bash)), in order, each headed by its
+- Body: the sections of the row's task kind ([`agent`](#agent-details), [`script`, `bash`, and `extension`](#script-bash)), in order, each headed by its
   name on a line of its own and separated from the next by one empty line. A field whose value
   is absent is omitted; a section with no line renders `(none)`.
 - `escape`, `backspace`, and `q` return to the list page; its selection is the one [list page](#list-page)'s rule gives after the registry changes made while the details page was shown.
@@ -143,7 +143,7 @@ Exactly one session event is selected while there is any; its line MUST be rende
 host theme's selection background. Whenever the selection or the expansion of a session event
 changes, the body MUST scroll the least needed to make the selected session event's line visible
 and, below it, as many of its expanded content lines as fit the body area; the scroll position
-MUST NOT move except through the keys below. With no session event, the scroll keys of [`script` and `bash`](#script-bash) apply, `left` and the kill key keep their
+MUST NOT move except through the keys below. With no session event, the scroll keys of [`script`, `bash`, and `extension`](#script-bash) apply, `left` and the kill key keep their
 behaviour and the key-hint line is the one of the table below, and `enter`, `space`, `right`, `e`, and `c` do
 nothing.
 The page opens with the last session event selected; while the last one is selected, an appended
@@ -182,14 +182,14 @@ Key-hint line, per the state of the kill key ([kill key](#kill-key)):
 The armed line has no `g/G top/bottom` segment, so that every key-hint line of the task browser
 fits 80 columns.
 
-### 4.2 `script` and `bash` {#script-bash}
+### 4.2 `script`, `bash`, and `extension` {#script-bash}
 
-| Section                           | Lines                                                                                                                                                                                                                                                                                                                          |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Script`; `Bash` for a `bash` row | `label: <label>`, `<label>` being the row's display label ([task-registry.md, task row](task-registry.md#task-row)), then the `delivery`, `started`, `settled`, and `result` lines of [`agent`](#agent-details).                                                                                                               |
-| `Command`                         | Only for a `bash` row: the row's `command`, one line per text line, each wrapped to the render width; a tab is rendered as 2 spaces.                                                                                                                                                                                           |
-| `Code`                            | Only for a `script` row whose `code` is not empty: the row's `code`, one line per text line, each wrapped to the render width; a tab is rendered as 2 spaces. Each line is syntax-highlighted as TypeScript through the highlighter the extension instance passes to the browser; where it provides none, the lines are plain. |
-| `Output`                          | The task's output as it arrives: the `line` of each progress projection entry, in append order ([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery); [bash-tool.md, output capture](bash-tool.md#output-capture)).                                                                                         |
+| Section                                                               | Lines                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Script`; `Bash` for a `bash` row; `Extension` for an `extension` row | `label: <label>`, `<label>` being the row's display label ([task-registry.md, task row](task-registry.md#task-row)); for an `extension` row, then `extension: <extension>`, `key: <key>`, and `counts: <counts>`, from the row's fields of those names, `<counts>` being each count as `<name> <value>` in the counts' key order, separated by `·`, `<value>` the number's ECMAScript string form; then the `delivery`, `started`, `settled`, and `result` lines of [`agent`](#agent-details). |
+| `Command`                                                             | Only for a `bash` row: the row's `command`, one line per text line, each wrapped to the render width; a tab is rendered as 2 spaces.                                                                                                                                                                                                                                                                                                                                                           |
+| `Code`                                                                | Only for a `script` row whose `code` is not empty: the row's `code`, one line per text line, each wrapped to the render width; a tab is rendered as 2 spaces. Each line is syntax-highlighted as TypeScript through the highlighter the extension instance passes to the browser; where it provides none, the lines are plain.                                                                                                                                                                 |
+| `Output`                                                              | The task's output as it arrives: the `line` of each progress projection entry, in append order ([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery); [bash-tool.md, output capture](bash-tool.md#output-capture); [extension-task-api.md, progress](extension-task-api.md#progress)).                                                                                                                                                                                      |
 
 The `Command` lines are shown per [agent-tool.md, child session](agent-tool.md#child-session). The `Code` lines
 are shown the same way.
@@ -268,7 +268,7 @@ The kill key of every details page is `ctrl+k`.
   ([task-registry.md, ownership](task-registry.md#ownership)) is in no task tree ([task.md, task tree](task.md#task-tree)),
   so no page shows it and the key never applies to it.
 - For a row the key does not apply to, a press MUST do nothing, and the key-hint line MUST NOT
-  carry the segment ([`agent`](#agent-details) and [`script` and `bash`](#script-bash)).
+  carry the segment ([`agent`](#agent-details) and [`script`, `bash`, and `extension`](#script-bash)).
 - The first press on a row the key applies to MUST arm the key without cancelling anything; the
   key-hint line then carries the confirming segment. The next press MUST cancel the row in the
   registry that holds it, as a browser kill ([task-registry.md, operations](task-registry.md#operations)), and
@@ -279,7 +279,9 @@ The kill key of every details page is `ctrl+k`.
   the tool result of the call for a foreground row. For a `bash` or `script` row the result text
   names the browser kill ([bash-tool.md, result contract](bash-tool.md#result-contract);
   [script-tool.md, result contract](script-tool.md#result-contract)); an `agent` row's result text is the cancellation
-  result of [agent-tool.md, result contract](agent-tool.md#result-contract), unchanged. Any other key MUST disarm it
+  result of [agent-tool.md, result contract](agent-tool.md#result-contract), unchanged; an `extension`
+  row's is its extension job's, which the abort reason told of the browser kill
+  ([extension-task-api.md, cancellation and stop grace](extension-task-api.md#cancellation)). Any other key MUST disarm it
   and be handled per its own rule. Arming also ends when the page is left and when the shown row
   settles.
 - After the cancelling press, the page MUST show the row's new status through the refresh rule

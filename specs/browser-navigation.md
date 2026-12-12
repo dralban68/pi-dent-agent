@@ -52,7 +52,7 @@ specification gives it.
 - A page has a left-hand action when its own specification gives `left` a behaviour on that
   page; there `left` MUST perform that behaviour and MUST NOT close the browser. The task
   browser's details pages are such pages ([task-browser.md, `agent`](task-browser.md#agent-details) and
-  [task-browser.md, `script` and `bash`](task-browser.md#script-bash)); its list page is not.
+  [task-browser.md, `script`, `bash`, and `extension`](task-browser.md#script-bash)); its list page is not.
 - A page has a selection action when its own specification gives `right` or `enter` a behaviour
   on that page; a page without one MUST ignore `right` and `enter`. The task browser's list page
   and `agent` details page are such pages ([task-browser.md, list page](task-browser.md#list-page) and
@@ -68,7 +68,7 @@ and on no other page.
 - A page without a `home` and `end` behaviour MUST ignore `g` and `G`; its own keys stand.
 
 The task browser's list page ([task-browser.md, list page](task-browser.md#list-page)) and its details
-pages ([task-browser.md, `agent`](task-browser.md#agent-details) and [task-browser.md, `script` and `bash`](task-browser.md#script-bash)) are such pages.
+pages ([task-browser.md, `agent`](task-browser.md#agent-details) and [task-browser.md, `script`, `bash`, and `extension`](task-browser.md#script-bash)) are such pages.
 
 ## 5. Normative references {#references}
 

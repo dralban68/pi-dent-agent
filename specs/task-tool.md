@@ -4,8 +4,9 @@ This document specifies the `Task` tool: the uniform surface for listing, readin
 and cancelling tasks owned by the invoking session. The task is owned by [task.md](task.md); the
 task row, task registry, and completion notification by [task-registry.md](task-registry.md);
 how a task runs, produces output, and cancels is
-owned by the tool that registered it ([agent-tool.md](agent-tool.md),
-[script-tool.md](script-tool.md), [bash-tool.md](bash-tool.md)); the usage and time figures
+owned by the tool or API that registered it ([agent-tool.md](agent-tool.md),
+[script-tool.md](script-tool.md), [bash-tool.md](bash-tool.md),
+[extension-task-api.md](extension-task-api.md)); the usage and time figures
 of `list` by [task-ledger.md](task-ledger.md).
 
 ## 1. Tool registration surface {#registration}
@@ -82,7 +83,9 @@ Returns a point-in-time snapshot of `taskId`:
   `cannot read the result file <resultPath>: <error>`, `<error>` being the `message` of the
   error the read threw, or that error converted to a string when it carries no string
   `message`. Such a read MUST NOT `consume` the row.
-- Every read that is not an error MUST carry `details` `{ action: "read", taskId, status, resultPath? }`.
+- Every read that is not an error MUST carry `details` `{ action: "read", taskId, status, resultPath?, counts? }`,
+  `counts` being the row's `counts` ([task-registry.md, task row](task-registry.md#task-row)), present
+  only for an `extension` row that has them.
   A read of a settled row that returns the row's text MUST also `consume` the row.
 
 ### 2.2 `kill` {#kill}
@@ -111,8 +114,8 @@ Returns all task rows owned by the invoking session in registration order.
     [agent-tool.md, usage](agent-tool.md#usage); then, when the ledger row has at least one descendant, `total $<total>` of its
     cumulative usage ([task-ledger.md, derived figures](task-ledger.md#derived-figures)), separated from what precedes
     it by a space, `·`, and a space. `<cost>` and `<total>` are rendered as `<cost>` of
-    [agent-tool.md, usage](agent-tool.md#usage). A `script` or `bash` row without a descendant has
-    empty `<figures>`.
+    [agent-tool.md, usage](agent-tool.md#usage). A `script` or `bash` row without a descendant, and
+    an `extension` row, have empty `<figures>`.
   - `<figures>` is `no ledger row` for a row that has no ledger row; `ledger unavailable` for
     every row while the task ledger is unusable ([task-ledger.md, failures](task-ledger.md#failures));
     and `ledger busy` for every row when the read was abandoned at the read deadline
@@ -130,7 +133,7 @@ Returns all task rows owned by the invoking session in registration order.
     present field only when `ledger` is `"ok"` and the row has a ledger row; a usage sum is the
     object `{ input, output, cacheRead, cacheWrite, cost, turns }`.
   - `toolCalls` is the ledger row's own tool-call count ([task-ledger.md, derived figures](task-ledger.md#derived-figures)), present only when `ledger` is `"ok"`, the row has a ledger row, and that ledger
-    row has one; absent, never `0`, for a `bash` row.
+    row has one; absent, never `0`, for a `bash` or `extension` row.
 
 Example: `a1b2c3d4 · completed · 2m05s · 12 turns · $0.042 · total $0.118 · reviewer — Review the diff`.
 
@@ -138,7 +141,8 @@ Example: `a1b2c3d4 · completed · 2m05s · 12 turns · $0.042 · total $0.118 �
 
 Blocks until `taskId` is no longer `running` and returns what a `read` of the row returns at
 that moment ([`read`](#read)), including that section's consuming rule and result-file error; every
-wait that is not an error MUST carry `details` `{ action: "wait", taskId, status, resultPath? }`.
+wait that is not an error MUST carry `details` `{ action: "wait", taskId, status, resultPath?, counts? }`,
+`counts` as in [`read`](#read).
 
 - The wait begins when the checks of [tool registration surface](#registration) have passed, and its deadline is the `timeout`
   of [parameter schema](#parameter-schema), that section's default when it is omitted, counted from the moment the wait

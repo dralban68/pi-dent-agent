@@ -12,7 +12,8 @@ nesting, and registry changes. Task kinds, status meaning, and the task tree are
   ([nesting](#nesting)). A task registry is kept in extension memory and never persisted; the task ledger
   ([task-ledger.md](task-ledger.md)) keeps a history of its rows.
 - `Agent`, `Script`, and `Bash` MUST register into the task registry of the invoking session; `Task`
-  MUST operate only on it.
+  MUST operate only on it. A `register` request of the extension task API registers into the task
+  registry of its registering session ([extension-task-api.md, event buses](extension-task-api.md#buses)).
 - A main session's task registry is live from its creation until its session ends or a reload;
   the session continuing after a reload gets a new task registry. A child session's is live from
   its creation until its attempt ends ([nesting](#nesting)). Registering into a task registry that is not
@@ -30,7 +31,7 @@ nesting, and registry changes. Task kinds, status meaning, and the task tree are
 | Field         | Type                                                                   | Contract                                                                                                                                                                                                                                                                                  |
 | ------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `taskId`      | string                                                                 | Task ID: 8 lowercase hexadecimal characters, unique among the rows of every task registry of one process, a `Fleet` query dispatch's registry included, adopted rows included.                                                                                                            |
-| `kind`        | `"agent" \| "script" \| "bash"`                                        | Task kind ([task.md, task kinds](task.md#task-kinds)).                                                                                                                                                                                                                                    |
+| `kind`        | `"agent" \| "script" \| "bash" \| "extension"`                         | Task kind ([task.md, task kinds](task.md#task-kinds)).                                                                                                                                                                                                                                    |
 | `background`  | boolean                                                                | `true` for background delivery, `false` for foreground delivery and for a `Fleet` query row.                                                                                                                                                                                              |
 | `cohort`      | string                                                                 | Cohort ID ([cohorts and completion notification](#cohorts)).                                                                                                                                                                                                                              |
 | `label`       | string                                                                 | Initial value set at `register`; replaced by `amend`.                                                                                                                                                                                                                                     |
@@ -48,19 +49,22 @@ nesting, and registry changes. Task kinds, status meaning, and the task tree are
 
 A row carries the common fields above plus exactly the kind-specific fields of its task kind:
 
-| Task kind | Field         | Type           | Contract                                                                                                                                                                                     |
-| --------- | ------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent`   | `model`       | string?        | Canonical serialization ([model-string.md, canonical serialization](model-string.md#serialization)) of the dispatch plan's model; set by the owning contract.                                |
-| `agent`   | `agent`       | string?        | Agent identity of the dispatch; set by the owning contract.                                                                                                                                  |
-| `agent`   | `task`        | string?        | Task text of the dispatch; set by the owning contract.                                                                                                                                       |
-| `agent`   | `sessionPath` | string?        | Session file of the current attempt's child session; set by the owning contract.                                                                                                             |
-| `agent`   | `usage`       | usage sum?     | The usage sum of the dispatch ([agent-tool.md, usage](agent-tool.md#usage)); absent until its first assistant message ends, and on a rebuilt row.                                            |
-| `agent`   | `toolCalls`   | number?        | The number of tool calls of the assistant messages added to `usage` ([agent-tool.md, usage](agent-tool.md#usage)); `0` at `register`; absent on a rebuilt row.                               |
-| `agent`   | `context`     | object?        | The context occupancy of the dispatch, `{ used, capacity }`, both numbers ([agent-tool.md, usage](agent-tool.md#usage)); absent before the first measurement.                                |
-| `agent`   | `children`    | task registry? | Attached task registry ([nesting](#nesting)).                                                                                                                                                |
-| `script`  | `code`        | string         | The script source of the call: the inline `code`, or the plugin script file's content; set by the owning contract ([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery)). |
-| `script`  | `toolCalls`   | number         | The number of nested calls the run has started ([script-tool.md, tool log](script-tool.md#tool-log)); `0` at `register`.                                                                     |
-| `bash`    | `command`     | string         | The command text of the call, unchanged; set by the owning contract.                                                                                                                         |
+| Task kind   | Field         | Type           | Contract                                                                                                                                                                                     |
+| ----------- | ------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent`     | `model`       | string?        | Canonical serialization ([model-string.md, canonical serialization](model-string.md#serialization)) of the dispatch plan's model; set by the owning contract.                                |
+| `agent`     | `agent`       | string?        | Agent identity of the dispatch; set by the owning contract.                                                                                                                                  |
+| `agent`     | `task`        | string?        | Task text of the dispatch; set by the owning contract.                                                                                                                                       |
+| `agent`     | `sessionPath` | string?        | Session file of the current attempt's child session; set by the owning contract.                                                                                                             |
+| `agent`     | `usage`       | usage sum?     | The usage sum of the dispatch ([agent-tool.md, usage](agent-tool.md#usage)); absent until its first assistant message ends, and on a rebuilt row.                                            |
+| `agent`     | `toolCalls`   | number?        | The number of tool calls of the assistant messages added to `usage` ([agent-tool.md, usage](agent-tool.md#usage)); `0` at `register`; absent on a rebuilt row.                               |
+| `agent`     | `context`     | object?        | The context occupancy of the dispatch, `{ used, capacity }`, both numbers ([agent-tool.md, usage](agent-tool.md#usage)); absent before the first measurement.                                |
+| `agent`     | `children`    | task registry? | Attached task registry ([nesting](#nesting)).                                                                                                                                                |
+| `script`    | `code`        | string         | The script source of the call: the inline `code`, or the plugin script file's content; set by the owning contract ([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery)). |
+| `script`    | `toolCalls`   | number         | The number of nested calls the run has started ([script-tool.md, tool log](script-tool.md#tool-log)); `0` at `register`.                                                                     |
+| `bash`      | `command`     | string         | The command text of the call, unchanged; set by the owning contract.                                                                                                                         |
+| `extension` | `extension`   | string         | The name of the extension that registered the row ([extension-task-api.md, `register`](extension-task-api.md#register)).                                                                     |
+| `extension` | `key`         | string?        | The row's job key, when its request gave one ([extension-task-api.md, `register`](extension-task-api.md#register)).                                                                          |
+| `extension` | `counts`      | object?        | The latest counts of the row's extension job ([extension-task-api.md, progress](extension-task-api.md#progress)); absent until it has any.                                                   |
 
 The display label of a task row is the first line of `label` with ANSI escape sequences and
 control characters removed. Every surface that shows a task row's label MUST render the display
@@ -200,7 +204,7 @@ label ([task row](#task-row)); the completion and interrupted notifications use 
   attempt attaches. An attempt that ends normally holds no running row
   ([agent-tool.md, child session](agent-tool.md#child-session)), though its unconsumed rows are
   still adopted.
-- `script` and `bash` rows MUST NOT have `children`.
+- `script`, `bash`, and `extension` rows MUST NOT have `children`.
 
 ## 7. Registry changes {#registry-changes}
 

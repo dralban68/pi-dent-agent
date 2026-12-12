@@ -35,8 +35,8 @@ A record MUST NOT carry the task text or the settled result text.
 - A session MUST write one task record for every background `agent` task it dispatches, in the
   session's own agent directory, once the attempt's child session file path is fixed and before
   the first prompt of the first attempt, with `status: "running"` and every field of [format](#format)
-  except `settledAt` and `resultPath`. A foreground task, a `script` task, and a `bash` task MUST
-  NOT have a record. A recovery attempt continues the same session file and writes no record.
+  except `settledAt` and `resultPath`. A foreground task, a `script` task, a `bash` task, and an
+  `extension` task MUST NOT have a record. A recovery attempt continues the same session file and writes no record.
 
   > Note (non-normative): a record is what survives a reload or process end, because the task
   > registry is memory-only and a session file's name is not discoverable once the registry is
