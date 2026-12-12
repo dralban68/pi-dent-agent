@@ -655,7 +655,7 @@ function buildDetails(
     eventAt = new Map();
     sections = [
       {
-        name: row.kind === "bash" ? "Bash" : "Script",
+        name: { agent: "Agent", bash: "Bash", script: "Script", extension: "Extension" }[row.kind],
         lines: scriptFields(row, theme, zone).map(fieldLine),
       },
       ...(row instanceof BashTaskRow ? [commandSection(row, width)] : []),

@@ -10,7 +10,7 @@ import type { BillingService } from "./billing.ts";
 import { billingReportText } from "./billing-text.ts";
 import { reportSessionModels } from "./session/tool/models.ts";
 import { killTask, type TaskKind, type TaskRegistry, type TaskRow } from "./registry.ts";
-import { formatElapsed, labelText } from "./task-row.ts";
+import { ExtensionTaskRow, formatElapsed, labelText } from "./task-row.ts";
 import type { TaskLedger } from "./task-ledger.ts";
 import {
   figuresText,
@@ -248,6 +248,11 @@ export class CohortTracker {
 
   cohortFor(toolCallId: string): string {
     return this.map.get(toolCallId) ?? `cohort-${toolCallId}`;
+  }
+
+  /** Whether the session has started a tool execution with this ID (specs/extension-task-api.md#register). */
+  started(toolCallId: string): boolean {
+    return this.map.has(toolCallId);
   }
 }
 
@@ -521,6 +526,8 @@ function taskRead(registry: TaskRegistry, row: TaskRow): ToolResult {
     status: row.status,
   };
   if (row.resultPath) details.resultPath = row.resultPath;
+  if (row instanceof ExtensionTaskRow && row.counts !== undefined)
+    details.counts = { ...row.counts };
   return { content: [{ type: "text", text }], details };
 }
 

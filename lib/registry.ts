@@ -3,10 +3,13 @@ import { deleteRecord } from "./task-record.ts";
 import {
   AgentTaskRow,
   BashTaskRow,
+  type CancelCause,
   createTaskRow,
+  ExtensionTaskRow,
   labelText,
   ScriptTaskRow,
   type SettleStatus,
+  type TaskCounts,
   type TaskAmendment,
   type TaskKind,
   type TaskRow,
@@ -24,6 +27,7 @@ import { hostTagsOfCall, NO_TAGS, type TaskTags } from "./task-tags.ts";
 export {
   AgentTaskRow,
   BashTaskRow,
+  ExtensionTaskRow,
   ScriptTaskRow,
   type SettleStatus,
   TaskRow,
@@ -95,6 +99,12 @@ interface RegisterInput<K extends TaskKind> extends RegisterCall {
   command?: string | undefined;
   /** `script` rows: the call's script source (specs/task-registry.md#task-row). */
   code?: string | undefined;
+  /** `extension` rows: the registering extension's name (specs/task-registry.md#task-row). */
+  extension?: string | undefined;
+  /** `extension` rows: the job key, when the request gave one. */
+  key?: string | undefined;
+  /** `extension` rows: the job's counts, when it has any. */
+  counts?: TaskCounts | undefined;
 }
 
 export class TaskRegistry {
@@ -174,6 +184,7 @@ export class TaskRegistry {
   register(input: RegisterInput<"agent">): AgentTaskRow;
   register(input: RegisterInput<"script">): ScriptTaskRow;
   register(input: RegisterInput<"bash">): BashTaskRow;
+  register(input: RegisterInput<"extension">): ExtensionTaskRow;
   register(input: RegisterInput<TaskKind>): TaskRow {
     if (!this.isLive) throw new RegistryNotLiveError();
     if (input.background && this.notifiedCohorts.has(input.cohort)) {
@@ -195,6 +206,13 @@ export class TaskRegistry {
     }
     if (row instanceof BashTaskRow && input.command !== undefined) row.command = input.command;
     if (row instanceof ScriptTaskRow && input.code !== undefined) row.code = input.code;
+    if (row instanceof ExtensionTaskRow) {
+      row.extension = input.extension ?? "";
+      row.key = input.key;
+      if (input.counts !== undefined && Object.keys(input.counts).length > 0) {
+        row.counts = { ...input.counts };
+      }
+    }
     this.owned.push(row);
     this.observe((observer) =>
       observer.registered(row, { toolCallId: input.toolCallId, fleetQuery: input.fleetQuery }),
@@ -368,14 +386,19 @@ export class TaskRegistry {
    * handler while running; a no-op on a settled row (specs/task-registry.md#operations).
    */
   cancel(row: TaskRow, browserKill = false): void {
-    if (row.status !== "running") return;
-    if (browserKill) row.browserKill = true;
-    row.cancel?.();
+    this.cancelFor(row, browserKill ? "browser" : "kill");
   }
 
-  /** Invoke `cancel` on every running row (specs/task-registry.md#operations). */
+  /** `cancel`, telling the handler what the cancel came from (specs/extension-task-api.md#cancellation). */
+  private cancelFor(row: TaskRow, cause: CancelCause): void {
+    if (row.status !== "running") return;
+    if (cause === "browser") row.browserKill = true;
+    row.cancel?.(cause);
+  }
+
+  /** Invoke `cancel` on every running row, not as a browser kill (specs/task-registry.md#operations). */
   cancelAll(): void {
-    for (const row of this.owned) this.cancel(row);
+    for (const row of this.owned) this.cancelFor(row, "end");
   }
 
   /** Set or replace `children` of a running `agent` row (specs/task-registry.md#operations and specs/task-registry.md#nesting). */
