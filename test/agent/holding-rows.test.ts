@@ -106,17 +106,38 @@ const text = (r: { content: { type: string; text?: string }[] }) => r.content[0]
 const turns = (r: { details?: unknown }) =>
   at((r.details as { results: { usage: { turns: number } }[] }).results, 0).usage.turns;
 
+/** The longest the first model turn may take; the faux model paces it with a timer. */
+const SIGNAL_BOUND_MS = 5000;
+
 /**
  * Resolves once the attempt's first model turn has ended, as the dispatch's row counts it
  * (specs/agent-tool.md#usage), and the turns of the event loop after it have run, so an attempt
- * that waits is in its wait.
+ * that waits is in its wait. The turn's end is the registry change that counts it
+ * (specs/task-registry.md#registry-changes), bounded in time: the turn ends on a timer, which
+ * no number of event loop turns outlasts. The entry into the wait has no signal of its own: it
+ * follows that change within microtasks, which the event loop turns after it cover.
  */
 async function firstTurnEnded(engine: DispatchEngine): Promise<void> {
-  for (let turn = 0; ; turn++) {
+  const counted = (): boolean => {
     const row = engine.registry.list()[0];
-    if (row instanceof AgentTaskRow && (row.usage?.turns ?? 0) >= 1) break;
-    if (turn > 5000) throw new Error("the first model turn never ended");
-    await new Promise((resolve) => setImmediate(resolve));
+    return row instanceof AgentTaskRow && (row.usage?.turns ?? 0) >= 1;
+  };
+  let unsubscribe = (): void => {};
+  let bound: NodeJS.Timeout | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      unsubscribe = engine.registry.subscribe(() => {
+        if (counted()) resolve();
+      });
+      bound = setTimeout(
+        () => reject(new Error(`the first model turn did not end within ${SIGNAL_BOUND_MS} ms`)),
+        SIGNAL_BOUND_MS,
+      );
+      if (counted()) resolve();
+    });
+  } finally {
+    clearTimeout(bound);
+    unsubscribe();
   }
   for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve));
 }
