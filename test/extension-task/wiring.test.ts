@@ -13,7 +13,7 @@ import {
 import { EXTENSION_TASK_CHANNEL } from "../../lib/extension/channel.ts";
 import { must } from "../support/must.ts";
 import { isolateTaskLedger } from "../support/task-ledger-env.ts";
-import { settled, type Controller } from "./support.ts";
+import { Remote, remoteModule } from "./support.ts";
 
 /**
  * The index.ts wiring of the extension task API: the subscription at load
@@ -149,34 +149,29 @@ function makeCtx(project: string): ExtensionContext {
   } as unknown as ExtensionContext;
 }
 
-/** Resolves once `check` holds, letting pending callbacks run; fails after 1000 turns. */
-async function until(check: () => boolean, what: string): Promise<void> {
-  for (let turn = 0; !check(); turn++) {
-    if (turn > 1000) throw new Error(`never reached ${what}`);
-    await settled();
-  }
-}
-
 async function fire(stub: Stub, event: string, payload: unknown, ctx: unknown): Promise<void> {
   for (const handler of stub.handlers.get(event) ?? []) await handler(payload, ctx);
 }
 
 // specs/extension-task-api.md#buses, specs/extension-task-api.md#register, and specs/extension-task-api.md#session-end
-test("pi-dent answers on its bus from load, registers once the session started, and its shutdown waits for every job", async (t) => {
+test("pi-dent answers on its bus from load, registers once the session started, and its shutdown waits for every job", async () => {
   const box = sandbox();
   const stub = makeStub();
   const ctx = makeCtx(box.project);
   let shutDown = false;
   try {
     await factory(stub.pi);
-    assert.deepEqual(stub.emit({ action: "probe" }), { ok: true, api: 1 });
-    const controllers: Controller[] = [];
-    // Never stops: only the stop grace takes the job out of the job table.
-    const run = (controller: unknown) => {
-      controllers.push(controller as Controller);
-      return new Promise(() => {});
+    const probe = must(stub.emit({ action: "probe" }));
+    assert.equal(probe.api, 2);
+    assert.equal(await probe.ready, true);
+    const remote = new Remote();
+    const register = {
+      action: "register",
+      extension: "web-fetch",
+      label: "reformat",
+      module: remoteModule,
+      input: remote.input(),
     };
-    const register = { action: "register", extension: "web-fetch", label: "reformat", run };
     assert.deepEqual(stub.emit({ ...register }), {
       ok: false,
       error: "task registry is not live: the session has not started",
@@ -185,8 +180,7 @@ test("pi-dent answers on its bus from load, registers once the session started, 
     await fire(stub, "session_start", { reason: "startup" }, ctx);
     const registered = must(stub.emit({ ...register }));
     assert.equal(registered.ok, true);
-    await settled();
-    assert.equal(controllers[0]?.modelRegistry, modelRegistry);
+    await remote.next("ran");
     const task = async (params: Record<string, unknown>) =>
       (await must(stub.tools.get("Task")).execute("tc", params, undefined, undefined, ctx)) as {
         content: Array<{ text: string }>;
@@ -198,15 +192,12 @@ test("pi-dent answers on its bus from load, registers once the session started, 
       [[registered.taskId, "running"]],
     );
 
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    // The job never stops: the handlers return only once its stop grace took it out of the table.
+    remote.send({ do: "spin" });
     const shutdown = fire(stub, "session_shutdown", { reason: "quit" }, ctx);
     shutDown = true;
-    const signal = must(controllers[0]).signal;
-    await until(() => signal.aborted, "the job's cancel");
-    assert.equal((signal.reason as Error).message, "its task registry ended");
-    // The job never stops: the handlers return only once its stop grace took it out of the table.
-    t.mock.timers.tick(1000);
     await shutdown;
+    remote.close();
     const read = await task({ action: "read", taskId: registered.taskId });
     assert.equal(read.details.status, "cancelled");
     assert.equal(
@@ -232,12 +223,14 @@ test("a tool call of the previous main session draws the warning after a new ses
   let open = false;
   try {
     await factory(stub.pi);
+    await must(stub.emit({ action: "probe" })).ready;
     const register = {
       action: "register",
       extension: "web-fetch",
       label: "reformat",
       toolCallId: "call-1",
-      run: async () => ({ status: "completed", result: "ok" }),
+      module: remoteModule,
+      input: { stopOnAbort: true },
     };
     await fire(stub, "session_start", { reason: "startup" }, ctx);
     open = true;
@@ -245,14 +238,12 @@ test("a tool call of the previous main session draws the warning after a new ses
     const known = must(stub.emit({ ...register }));
     assert.equal(known.ok, true);
     assert.equal(known.warning, undefined);
-    await settled();
 
     await fire(stub, "session_shutdown", { reason: "new" }, ctx);
     await fire(stub, "session_start", { reason: "new" }, ctx);
     const stale = must(stub.emit({ ...register }));
     assert.equal(stale.ok, true);
     assert.equal(stale.warning, "toolCallId names no tool execution of the session");
-    await settled();
   } finally {
     if (open) await fire(stub, "session_shutdown", { reason: "quit" }, ctx);
     box.restore();
