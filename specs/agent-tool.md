@@ -517,13 +517,16 @@ The child MUST run in-process on the pi SDK:
   dispatch's attempt never waits.
 - A running extension row that is not a holding row MUST NOT delay the end of the attempt: an
   attempt whose only running rows are such rows ends as an attempt with no running row does, with
-  no notification turn for them. When the attempt ends, its task registry's end adopts them,
-  running and unconsumed ([task-registry.md, registry end and adoption](task-registry.md#registry-end)):
-  their extension jobs go on ([extension-task-api.md, controller](extension-task-api.md#controller)),
-  and their completion notification is the adopting task registry's, so it reaches the adopting
-  session and never the child session. An extension row that settles before the attempt ends is
-  notified in the child session as a row of any other kind is. The attempt does not wait for
-  such a row's result: a child session that needs it waits for the row with `Task` `wait`
+  no notification turn for them. The end of the attempt's task registry then adopts them, running
+  and unconsumed, or, with no live task registry to adopt them, cancels them, and their extension
+  jobs with them ([task-registry.md, registry end and adoption](task-registry.md#registry-end);
+  [extension-task-api.md, cancellation and stop grace](extension-task-api.md#cancellation)). The
+  extension job of an adopted row goes on
+  ([extension-task-api.md, extension job](extension-task-api.md#job)), and the row's completion
+  notification is the adopting task registry's, so it reaches the adopting session and never the
+  child session. An extension row that settles before the attempt ends is notified in the child
+  session as a row of any other kind is. The attempt does not wait for such a row's result: a
+  child session that needs it waits for the row with `Task` `wait`
   ([task-tool.md, `wait`](task-tool.md#wait)).
 - A dispatch MUST NOT settle, and a recovery attempt MUST NOT prompt, while a turn a Fleet delivery
   ([fleet-tool.md, delivery modes](fleet-tool.md#delivery-modes)) started is starting or running. While an attempt
@@ -606,8 +609,8 @@ The child MUST run in-process on the pi SDK:
   | `Bash`            | ``Before every `Bash` call, check the command: if it ends in `\| tail`, `\| head`, `\| grep` or `> file`, delete that ending. `Bash` already returns only the last 50 lines and saves the full output to a file the result names.``                                                                                                                                                                        |
   | `Skill`           | ``Load a `Skill` when the task matches one in `<available_skills>`.``                                                                                                                                                                                                                                                                                                                                      |
   | `Search`, `Agent` | ``Everything an agent you dispatched ran, printed, or said is in its transcript, not only its final message: `Search` `find` with `session` set to its task ID, or to its session file path for a resumed agent, then `get` the hit by its address. A bare `find` searches this session; use it before redoing work and after a summary replaced earlier turns. Never read session files through `Bash`.`` |
-  | `Task`            | ``Ending your turn does not wait for a background task that a tool other than `Agent`, `Script` or `Bash` started; your caller gets its completion instead. When you need its result, call `Task` `wait` with its task ID before your final message.``                                                                                                                                                     |
-  | —                 | `Your final message (after all background tasks settle) is the result returned to the caller: make it complete, and claim only what you verified.`                                                                                                                                                                                                                                                         |
+  | `Task`            | ``A background task that a tool other than `Agent`, `Script` or `Bash` started can still be running when your session ends; its completion then goes to your caller. When you need its result, call `Task` `wait` with its task ID before your final message.``                                                                                                                                            |
+  | —                 | `Your final message (after every background task your session waits for has settled) is the result returned to the caller: make it complete, and claim only what you verified.`                                                                                                                                                                                                                            |
 
   `<dir>` is the child session's agent directory path.
 
@@ -1053,6 +1056,10 @@ none. They are no field of a usage sum.
   usage tally's usage sum at the same time. The usage of a child session's own dispatches is in
   their rows, never in the row of the dispatch that started the child session, so the tally
   counts each message once.
+- Every assistant message added to the `usage` of an extension row
+  ([extension-task-api.md, model completion](extension-task-api.md#complete)) MUST be added to the
+  usage tally's usage sum at the same time, whichever session of the main session's task tree
+  registered the row; it does not change `tasks`.
 
 While pi-dent draws the footer, the footer shows the usage tally ([footer.md, stats line](footer.md#stats-line)) and the key `pi-dent-agents` MUST NOT be set. While the main session has an interactive
 terminal UI, pi-dent does not draw the footer, and the usage tally's `tasks` is at least 1, the

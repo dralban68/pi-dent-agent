@@ -205,9 +205,9 @@ label ([task row](#task-row)); the completion and interrupted notifications use 
   attempt's child session, which attaches to the row's task registry; each attempt attaches its
   own. Recovery attempts replace it.
 - When an attempt ends, the attempt's task registry ends and adopts per [registry end and adoption](#registry-end) before the next
-  attempt attaches. An attempt that ends normally holds no holding row
-  ([agent-tool.md, child session](agent-tool.md#child-session)), though the running extension rows
-  it can still hold, and its unconsumed rows, are adopted.
+  attempt attaches. Which running rows an attempt that ends normally can still hold is
+  [agent-tool.md, child session](agent-tool.md#child-session)'s; they and its unconsumed rows are
+  adopted.
 - `script`, `bash`, and `extension` rows MUST NOT have `children`.
 
 ## 7. Registry changes {#registry-changes}

@@ -159,10 +159,12 @@ session (main or child)
 - An extension job runs in a job worker: a worker thread pi-dent starts from its own bootstrap,
   which loads the request's job module and calls its `run(input, controller)`. The controller is
   the job's whole interface to pi-dent: an abort signal, progress, and model completions, which
-  run on the main thread through the main session's model registry and count toward the job's
-  first row. A job that does not stop within the stop grace of its cancel has its worker
-  terminated, so no job outlives its rows. An extension can run the same module in-process when
-  pi-dent is absent or reports that workers cannot run.
+  run on the main thread through the main session's model registry and count as task usage on the
+  job's first row, in the task ledger's figures and in the usage tally. What the worker prints
+  becomes progress lines unless the request discards it. A job that does not stop within the stop
+  grace of its cancel has its worker terminated, so no job outlives its rows, and `onEnd` tells
+  the extension's main-thread code that a job has ended. An extension can run the same module
+  in-process when pi-dent is absent or its worker check has failed.
 - Task registries do not survive a reload; a task record does. A background `agent` task has one,
   and at the main session's start a rebuild turns task records back into task rows. One still
   running becomes an interrupted task, which `Agent` `resume` can continue.

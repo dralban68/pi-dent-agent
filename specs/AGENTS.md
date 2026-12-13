@@ -42,7 +42,9 @@ Each file is `<name>.md`; a tool spec (`<name>-tool.md`) links its resource spec
   ([plugin-state.md, watching](plugin-state.md#watching)); a dangling symbolic link, an invalid basename, or an unreadable or uncontained
   plugin command file in discovery; a bounded buffer dropping its oldest entries; a request field
   of the extension task API that its spec does not name
-  ([extension-task-api.md, channel](extension-task-api.md#channel)).
+  ([extension-task-api.md, channel](extension-task-api.md#channel)); text that reaches a job
+  worker's standard streams past the bootstrap's capture
+  ([extension-task-api.md, job worker](extension-task-api.md#worker)).
 - `../docs/concepts.md` is non-normative; a change to a key term or its relationships updates it.
 
 ## Terms

@@ -63,27 +63,35 @@ receives the rows the request registers.
 
 ## 2. `probe` {#probe}
 
-pi-dent reads no other field of a `probe` request. Its result is `{ ok: true, api: 2, workers }`:
-`workers` is `true` once the worker check has succeeded ([job worker](#worker)), and `false`
-before that check has finished and after it has failed. A `probe` registers nothing and needs no
-live task registry. While `workers` is `false`, every `register` is refused
-([`register`](#register)); the extension can then run its job module itself
-([job module](#module)).
+pi-dent reads no other field of a `probe` request. Its result is
+`{ ok: true, api: 2, workers, ready }`:
+
+- `workers` tells the state of the worker check ([job worker](#worker)): `"pending"` until the
+  check has finished, then `true` when it succeeded and `false` when it failed.
+- `ready` is a promise that fulfils with `true` when the worker check succeeds and with `false`
+  when it fails, and never rejects; once the check has finished, it is already fulfilled. The
+  request is not copied, so the extension gets the promise itself.
+
+A `probe` registers nothing and needs no live task registry. While `workers` is not `true`, every
+`register` is refused ([`register`](#register)); once it is `false`, it stays `false`, and the
+extension can run its job module itself ([job module](#module)).
 
 ## 3. `register` {#register}
 
 A `register` request asks for one task row of kind `extension`
 ([task.md, task kinds](task.md#task-kinds)) in the registering session's task registry:
 
-| Field        | Type    | Contract                                                                                                                                                                  |
-| ------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `action`     | string  | `"register"`.                                                                                                                                                             |
-| `extension`  | string  | The registering extension's name: it matches `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` and is at most 64 characters long.                                                           |
-| `label`      | string  | The row's `label` ([task-registry.md, task row](task-registry.md#task-row)); it holds a character that is not white space.                                                |
-| `key`        | string? | The job key: requests of one `extension` with equal keys join one job ([joining](#joining)); compared as strings, without normalization. Absent: the request never joins. |
-| `toolCallId` | string? | The tool-call ID of the tool call that makes the request.                                                                                                                 |
-| `module`     | string  | The job module ([job module](#module)): a `file:` URL of the module whose `run` the job's worker calls ([job worker](#worker)).                                           |
-| `input`      | any?    | The job's input, a value the structured clone algorithm accepts ([host terms](#host-terms)), plain JSON in practice. Absent: `undefined`.                                 |
+| Field        | Type      | Contract                                                                                                                                                                  |
+| ------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `action`     | string    | `"register"`.                                                                                                                                                             |
+| `extension`  | string    | The registering extension's name: it matches `^[a-z][a-z0-9]*(-[a-z0-9]+)*$` and is at most 64 characters long.                                                           |
+| `label`      | string    | The row's `label` ([task-registry.md, task row](task-registry.md#task-row)); it holds a character that is not white space.                                                |
+| `key`        | string?   | The job key: requests of one `extension` with equal keys join one job ([joining](#joining)); compared as strings, without normalization. Absent: the request never joins. |
+| `toolCallId` | string?   | The tool-call ID of the tool call that makes the request.                                                                                                                 |
+| `module`     | string    | The job module ([job module](#module)): a `file:` URL of the module whose `run` the job's worker calls ([job worker](#worker)).                                           |
+| `input`      | any?      | The job's input, a value the structured clone algorithm accepts ([host terms](#host-terms)), plain JSON in practice. Absent: `undefined`.                                 |
+| `output`     | string?   | What becomes of the text the job's worker writes to its standard output and standard error ([job worker](#worker)): `"progress"` or `"discard"`. Absent: `"progress"`.    |
+| `onEnd`      | function? | Called once on the main thread when the job has ended ([job end](#job-end)).                                                                                              |
 
 pi-dent MUST check the request in this order and answer the first failure with
 `{ ok: false, error }`, `error` being the text in the second column:
@@ -96,8 +104,11 @@ pi-dent MUST check the request in this order and answer the first failure with
 | `toolCallId` is present and is not a string                           | `toolCallId must be a string`                                       |
 | `module` is not a string that parses as a URL whose scheme is `file:` | `module must be a file: URL`                                        |
 | The structured clone algorithm refuses `input`                        | `input must be a value that structured clone accepts`               |
+| `output` is present and is neither `"progress"` nor `"discard"`       | `output must be "progress" or "discard"`                            |
+| `onEnd` is present and is not a function                              | `onEnd must be a function`                                          |
 | The registering session's task registry is not live                   | `task registry is not live: <cause>`, `<cause>` per the table below |
-| The worker check has not succeeded ([job worker](#worker))            | `job workers are not available`                                     |
+| The worker check has not finished ([job worker](#worker))             | `job workers are not checked yet`                                   |
+| The worker check has failed                                           | `job workers are not available`                                     |
 
 When a task registry is created and live is [task-registry.md, ownership](task-registry.md#ownership)'s.
 The first row that applies gives `<cause>`:
@@ -120,8 +131,8 @@ pi-dent clones `input` during the emission, transferring nothing: the job receiv
 a change the extension makes to `input` after the emission returns does not reach it. pi-dent
 does not read `module` before the job's worker loads it, so a `module` that names no loadable
 job module passes the checks and fails the job at its start ([settlement](#settlement)). A request
-that joins a job has its `module` and `input` checked and then left unused: the job runs the
-`module` and `input` of its creating request.
+that joins a job has its `module`, `input`, `output`, and `onEnd` checked and then left unused:
+the job keeps those of its creating request, and `joined` `true` tells the extension so.
 
 Every row this API registers has `background` `true`, so its completion is unconsumed until
 delivered ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)); its
@@ -135,9 +146,9 @@ fresh cohort ID.
 
 ### 3.1 Joining {#joining}
 
-A job is live from its creation until it leaves the job table ([settlement](#settlement),
-[cancellation and stop grace](#cancellation)). It is stopping from the first of these moments
-until it leaves the job table: the abort of its signal, and the arrival of its outcome
+A job is live from its creation until it leaves the job table ([job end](#job-end)). It is
+stopping from the first of these moments until it leaves the job table: its first cancel
+([cancellation and stop grace](#cancellation)), and the arrival of its outcome
 ([settlement](#settlement)). A request with a `key` whose `extension` and `key` equal those of a
 live job that is not stopping joins that job; at most one such job exists per `extension` and
 `key`. A request that joins a job starts no worker, and:
@@ -161,13 +172,14 @@ job table serves.
 
 - A job whose `key` equals that of a stopping live job of the same `extension` is queued: its
   worker is started only when that job leaves the job table, which is when that job's own worker
-  has exited. Every other job starts at once. So at most one job worker of an `extension` and
-  `key` runs at a time in one job table.
+  has exited. Every other job starts at once. So, in one job table, an `extension` and `key` have
+  at most one stopping job, at most one live job that is not stopping, and at most one job worker
+  running at a time.
 - pi-dent MUST start a job's worker at most once, and exactly once unless the job is cancelled
-  before that start: in a microtask queued
-  during the emission that created the job, or, for a queued job, in a microtask queued when the
-  job it waits for leaves the job table. A job cancelled before that start, queued or not, is
-  never started ([cancellation and stop grace](#cancellation)).
+  before that start: in a microtask queued during the emission that created the job, or, for a
+  queued job, in a microtask queued when the job it waits for leaves the job table. A job
+  cancelled before that start, queued or not, is never started
+  ([cancellation and stop grace](#cancellation)).
 - pi-dent sets no limit on the number of jobs that run at once, each in a worker of its own. It
   limits the model completions of an extension ([model completion](#complete)); any other limit on
   the work inside a job is the extension's.
@@ -187,51 +199,92 @@ ends when the job ends.
   `lib/extension/job-worker.mjs`. The bootstrap is plain JavaScript in one file: it imports
   packages and Node built-in modules only, and no other file of pi-dent, so that it loads with no
   type stripping and a bundler can emit it as a separate entry.
-- pi-dent MUST start the worker with no `execArgv` and no other Node option of its own: the
-  bootstrap requires none.
-- The bootstrap MUST load the job's `module` through jiti, the loader the host loads extensions
-  with ([package.md, package manifest](package.md#package-manifest)), so that a TypeScript module,
-  and the TypeScript modules it imports, load from a `node_modules` directory and from an asar
-  archive, where Node strips no types. It then calls the module's `run` once, with the job's
-  input and controller ([job module](#module)).
+- pi-dent MUST omit `execArgv` when it starts the worker, so that the worker inherits its starting
+  thread's, and MUST pass no Node command-line option of its own: the bootstrap requires none.
+  Worker constructor options, `stdout` and `stderr` among them, are not Node command-line options.
+- The bootstrap MUST load the job's `module` through jiti, a dependency of the package
+  ([package.md, package manifest](package.md#package-manifest)), so that a TypeScript module, and
+  the TypeScript modules it imports, load from a `node_modules` directory and from an asar
+  archive, where Node strips no types. It MUST create its jiti with no alias and no virtual
+  module, unlike the jiti the host loads extensions with, so that a job module, and every module
+  it imports, resolves each import from the importing module's own location as Node does, jiti
+  adding only its handling of file extensions ([job module](#module)). The bootstrap then calls the
+  module's `run` once, with the job's input and controller.
 - The host can itself run in a worker thread; a job worker is then a nested worker. A job worker
   ends when the thread that started it ends, whatever the job is doing, and nothing settles its
   rows then: a host that ends that thread without the `session_shutdown` of
   [session end](#session-end) ends its jobs with it.
-- The worker's standard output and standard error MUST NOT reach those of the process. pi-dent
-  MUST append each line the worker writes to either one to every running row of the job, as a
-  `progress` call with that `line` does ([progress](#progress)), a last line without a line break
-  when the worker exits.
+- The worker sends pi-dent its messages over one port: output (below), progress updates
+  ([progress](#progress)), the start report ([job end](#job-end)), completion requests
+  ([model completion](#complete)), and the outcome ([settlement](#settlement)). pi-dent MUST apply
+  them in the order the worker sent them, so that whatever a worker sent before its outcome is
+  applied before its rows settle with that outcome. A message other than a completion request that
+  arrives after the job's rows have settled changes nothing.
+- Before it loads the job module, the bootstrap MUST replace the `write` function of the worker's
+  `process.stdout` and of its `process.stderr`, through which the worker's `console` writes too,
+  so that what the job writes to either goes to neither stream. The replacement takes a string as
+  written, whatever encoding the call names, and bytes decoded as UTF-8; it returns `true` and
+  calls the write's callback, when given, with no error. For a job whose `output` is `"progress"`
+  ([`register`](#register)), it sends the text to pi-dent as output of that stream; for
+  `"discard"`, it sends nothing.
+- pi-dent MUST split the output of each of the two streams into lines as a `line` is split
+  ([progress](#progress)), as one text per stream whatever the writes that carried it, and MUST
+  append each line, once its line break is complete, to every running row of the job by
+  `progress` ([task-registry.md, operations](task-registry.md#operations)), under the progress cap.
+  A CR that ends the text received so far is a complete line break only once the stream's next
+  text tells whether an LF follows it. The text after a stream's last complete line break is its
+  unfinished line: before pi-dent settles the job's rows, by an outcome or by the stop grace
+  ([cancellation and stop grace](#cancellation)), it MUST append each stream's unfinished line
+  that is not empty, standard output's first. An output line never becomes the job's latest entry
+  ([progress](#progress)).
+- pi-dent MUST start the worker with its `stdout` and `stderr` options set, so that nothing the
+  worker's two streams still carry reaches the standard output or standard error of the process,
+  and MUST discard what they carry; no failure is reported.
 - The worker check tells whether this host can run job workers. In its factory call, once per
-  extension instance, pi-dent MUST start one worker from the bootstrap with no job; the bootstrap
-  then answers with one message and the worker ends. The check succeeds when that message
-  arrives. It fails when the worker cannot be created, when the worker emits an error or exits
-  before the message, and when no message has arrived 10000 ms after the start, in which case
-  pi-dent terminates that worker. A failed check MUST be reported as one diagnostic
+  extension instance, pi-dent MUST start one worker from the bootstrap, as it starts a job's, with
+  no job; the factory call does not wait for it. The bootstrap then imports jiti and loads through
+  it, as it loads a job module, the check fixture `lib/extension/job-worker-check.ts`: a
+  TypeScript module beside the bootstrap that holds a type annotation and exports `ok` with the
+  value `true`. It answers with one message, which tells that `ok` was `true` or carries an error
+  text — the `<error>` ([settlement](#settlement)) of what the import or the load threw, or
+  `the check fixture exported no ok` — and the worker ends. The check succeeds when the first kind
+  of message arrives. It fails when the worker cannot be created, when the bootstrap answers with
+  an error text, when the worker emits an error or exits before a message, and when no message has
+  arrived one worker check limit after the start, in which case pi-dent terminates that worker.
+  The worker check limit is 10000 ms. A failed check MUST be reported as one diagnostic
   ([config-file.md, diagnostics](config-file.md#diagnostics)) with the message
   `extension task API: job workers are not available: <error>`, `<error>` being the `message` of
-  the error that the creation threw or the worker emitted, `the worker exited with code <code>`,
-  or `no answer within 10000 ms`. The check is made once; its result does not change afterwards.
+  the error that the creation threw or the worker emitted, the bootstrap's error text,
+  `the worker exited with code <code>`, or `no answer within <limit> ms`, `<limit>` the worker
+  check limit in milliseconds. The check is made once, and its result does not change once it has
+  finished; until then its state is pending ([`probe`](#probe)).
 
 ### 4.2 Job module {#module}
 
-A job module is the module a `register` request names in `module`. pi-dent requires of it:
+A job module is the module a `register` request names in `module`.
 
-- It MUST export a function named `run`. The bootstrap calls `run(input, controller)` once, `input`
-  being the job's input ([`register`](#register)) and `controller` its controller
+- The bootstrap calls the module's export `run` once, as `run(input, controller)`, `input` being
+  the job's input ([`register`](#register)) and `controller` its controller
   ([controller](#controller)); the value `run` returns settles the job
-  ([settlement](#settlement)). A module that cannot be loaded, or exports no such function, fails
-  the job at its start.
+  ([settlement](#settlement)). A module that cannot be loaded, or whose export `run` is not a
+  function, fails the job at its start.
 - `run` can rely on `input` and on the controller, and on nothing else of pi-dent or of its own
   extension. The worker shares no memory with the main thread: it has no `pi` API, tool, UI, or
   extension context, and none of the objects its extension holds there. It has the file system,
   the network, and the Node built-in modules.
-- The module, and every module it imports, MUST NOT import `electron`: where the host runs inside
-  an Electron application, a worker thread cannot load it, and the job fails at its start.
+- A module's imports resolve from its own location ([job worker](#worker)), with none of the
+  host's aliases or virtual modules: a package the host supplies to extensions loads in a job
+  worker only when it also resolves from there, and a module whose load imports one that does not
+  fails the job at its start. An import of types only is erased and loads nothing.
+- A module whose load imports `electron`, itself or through a module it imports, fails the job at
+  its start where the host runs inside an Electron application: a worker thread cannot load
+  `electron` there.
 - Termination ([settlement](#settlement), [cancellation and stop grace](#cancellation)) runs none
-  of the module's code: no `finally` block, no exit handler. Whatever the job shares with the
-  main-thread code of its extension or with another job — a file, a lock file — is the
-  extension's to coordinate, and MUST tolerate a holder that was terminated.
+  of the module's code: no `finally` block, no exit handler. pi-dent provides no lock and no shared
+  state between a job and the main-thread code of its extension, or between jobs. Whatever they
+  share — a file, a lock file — is the extension's to coordinate, and a lock that a terminated job
+  held stays as that job left it; `onEnd` ([job end](#job-end)) tells the main thread that a job
+  has ended and whether it was terminated.
 - Because `run` depends on `input` and the controller alone, an extension can call the same `run`
   in the main thread with a controller of its own that has the fields of
   [controller](#controller): when pi-dent is not loaded, when `workers` is `false`
@@ -250,21 +303,19 @@ are the whole interface between a job and pi-dent:
 | `complete` | function    | Runs one model completion ([model completion](#complete)).                                                 |
 
 It carries no task ID: the `register` result gives that to the extension's main-thread code.
+Every value that crosses between the two threads is copied ([host terms](#host-terms)). An error
+crosses as the text this document names for it — a job's failure text
+([settlement](#settlement)), a completion's rejection ([model completion](#complete)), the cause
+text of a cancel ([cancellation and stop grace](#cancellation)) — and keeps neither its class nor
+any other property.
 
-A running extension row is not by itself a holding row of a child session's attempt
-([agent-tool.md, child session](agent-tool.md#child-session)), so the attempt can end while a job
-registered in it runs. When the attempt ends, its rows are adopted
-([task-registry.md, registry end and adoption](task-registry.md#registry-end)) and the job goes on,
-while the child's extension context becomes stale ([host terms](#host-terms)); with no live task
-registry to adopt them, that end cancels the rows, and the job with them
-([cancellation and stop grace](#cancellation)). The completion notification of an adopted row goes
-to the adopting session, not to the child session: a child session whose model needs the job's
-result waits for the row with `Task` `wait` ([task-tool.md, `wait`](task-tool.md#wait)) before its
-attempt ends, which the result of the registering tool can tell it. The main
-session's extension context, and so the model registry that completions use
-([model completion](#complete)), stays usable until every job has left the job
-table at that session's end ([session end](#session-end)), since the host makes it stale only
-after pi-dent's `session_shutdown` handler has returned.
+A job can outlive the attempt of the child session that registered it: which rows keep an attempt
+from ending, and what the attempt's end does to the job's rows, are
+[agent-tool.md, child session](agent-tool.md#child-session)'s. The child's extension context can
+be stale from then ([host terms](#host-terms)). The main session's extension context, and so the
+model registry that completions use ([model completion](#complete)), stays usable until every job
+has left the job table at that session's end ([session end](#session-end)), since the host makes
+it stale only after pi-dent's `session_shutdown` handler has returned.
 
 A job registered from a child session takes nothing of that child's model runtime, which pi-dent
 can change or drop once the child's attempt ends: its completions name their model by provider
@@ -290,15 +341,18 @@ of its own; a failed resolution is the failure of the completion that needed it.
   `counts must map at most 32 names to finite numbers`; a `label` that breaks its contract,
   `label must be a string with a character that is not white space`.
 - A call that passes sends the update to the main thread and returns without waiting for it.
-  pi-dent MUST apply the updates of a job in the order of their calls, and MUST apply every update
-  sent before the job's outcome ([settlement](#settlement)) before it settles the rows with that
-  outcome. An update that arrives after the job's rows have settled changes nothing.
+  pi-dent applies the updates of a job in the order of the worker's messages
+  ([job worker](#worker)): in the order of their calls, in their order among the job's output
+  lines, and, for every update sent before the job's outcome ([settlement](#settlement)), before
+  the rows settle with that outcome. An update that arrives after the job's rows have settled
+  changes nothing.
 - To apply an update, pi-dent MUST, on every running row of the job, first replace `label` and
   `counts`, those given, by one `amend`, then append each line of `line` in order by `progress`
   ([task-registry.md, operations](task-registry.md#operations)); the progress cap applies, so a row
   keeps only its latest entries up to that cap, the oldest dropped without a report. The job
   keeps its counts and its latest entry, the last progress entry an update appended, for joining
-  rows ([joining](#joining)).
+  rows ([joining](#joining)); a line of the worker's output ([job worker](#worker)) never replaces
+  it.
 - pi-dent applies no rate limit: every call that passes reaches the rows.
 
 ### 4.5 Model completion {#complete}
@@ -307,52 +361,89 @@ of its own; a failed resolution is the failure of the completion that needed it.
 registry of the main session of the job table ([event buses](#buses); [host terms](#host-terms)),
 read from that session's extension context at each call, and returns a promise:
 
-| Field              | Type         | Contract                                                                                                                                                                   |
-| ------------------ | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `request.provider` | string       | The model's provider ID.                                                                                                                                                   |
-| `request.id`       | string       | The model's ID.                                                                                                                                                            |
-| `request.context`  | object       | The host's completion context (system prompt, messages, tools), passed to the stream call unchanged.                                                                       |
-| `request.options`  | object?      | The host's provider-neutral stream options, `maxTokens` and `reasoning` among them, passed to the stream call unchanged except `signal`, which pi-dent sets. Absent: none. |
-| `options.signal`   | AbortSignal? | A signal of the worker that aborts this completion alone.                                                                                                                  |
+| Field              | Type         | Contract                                                                                                                                                                                            |
+| ------------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request.provider` | string       | The model's provider ID.                                                                                                                                                                            |
+| `request.id`       | string       | The model's ID.                                                                                                                                                                                     |
+| `request.context`  | object       | The host's completion context (system prompt, messages, tools), passed to the stream call unchanged.                                                                                                |
+| `request.options`  | object?      | The host's provider-neutral stream options, `maxTokens` and `reasoning` among them, passed to the stream call unchanged, with the `signal` pi-dent adds; it holds no `signal` itself. Absent: none. |
+| `options.signal`   | AbortSignal? | A signal of the worker whose abort aborts this completion alone.                                                                                                                                    |
+| `options.timeout`  | integer?     | The completion's time limit in milliseconds, from 1 to 2147483647 inclusive, counted from the moment the completion is past its wait for the completion limit (below). Absent: no time limit.       |
 
-The promise resolves with `{ text, stopReason, message }`: `message` is the final assistant
-message of the stream call, `stopReason` its `stopReason`, and `text` the `text` of its content parts
-of type `text`, concatenated in order. It rejects with an `Error`, made in the worker, whose
-`message` is the text of the failure that comes first in time, an abort winning over a failure
-of the same moment:
+Every failure rejects the promise with an `Error`, made in the worker, whose `message` is the text
+this section gives; `complete` never throws. A field of `request`, of `request.options`, or of
+`options` whose value is `undefined` is absent.
 
-| Failure                                                                                                                                                                                                                             | `message`                                                                                                                                                         |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `request` is not an object with a string `provider`, a string `id`, an object `context`, and an `options` that is absent or an object, or the structured clone algorithm refuses it; checked in the worker, before anything is sent | `invalid request: complete takes { provider, id, context, options? }, all cloneable`                                                                              |
-| The completion is aborted: `options.signal` or the job's `signal` has aborted, before the call or during it, or the final assistant message's `stopReason` is `aborted`                                                             | `aborted`                                                                                                                                                         |
-| The model registry holds no model of that provider and ID                                                                                                                                                                           | `model not found: <provider>/<id>`                                                                                                                                |
-| The model's request credentials do not resolve                                                                                                                                                                                      | `credentials failed: <error>`, `<error>` the registry's error text                                                                                                |
-| The stream call throws, or its final assistant message's `stopReason` is `error`                                                                                                                                                    | `provider error: <error>`, `<error>` the `message` of what was thrown, or the assistant message's `errorMessage`, or `unknown error` when that is absent or empty |
+The call first checks its arguments in the worker, in this order; the first failure rejects the
+promise, and nothing is sent:
 
-- For each completion, in this order, pi-dent MUST look the model up by provider and ID, resolve
-  its request credentials, and start the provider-neutral stream call (`streamSimple`) with the
-  model, `request.context`, and `request.options`; it awaits the call's final assistant message
+| Failure                                                                                                                                                                   | `message`                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `request` is not an object with a string `provider`, a string `id`, an object `context`, and an `options` that is absent or an object                                     | `invalid request: complete takes { provider, id, context, options? }, all cloneable` |
+| `request.options` holds a `signal`                                                                                                                                        | `invalid request: pass the signal as options.signal`                                 |
+| The structured clone algorithm refuses `request`                                                                                                                          | `invalid request: complete takes { provider, id, context, options? }, all cloneable` |
+| `options` is neither absent nor an object, or its `signal` is present and is not an `AbortSignal`, or its `timeout` is present and is not an integer from 1 to 2147483647 | `invalid options: complete takes { signal?, timeout? }`                              |
+
+A call that passes these checks when `options.signal` or the job's `signal` has already aborted
+rejects with `aborted` and sends nothing. Any other call sends the request to the main thread,
+and its promise settles with the first of these that the worker observes; the other is then
+ignored:
+
+- The abort of `options.signal` or of the job's `signal`: the promise rejects with `aborted` at
+  once, without waiting for the main thread. For an abort of `options.signal`, the worker tells the
+  main thread, and pi-dent MUST then abort that completion: its stream call when one has started,
+  else its wait or its preparation, so that none starts.
+- The main thread's answer. A final assistant message whose `stopReason` is neither `error` nor
+  `aborted`, of a completion that has not timed out, resolves the promise with
+  `{ text, stopReason, message }`: `message` is that message, `stopReason` its `stopReason`, and
+  `text` the `text` of its content parts of type `text`, concatenated in order. Any other answer
+  rejects it:
+
+| Answer                                                                                                                       | `message`                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The request reached the main thread after the job's first cancel or after its outcome                                        | `aborted`                                                                                                                                                         |
+| The completion was aborted for a cause other than its time limit, or its final assistant message's `stopReason` is `aborted` | `aborted`                                                                                                                                                         |
+| The completion's time limit passed                                                                                           | `timed out after <timeout> ms`, `<timeout>` the `options.timeout`                                                                                                 |
+| The model registry holds no model of that provider and ID                                                                    | `model not found: <provider>/<id>`                                                                                                                                |
+| The model's request credentials do not resolve                                                                               | `credentials failed: <error>`, `<error>` the registry's error text                                                                                                |
+| The stream call throws, or its final assistant message's `stopReason` is `error`                                             | `provider error: <error>`, `<error>` the `message` of what was thrown, or the assistant message's `errorMessage`, or `unknown error` when that is absent or empty |
+
+On the main thread:
+
+- pi-dent MUST answer `aborted`, without a model lookup, every completion request that reaches the
+  main thread after the job's first cancel ([cancellation and stop grace](#cancellation)) or after
+  its outcome ([settlement](#settlement)).
+- For every other request, once the completion is past its wait for the completion limit, pi-dent
+  MUST, in this order, look the model up by provider and ID, resolve its request credentials, and
+  start the provider-neutral stream call (`streamSimple`) with the model, `request.context`, and
+  `request.options` with a `signal` of pi-dent's own; it awaits the call's final assistant message
   and streams nothing to the job. The lookup and the credentials are those of each call, never
   kept from an earlier one, so an expiring token is renewed as for any request of the session.
-- Aborting `options.signal` MUST abort that completion's stream call on the main thread. A cancel
-  of the job, and the arrival of its outcome ([settlement](#settlement)), abort every completion
-  of the job, in flight or waiting. pi-dent sets no time limit on a completion.
+- A cancel of the job, and the arrival of its outcome, abort every completion of the job, waiting
+  or past its wait.
+- A completion with an `options.timeout` times out when that many milliseconds have passed since
+  it was past its wait and its stream call has not ended: during the lookup, the credentials, or
+  the call. pi-dent MUST then abort the completion and answer `timed out after <timeout> ms`,
+  whatever the stream call then returns. The time a completion waits for the completion limit
+  does not count. Without an `options.timeout`, pi-dent sets no time limit.
 - The completion limit is 4. At most that many completions of one `extension`, counted across
   all its jobs of the job table, are past their wait at a time: a further one waits before its
-  model is looked up, and waiting completions proceed in the order their calls reached the main
+  model is looked up, and waiting completions proceed in the order their requests reached the main
   thread. A completion stops counting when its stream call has ended or it has failed before one;
   a waiting completion that is aborted leaves the queue.
 - For every completion whose stream call ends with a final assistant message, whatever its
-  `stopReason`, pi-dent MUST add that message to the `usage` of the job's first row, the row its
-  creating request registered ([task-registry.md, task row](task-registry.md#task-row)), while
-  that row is running: through `amend`, as an assistant message is added to a usage sum
+  `stopReason` and whatever the answer, pi-dent MUST add that message to the `usage` of the job's
+  first row, the row its creating request registered
+  ([task-registry.md, task row](task-registry.md#task-row)), while that row is running: through
+  `amend`, as an assistant message is added to a usage sum
   ([agent-tool.md, usage](agent-tool.md#usage)), the row's `usage` being a zero usage sum while
   absent. Each addition is written to the task ledger
-  ([task-ledger.md, write rules](task-ledger.md#write-rules)), whose sums then count it in the
-  session usage of the row's session and in the cumulative usage of the row's ancestors
-  ([task-ledger.md, derived figures](task-ledger.md#derived-figures)). The other rows of the job
-  get no `usage`, so each completion is counted once. The usage tally
-  ([agent-tool.md, usage](agent-tool.md#usage)) does not count it.
+  ([task-ledger.md, write rules](task-ledger.md#write-rules)), whose derived figures then count it
+  in the session usage and the agent figures of the row's session, and in the cumulative usage
+  and the agent figures of the row's ancestors
+  ([task-ledger.md, derived figures](task-ledger.md#derived-figures)), and is added to the usage
+  tally at the same time ([agent-tool.md, usage](agent-tool.md#usage)). The other rows of the job
+  get no `usage`, so each completion is counted once.
 
 ### 4.6 Settlement {#settlement}
 
@@ -376,7 +467,8 @@ conversion throws. It is read in the thread where the error arises; the error re
 thread as that text alone. The bootstrap reads `status` and `result` in the worker, and nothing
 else of the value crosses. A `process.exit` call in the worker ends the worker, not the process.
 
-- When the outcome arrives, pi-dent MUST settle the rows, abort the job's completions
+- When the outcome arrives, pi-dent MUST append the unfinished lines of the worker's output
+  ([job worker](#worker)), settle the rows, abort the job's completions
   ([model completion](#complete)), and terminate the worker. The job is stopping from then
   ([joining](#joining)) and leaves the job table when the worker has exited. Whatever the module
   left running once `run`'s value settled is ended by that termination. An outcome that arrives
@@ -409,64 +501,130 @@ else of the value crosses. A `process.exit` call in the worker ends the worker, 
 ### 4.7 Cancellation and stop grace {#cancellation}
 
 While running, every row of a job has a cancellation handler
-([task-registry.md, task row](task-registry.md#task-row)). A cancel of any running row of a job
-cancels the job, for every one of its rows:
+([task-registry.md, task row](task-registry.md#task-row)). A cancel of any running row of a job,
+and a `cancel` request that names the job ([`cancel`](#cancel)), cancel the job, for every one of
+its rows. The cause text of a cancel is `killed with Task kill` for a `Task` `kill`
+([task-tool.md, `kill`](task-tool.md#kill)), `killed by the user from the task browser` for a
+browser kill ([task-browser.md, kill key](task-browser.md#kill-key)), `its task registry ended`
+for a `cancelAll` ([task-registry.md, operations](task-registry.md#operations)), and, for a
+`cancel` request, the text that section gives. A job keeps the cause text of its first cancel; a
+later cancel of the same job changes nothing.
 
 - When the job's worker has been started, pi-dent MUST have the controller's `signal` abort in the
-  worker, with an `Error` whose `name` is
-  `AbortError` and whose `message` names the cause of the first cancel: `killed with Task kill` for
-  a `Task` `kill` ([task-tool.md, `kill`](task-tool.md#kill)), `killed by the user from the task browser`
-  for a browser kill ([task-browser.md, kill key](task-browser.md#kill-key)),
-  `its task registry ended` for a `cancelAll`
-  ([task-registry.md, operations](task-registry.md#operations)), and `cancelled by its extension`
-  for a `cancel` request ([`cancel`](#cancel)); and MUST abort every completion of the job
-  ([model completion](#complete)). A later cancel of the same
-  job changes nothing more. The job is then stopping, and its rows settle when its outcome arrives
-  ([settlement](#settlement)). A worker that does not return to its event loop, one in a
-  synchronous loop for example, never sees the abort.
+  worker, with an `Error` made there whose `name` is `AbortError` and whose `message` is the cause
+  text, and MUST abort every completion of the job ([model completion](#complete)). The job is
+  then stopping, and its rows settle when its outcome arrives ([settlement](#settlement)). A
+  worker that does not return to its event loop, one in a synchronous loop for example, never sees
+  the abort.
 - The stop grace is 1000 ms. When no outcome of the job has arrived one stop grace after its first
   cancel, pi-dent MUST settle every running row of the job `cancelled` with the result
   `Extension task did not stop within <grace> ms of cancellation: <reason>`, `<grace>` the stop
-  grace in milliseconds and `<reason>` the abort reason's `message`, and MUST terminate the worker.
+  grace in milliseconds and `<reason>` the cause text, and MUST terminate the worker.
   Termination ends the worker whatever it runs, a synchronous loop included, and with it the
   timers and sockets it holds. The job leaves the job table when the worker has exited.
+- The stop grace is all the time a cancelled job has, from its cancel, for its last write and for
+  releasing a lock of its own. What a terminated job left undone is the main thread's to clean up,
+  from `onEnd` ([job end](#job-end)).
 - A job cancelled before its worker is started, queued or not, leaves the job table at once, and
   pi-dent MUST settle every running row of it `cancelled`, in a microtask queued at the cancel,
-  with the result `Extension task cancelled before it started: <reason>`, `<reason>` the text the
-  first bullet gives for the cause.
+  with the result `Extension task cancelled before it started: <reason>`, `<reason>` the cause
+  text.
 
-### 4.8 Session end {#session-end}
+### 4.8 Job end {#job-end}
+
+A job ends when it leaves the job table: at the exit of its worker
+([settlement](#settlement), [cancellation and stop grace](#cancellation)), or at its cancel when
+its worker was never started. When a job ends whose creating request gave an `onEnd`
+([`register`](#register)), pi-dent MUST call that `onEnd` once, on the main thread, with one
+object:
+
+| Field        | Type    | Value                                                                                                                                                                                                           |
+| ------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`     | string  | The status the job's rows settled with: `completed`, `failed`, or `cancelled`.                                                                                                                                  |
+| `result`     | string  | The result text the job's rows settled with, whole.                                                                                                                                                             |
+| `started`    | boolean | `true` when the bootstrap reported that it called `run`; `false` for a job cancelled before its worker was started, for one that could not start, and for one whose worker failed or exited before that report. |
+| `terminated` | boolean | `true` when the stop grace settled the job's rows and pi-dent terminated the worker for it ([cancellation and stop grace](#cancellation)); else `false`.                                                        |
+
+- The bootstrap MUST send the start report just before it calls `run`.
+- pi-dent MUST call `onEnd` in a microtask queued when the job leaves the job table, queued before
+  the microtask that starts a job queued behind it ([extension job](#job)), so that `onEnd` has
+  returned before that job's worker is started. For a job cancelled before its worker was started,
+  that microtask is queued after the one that settles its rows.
+- pi-dent does not wait for a promise `onEnd` returns. When `onEnd` throws, or returns a promise
+  that rejects, pi-dent MUST report one diagnostic
+  ([config-file.md, diagnostics](config-file.md#diagnostics)) with the message
+  `extension <extension>: onEnd of job <taskId> failed: <error>`, `<extension>` the job's
+  `extension`, `<taskId>` the task ID of the job's first row, and `<error>` as in
+  [settlement](#settlement); the job's rows and the job table are unaffected.
+- A job whose worker ends with the thread that started it ([job worker](#worker)) gets no `onEnd`
+  call.
+
+### 4.9 Session end {#session-end}
 
 When the main session's task registry ends — session replacement, close, host shutdown, or reload
 ([task-registry.md, registry end and adoption](task-registry.md#registry-end)) — pi-dent MUST cancel
 every job of the job table, as a `cancelAll` cancels it ([cancellation and stop grace](#cancellation)),
 whether or not its rows are in that registry. pi-dent's handler of the main session's
 `session_shutdown` MUST NOT return before every job so cancelled has left the job table: it waits
-at most one stop grace after that end, and then for the exit of the workers it has terminated. A
-child session's attempt that ends hands its rows on by adoption and cancels no job.
+at most one stop grace after that end, and then for the exit of the workers it has terminated.
+The end of a child session's attempt is not a session end: what it does to the rows of a job is
+[agent-tool.md, child session](agent-tool.md#child-session)'s.
 
 ## 5. `find` {#find}
 
 A `find` request carries `extension` and `key`, checked in that order as in [`register`](#register),
 `key` being required: a request without one gets `{ ok: false, error: "key must be a non-empty string" }`.
-Its result is `{ ok: true, live, taskId? }`: `live` is `true` when the job table holds a live job of
-that `extension` and `key`, stopping and queued jobs included; `taskId`, present only when the
-registering session's task registry holds a running row of such a job, is the first such row in
-registration order. A `find` registers nothing and needs no live task registry; before the main
-session has started, the job table holds no job, so `live` is `false`.
+Its result is `{ ok: true, live, stopping, input?, taskId? }`:
+
+- `live` is `true` when the job table holds a live job of that `extension` and `key`, stopping and
+  queued jobs included.
+- `stopping` is `true` when the job table holds such a job and every one it holds is stopping, so
+  that a `register` with that `key` would create a queued job ([joining](#joining)); else `false`.
+- `input` is a structured clone, made for this result, of the input of the job a `register` with
+  that `key` would join, or of the stopping job when `stopping` is `true`. It is absent when `live`
+  is `false` and when that input is `undefined`.
+- `taskId`, present only when the registering session's task registry holds a running row of such
+  a job, is the first such row in registration order.
+
+A `find` registers nothing and needs no live task registry; before the main session has started,
+the job table holds no job, so `live` is `false`.
 
 ## 6. `cancel` {#cancel}
 
-A `cancel` request carries `extension` and `key`, checked as in [`find`](#find). pi-dent MUST
-cancel every live job of that `extension` and `key` that is not cancelled yet, as a cancel of one of
-its running rows cancels it ([cancellation and stop grace](#cancellation)), the cause text being
-`cancelled by its extension`. It consumes no row: the rows settle and are delivered as those of
-any cancelled job. Its result is `{ ok: true, cancelled }`: `cancelled` is `true` when the job
-table holds a live job of that `extension` and `key`, stopping and queued jobs included, and
-`false` when it holds none; the request then changes nothing. A `cancel` needs no live task
-registry, and it reaches a job whichever task registries hold its rows. A `register` with that
-`key` made after it does not join a job the request cancelled: it creates a job, queued while a
-cancelled one is still stopping ([joining](#joining)).
+A `cancel` request names the jobs to cancel by `key` or by `taskId`:
+
+| Field       | Type    | Contract                                                                                                                                                                                                     |
+| ----------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `action`    | string  | `"cancel"`.                                                                                                                                                                                                  |
+| `extension` | string  | The extension's name, as in [`register`](#register).                                                                                                                                                         |
+| `key`       | string? | A job key: the request names every live job of that `extension` and `key`.                                                                                                                                   |
+| `taskId`    | string? | The task ID of a row registered for a job of that `extension`, by the job's creating request or by a joining one, whichever task registry holds the row by now: the request names that job while it is live. |
+| `reason`    | string? | The cause text of the cancel, in place of `cancelled by its extension`.                                                                                                                                      |
+
+pi-dent MUST check the request in this order and answer the first failure with
+`{ ok: false, error }`:
+
+| Failure                                                                                                                          | `error`                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `extension` is not a string of the pattern and length of [`register`](#register)                                                 | `invalid extension name`                                           |
+| Both `key` and `taskId` are present, or neither is                                                                               | `cancel takes exactly one of key and taskId`                       |
+| `key` is present and is not a non-empty string                                                                                   | `key must be a non-empty string`                                   |
+| `taskId` is present and is not a non-empty string                                                                                | `taskId must be a non-empty string`                                |
+| `reason` is present and is not a string that holds, once its control characters are removed, a character that is not white space | `reason must be a string with a character that is not white space` |
+
+The control characters are U+0000 to U+001F and U+007F to U+009F.
+
+pi-dent MUST cancel every job the request names that is not cancelled yet
+([cancellation and stop grace](#cancellation)), the cause text being the request's `reason` with
+its control characters removed, or `cancelled by its extension` when it gives none. The request
+consumes no row: the rows settle and are delivered as those of any cancelled job. Its result is
+`{ ok: true, cancelled }`: `cancelled` is `true` when the request names at least one live job,
+stopping and queued jobs included, whether or not this request is that job's first cancel, and
+`false` when it names none — no live job has that `key`, or `taskId` is the task ID of no row of
+a live job of that `extension` — in which case the request changes nothing. A `cancel` needs no
+live task registry, and it reaches a job whichever task registries hold its rows. A `register`
+with the `key` of a job a `cancel` has cancelled does not join that job: it creates a job, queued
+while the cancelled one is still stopping ([joining](#joining)).
 
 ## 7. Host terms {#host-terms}
 
@@ -500,20 +658,20 @@ cancelled one is still stopping ([joining](#joining)).
 - A job terminated while it writes a file can leave that file partial: pi-dent gives a job no
   way to finish a write, so a job has to write its files atomically, to a temporary file that it
   then renames.
-- A job sees only its input, the file system, the network, and its controller: no `pi` API,
-  tool, UI, or in-memory state of its extension reaches the worker.
-- pi-dent offers no lock between a job and its extension's main-thread code or between jobs; a
-  lock of the extension's own has to tolerate a holder that was terminated without cleanup.
-- An error that crosses threads loses its class and its properties other than the text this
-  document names: the job's failure texts, a completion's rejection, the abort reason.
+- Output a job writes past the bootstrap's replaced `write` functions is not captured. What still
+  reaches the worker's own standard streams is discarded ([job worker](#worker)). What is written
+  to the process's file descriptors 1 and 2 directly, by native code or by a file-system write to
+  them, reaches the standard output and standard error of the process: pi-dent cannot intercept it.
 - Whether a job worker starts, nested in the host's own worker thread, from a bootstrap inside an
   asar archive, and whether jiti then loads an extension's module from inside that archive, is to
-  be verified in a packaged Electron build; the worker check covers the bootstrap's start only,
-  not the load of a job module.
-- How a bundler emits the bootstrap as an entry, and which `file:` URL a bundled extension gives
-  as `module`, are the bundler's.
-- How jiti transforms a module, the TypeScript it accepts, and where it caches its output are
-  jiti's.
+  be verified in a packaged Electron build. The worker check covers the bootstrap's start and
+  jiti's load of the check fixture beside it, not the load of any job module.
+- How a bundler emits the bootstrap as an entry and keeps the check fixture beside it, and which
+  `file:` URL a bundled extension gives as `module`, are the bundler's.
+- How jiti transforms a module, the TypeScript it accepts, the file extensions it tries when it
+  resolves an import, and where it caches its output are jiti's.
+- Which Node command-line options a job worker inherits from its starting thread, and their
+  effect on the bootstrap, are the host's.
 - The schemas of the host's completion context, stream options, and assistant message are the
   host's; pi-dent passes them through.
 - The time between `terminate()` and a worker's exit has no specified bound, and so neither has
