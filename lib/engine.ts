@@ -1,21 +1,24 @@
+/**
+ * Dispatch engine per specs/agent-tool.md: frozen dispatch plans, in-process
+ * SDK child sessions, bounded caller-owned recovery, in-place continuation,
+ * liveness deadlines, cooperative cancellation, result spill, and observation.
+ *
+ * The parts live under `lib/agent/`: child tool and extension inheritance, the boot snapshot,
+ * session retention, and attempt classification.
+ */
+
 import {
   existsSync,
-  lstatSync,
   mkdirSync,
   openSync,
   readSync,
   closeSync,
-  readdirSync,
-  rmSync,
   statSync,
-  utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { mayBeFile, realPath, statOrUndefined } from "./fs-probe.ts";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { fileURLToPath } from "node:url";
 import {
   type AgentSession,
   type AgentToolResult,
@@ -29,31 +32,20 @@ import {
   type ModelRuntime,
   SessionManager,
   createAgentSession,
-  createCodemodeExtension,
-  createMcpExtension,
-  createToolSearchExtension,
   getAgentDir,
 } from "@earendil-works/pi-coding-agent";
 import type { Api, AssistantMessage } from "@earendil-works/pi-ai";
 import type { Model } from "@earendil-works/pi-ai/compat";
-import {
-  type AgentDefinition,
-  applyAgentsOverride,
-  type SkillEntry,
-  composePluginCatalogs,
-  discoverAgents,
-  discoverSkills,
-} from "./catalogs.ts";
+import { type AgentDefinition, type SkillEntry } from "./catalogs.ts";
 import { resolveCwdParam } from "./cwd-param.ts";
 import {
   type PluginEntry,
   appendPluginContext,
-  discoverPlugins,
   LivePluginCatalog,
   readFreshPluginCatalog,
 } from "./plugins.ts";
 import { planPluginMcpSession, pluginMcpExtensionFactory } from "./plugin-mcp.ts";
-import { type BootConfig, parseScript, parseTaskBrowser, readConfig } from "./config.ts";
+import { type BootConfig, parseScript } from "./config.ts";
 import {
   type CompactionSettings,
   type HostSession,
@@ -86,12 +78,10 @@ import {
   resolveModelString,
   serializeDescriptor,
   type ThinkingLevel,
-  modelClassDiagnostics,
 } from "./model-string.ts";
 import { mergedObject } from "./config.ts";
 import { type FleetCoordinator, ownedElsewhereWarning, ownSessionWarning } from "./fleet.ts";
 import { AgentTaskRow, TaskRegistry, type TaskStatus, SPILL_THRESHOLD } from "./registry.ts";
-import type { SettleStatus } from "./task-row.ts";
 import { rewriteSettledRecord, writeRunningRecord } from "./task-record.ts";
 import type { LedgerResume } from "./task-ledger.ts";
 import { toolCallCount } from "./task-ledger-usage.ts";
@@ -129,39 +119,63 @@ import { makeSearchTool, searchRuntime } from "./search-tool.ts";
 import { makeMarkdownTool, markdownRuntime } from "pi-dent-markdown";
 import { readLocalZone } from "./billing-text.ts";
 import type { AgentToolParams } from "./tools.ts";
-import {
-  type Diagnostic,
-  errorCode,
-  errorMessage,
-  firstLine,
-  isNonNegativeInteger,
-  isPlainObject,
-  safeName,
-} from "./util.ts";
+import { type Diagnostic, errorMessage, firstLine, isPlainObject, safeName } from "./util.ts";
 import { sessionNotes } from "./agent/session-notes.ts";
+import {
+  cancelledOutcome,
+  classifyAttempt,
+  type AttemptOutcome,
+  type FailureCode,
+  type FailurePhase,
+  type PlanFailureCode,
+  type StopReason,
+} from "./agent/attempt.ts";
+import { type BootSnapshot, readBootSnapshot } from "./agent/boot.ts";
+import {
+  CHILD_TOOLS_EVENT,
+  type ChildToolsEventPayload,
+  type InheritedExtensions,
+  MCP_RESOURCE_TOOL_NAMES,
+  availableInheritedTools,
+  capActiveTools,
+  childLoadedToolNames,
+  defaultBuiltinExtensions,
+  droppedResourceOverrides,
+  effectiveToolCap,
+  EXTENSION_SHUTDOWN_TIMEOUT_MS,
+  extensionShutdown,
+  inheritedExtensions,
+  inheritedLoadOutcome,
+  suppliedChildTools,
+} from "./agent/inheritance.ts";
+import {
+  agentDirForHost,
+  agentsDirFor,
+  closeMainSessionDir,
+  openMainSessionDir,
+  retentionSweep,
+} from "./agent/retention.ts";
 
-/**
- * Dispatch engine per specs/agent-tool.md: frozen dispatch plans, in-process
- * SDK child sessions, bounded caller-owned recovery, in-place continuation,
- * liveness deadlines, cooperative cancellation, result spill, and observation.
- */
-
-type StopReason = "stop" | "error" | "aborted" | "timeout";
-export type FailurePhase = "plan-resolution" | "startup" | "execution";
-
-/** Failure codes per specs/agent-tool.md#dispatch-plan, specs/agent-tool.md#child-session, and specs/agent-tool.md#result-contract. */
-type PlanFailureCode =
-  | "missing-tool-authority"
-  | "missing-model"
-  | "missing-model-class"
-  | "ambiguous-model"
-  | "unsupported-thinking"
-  | "unguided-model"
-  | "provider-not-configured"
-  | "invalid-plan";
-type StartupFailureCode = "missing-runtime" | "missing-model";
-type ExecutionFailureCode = "invalid-turn" | "timeout" | "aborted" | "execution-error";
-export type FailureCode = PlanFailureCode | StartupFailureCode | ExecutionFailureCode;
+/** The facade keeps the surface it had before the split: every export, signature, and default. */
+export { classifyAttempt, readBootSnapshot };
+export type {
+  AttemptOutcome,
+  BootSnapshot,
+  ChildToolsEventPayload,
+  FailureCode,
+  FailurePhase,
+  InheritedExtensions,
+};
+export {
+  CHILD_TOOLS_EVENT,
+  defaultBuiltinExtensions,
+  droppedResourceOverrides,
+  effectiveToolCap,
+  EXTENSION_SHUTDOWN_TIMEOUT_MS,
+  extensionShutdown,
+  inheritedExtensions,
+};
+export { agentDirForHost, agentsDirFor, closeMainSessionDir, openMainSessionDir, retentionSweep };
 
 interface TraceEvent {
   kind: "tool_call" | "tool_result";
@@ -199,21 +213,6 @@ export interface AttemptRecord {
   trace: TraceEvent[];
 }
 
-export interface BootSnapshot {
-  cwd: string;
-  config: BootConfig;
-  agents: AgentDefinition[];
-  agentIndex: Map<string, AgentDefinition>;
-  skills: SkillEntry[];
-  skillIndex: Map<string, SkillEntry>;
-  plugins: PluginEntry[];
-  /** Namespace -> first admitted plugin (specs/plugin.md#plugin-catalog). */
-  pluginIndex: Map<string, PluginEntry>;
-  diagnostics: Diagnostic[];
-  maxRecoveryRetries: number;
-  sessionTtlDays: number;
-}
-
 /** Result shape returned by every pi-dent tool (specs/agent-tool.md#result-contract). */
 export type ToolResult = AgentToolResult<Record<string, unknown>>;
 
@@ -249,23 +248,6 @@ class PlanError extends Error {
     this.name = "PlanError";
     this.code = code;
   }
-}
-
-/** One tool of the dispatching session that an inherited extension source provided. */
-interface InheritedTool {
-  readonly name: string;
-  readonly source: string;
-}
-
-/**
- * The extension sources a child inherits (specs/agent-tool.md#tools), snapshotted
- * from the dispatching session's complete tool inventory before the child starts.
- */
-export interface InheritedExtensions {
-  /** Sources the child loads: file paths first, then built-ins, each group in inventory order. */
-  readonly sources: readonly string[];
-  /** The tools those sources provided in the dispatching session, in inventory order. */
-  readonly tools: readonly InheritedTool[];
 }
 
 export interface ExecutionSnapshot {
@@ -309,413 +291,11 @@ export interface DispatchPlan {
   readonly descriptor: Descriptor;
 }
 
-const REFUSAL_PATTERN = /cannot assist with that request/i;
-/** Longest trimmed final text still read as a refusal; a longer one merely quotes the phrase. */
-const REFUSAL_MAX_LENGTH = 300;
-
-function isRefusal(text: string): boolean {
-  return text.trim().length <= REFUSAL_MAX_LENGTH && REFUSAL_PATTERN.test(text);
-}
-const TRANSIENT_PATTERN =
-  /(\b429\b|\b(500|502|503|504|52\d)\b|rate.?limit|overload|quota|service unavailable|network|timeout|timed out|econn|fetch failed|etimedout|eai_again|retryable)/i;
-const NON_TRANSIENT_PATTERN =
-  /(\b401\b|\b403\b|unauthorized|forbidden|api key|authentication|invalid request|missing model|not found)/i;
-
 /** Session files held by a running dispatch, shared across every engine (per resolved path). */
 const inFlightSessions = new Set<string>();
 
 function planError(code: PlanFailureCode, message: string): PlanError {
   return new PlanError(code, message);
-}
-
-/**
- * pi's built-in tool names. The SDK does not export its built-in name set
- * ("allToolNames" in "dist/core/tools/index.js" of @earendil-works/pi-coding-agent
- * 1.7.0 is not re-exported from the package root), so the set is mirrored here
- * from that source.
- */
-const PI_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
-  "read",
-  "bash",
-  "powershell",
-  "edit",
-  "write",
-  "grep",
-  "find",
-  "ls",
-]);
-
-/**
- * Tool names pi-dent never binds in a child (specs/agent-tool.md#tools): the tool-cap name
- * `bash`, and `Schedule`, `AskUserQuestion`, and `PluginUI`, which an extension registering
- * them does not make bindable. `PluginUI` serves the host application's plugin UI, which a
- * child session has no surface for.
- */
-const UNBINDABLE_TOOL_NAMES: ReadonlySet<string> = new Set([
-  "bash",
-  "Schedule",
-  "AskUserQuestion",
-  "PluginUI",
-]);
-
-/**
- * The MCP resource tool names pi treats as MCP tools (`isMcpToolName` in
- * dist/core/mcp-servers.js), which stay callable without the allowlist naming
- * them.
- */
-const MCP_RESOURCE_TOOL_NAMES: readonly string[] = [
-  "list_mcp_resources",
-  "list_mcp_resource_templates",
-  "read_mcp_resource",
-];
-
-/**
- * Parent inventory names preserve tools registered only at session_start (MCP proxies).
- * The cap remains the authority (specs/agent-tool.md#tools). A supplied name binds as a child tool;
- * the only name it lifts out of the unbindable set is `PluginUI`
- * (specs/agent-tool.md#child-tools-event).
- */
-export function effectiveToolCap(
-  toolCap: readonly string[],
-  childTools: readonly { name: string }[],
-  inheritedTools: readonly string[],
-  suppliedToolNames: readonly string[] = [],
-): string[] {
-  const bound = new Set(childTools.map((tool) => tool.name));
-  // An in-process definition wins over an extension tool of the same name: pi-dent's
-  // child tools remain its own (specs/agent-tool.md#tools).
-  const external = new Set(inheritedTools.filter((name) => !bound.has(name)));
-  const pluginUiSupplied = suppliedToolNames.includes("PluginUI");
-  return toolCap.filter(
-    (name) =>
-      (!UNBINDABLE_TOOL_NAMES.has(name) || (pluginUiSupplied && name === "PluginUI")) &&
-      (PI_BUILTIN_TOOL_NAMES.has(name) || bound.has(name) || external.has(name)),
-  );
-}
-
-/** The event a listener supplies a child's tools through (specs/agent-tool.md#child-tools-event). */
-export const CHILD_TOOLS_EVENT = "pi-dent:child-tools:v1" as const;
-
-/** The mutable payload of `pi-dent:child-tools:v1` (specs/agent-tool.md#child-tools-event). */
-export interface ChildToolsEventPayload {
-  version: 1;
-  taskId: string;
-  cwd: string;
-  tools: ToolDefinition[];
-}
-
-function isUnknownArray(value: unknown): value is readonly unknown[] {
-  return Array.isArray(value);
-}
-
-/**
- * Whether `value` is a definition the child can bind: a string `name` and an `execute` function
- * (specs/agent-tool.md#child-tools-event). The rest of `ToolDefinition` is the listener's.
- */
-function isUsableToolDefinition(value: unknown): value is ToolDefinition {
-  if (!isPlainObject(value)) return false;
-  return typeof value.name === "string" && typeof value.execute === "function";
-}
-
-/**
- * The definitions a listener supplied that the child may bind (specs/agent-tool.md#child-tools-event):
- * payload order, each skip reported once, and no name taken from a pi-dent child tool, a pi built-in
- * tool, a tool the child's loaded extensions registered, or an earlier entry.
- */
-function suppliedChildTools(
-  entries: unknown,
-  childToolNames: ReadonlySet<string>,
-  registeredToolNames: ReadonlySet<string>,
-  report: (message: string) => void,
-): ToolDefinition[] {
-  if (!isUnknownArray(entries)) {
-    report(
-      "child-tools listener left a tools value that is not an array: no supplied tool was bound",
-    );
-    return [];
-  }
-  const supplied = new Set<string>();
-  const accepted: ToolDefinition[] = [];
-  for (const entry of entries) {
-    if (!isPlainObject(entry) || typeof entry.name !== "string") {
-      report(
-        "child-tools listener supplied a tool definition without a string name: it was skipped",
-      );
-      continue;
-    }
-    const name = entry.name;
-    if (!isUsableToolDefinition(entry)) {
-      report(
-        `child-tools listener supplied tool ${name} without an execute function: it was skipped`,
-      );
-      continue;
-    }
-    if (childToolNames.has(name)) {
-      report(
-        `tool ${name} supplied by the child-tools listener is a pi-dent child tool: it was skipped`,
-      );
-      continue;
-    }
-    if (PI_BUILTIN_TOOL_NAMES.has(name)) {
-      report(
-        `tool ${name} supplied by the child-tools listener is a pi built-in tool: it was skipped`,
-      );
-      continue;
-    }
-    if (registeredToolNames.has(name)) {
-      report(
-        `tool ${name} supplied by the child-tools listener is registered by the child's extension: it was skipped`,
-      );
-      continue;
-    }
-    if (supplied.has(name)) {
-      report(
-        `tool ${name} supplied by the child-tools listener was supplied already: it was skipped`,
-      );
-      continue;
-    }
-    supplied.add(name);
-    accepted.push(entry);
-  }
-  return accepted;
-}
-
-/**
- * The child's active tools: each registered tool of the effective tool cap whose
- * exposure declares it to the model, over an extension's own selection (specs/agent-tool.md#tools).
- */
-function capActiveTools(
-  cap: readonly string[],
-  registered: readonly { name: string; exposure: string }[],
-): string[] {
-  const declarable = new Set(
-    registered
-      .filter((tool) => tool.exposure === "direct" || tool.exposure === "model-only")
-      .map((tool) => tool.name),
-  );
-  return cap.filter((name) => declarable.has(name));
-}
-
-/** Prefix of a built-in extension path, `builtin:<name>` (pi's source-info module). */
-const BUILTIN_PATH_PREFIX = "builtin:";
-
-/** pi-dent's package directory, whose own code a child never loads again (specs/agent-tool.md#tools). */
-const PI_DENT_PACKAGE_ROOT = realPath(dirname(dirname(fileURLToPath(import.meta.url))));
-
-/** The subtree under which a dependency source stays eligible for inheritance (specs/agent-tool.md#tools). */
-const PI_DENT_DEPENDENCY_ROOT = join(PI_DENT_PACKAGE_ROOT, "node_modules");
-
-/**
- * Whether `path` is pi-dent's own code: its package root or a descendant, except the
- * dependency sources under its `node_modules/` subtree (specs/agent-tool.md#tools). Paths are
- * compared canonically, so a symbolic link to pi-dent's code is excluded too.
- */
-function isPiDentOwnCode(path: string): boolean {
-  const canonical = realPath(path);
-  if (canonical === PI_DENT_PACKAGE_ROOT) return true;
-  if (!canonical.startsWith(`${PI_DENT_PACKAGE_ROOT}${sep}`)) return false;
-  return (
-    canonical !== PI_DENT_DEPENDENCY_ROOT &&
-    !canonical.startsWith(`${PI_DENT_DEPENDENCY_ROOT}${sep}`)
-  );
-}
-
-/**
- * The extension source a tool's path names, or undefined when it names none: a
- * pi built-in tool (`builtin:read`), an inline extension, or a path in pi-dent's
- * own package. A path outside the package is kept even when it does not exist,
- * so the loader reports it rather than the snapshot dropping it silently.
- */
-function extensionSourceOf(path: string): string | undefined {
-  if (path.startsWith(BUILTIN_PATH_PREFIX)) {
-    const name = path.slice(BUILTIN_PATH_PREFIX.length);
-    return PI_BUILTIN_TOOL_NAMES.has(name) ? undefined : path;
-  }
-  if (!isAbsolute(path) || isPiDentOwnCode(path)) return undefined;
-  return path;
-}
-
-/**
- * Snapshot the parent inventory (specs/agent-tool.md#tools). Files precede built-ins
- * so file extensions can replace replaceable built-ins, as in the SDK loader.
- */
-export function inheritedExtensions(host: HostSession): InheritedExtensions {
-  const files: string[] = [];
-  const builtins: string[] = [];
-  const tools: InheritedTool[] = [];
-  const seen = new Set<string>();
-  for (const tool of host.allTools?.() ?? []) {
-    const path = tool.sourceInfo?.path;
-    if (typeof path !== "string") continue;
-    const source = extensionSourceOf(path);
-    if (source === undefined) continue;
-    if (!seen.has(source)) {
-      seen.add(source);
-      if (source.startsWith(BUILTIN_PATH_PREFIX)) builtins.push(source);
-      else files.push(source);
-    }
-    tools.push({ name: tool.name, source });
-  }
-  return { sources: [...files, ...builtins], tools };
-}
-
-/** What the loader made of the sources a dispatch requested (specs/agent-tool.md#tools). */
-interface InheritedLoadOutcome {
-  /** Requested sources the loader neither loaded nor reported an error for. */
-  readonly omitted: readonly string[];
-  /** Canonical keys of the requested sources whose tools are unavailable. */
-  readonly unavailable: ReadonlySet<string>;
-  /** Requested sources that reported an error and did not load. */
-  readonly failures: readonly { readonly path: string; readonly error: string }[];
-  /** Errors of sources that did load: a conflict between extensions (specs/agent-tool.md#tools). */
-  readonly conflicts: readonly { readonly path: string; readonly error: string }[];
-  /** Errors no requested source accounts for: pi-dent's own inline extension factories. */
-  readonly others: readonly { readonly path: string; readonly error: string }[];
-}
-
-/** The SDK can omit sources without errors, including replaced built-ins. Report those too. */
-function inheritedLoadOutcome(
-  requested: readonly string[],
-  loaded: {
-    readonly extensions: readonly { readonly path: string; readonly resolvedPath: string }[];
-    readonly errors: readonly { readonly path: string; readonly error: string }[];
-  },
-): InheritedLoadOutcome {
-  const loadedKeys = new Set<string>();
-  for (const extension of loaded.extensions) {
-    loadedKeys.add(realPath(extension.path));
-    loadedKeys.add(realPath(extension.resolvedPath));
-  }
-  const requestedKeys = new Set(requested.map((source) => realPath(source)));
-  const failures: { path: string; error: string }[] = [];
-  const conflicts: { path: string; error: string }[] = [];
-  const others: { path: string; error: string }[] = [];
-  const errorKeys = new Set<string>();
-  for (const failure of loaded.errors) {
-    const key = realPath(failure.path);
-    // A source that did load reports a conflict, not a load failure, and does not
-    // hide the warning of a source the loader dropped without an error.
-    if (loadedKeys.has(key)) conflicts.push(failure);
-    else if (requestedKeys.has(key)) {
-      failures.push(failure);
-      errorKeys.add(key);
-    } else others.push(failure);
-  }
-  const omitted: string[] = [];
-  const unavailable = new Set<string>();
-  for (const source of requested) {
-    const key = realPath(source);
-    if (loadedKeys.has(key)) continue;
-    unavailable.add(key);
-    if (!errorKeys.has(key)) omitted.push(source);
-  }
-  return { omitted, unavailable, failures, conflicts, others };
-}
-
-/**
- * The tool names the inherited sources make available (specs/agent-tool.md#tools): an unavailable source contributes none, so its tools are absent from the
- * effective tool cap while the rest still load.
- */
-function availableInheritedTools(
-  extensions: InheritedExtensions,
-  unavailable: ReadonlySet<string>,
-): string[] {
-  if (unavailable.size === 0) return extensions.tools.map((tool) => tool.name);
-  return extensions.tools
-    .filter((tool) => !unavailable.has(realPath(tool.source)))
-    .map((tool) => tool.name);
-}
-
-/**
- * The tool names the child's own instances of the inherited sources registered while loading
- * (specs/agent-tool.md#child-tools-event): a loaded extension carries its tool map by then, so a
- * name an instance registers only at session start, or never, is absent here.
- */
-function childLoadedToolNames(loaded: {
-  readonly extensions: readonly { readonly tools: ReadonlyMap<string, unknown> }[];
-}): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const extension of loaded.extensions) {
-    for (const name of extension.tools.keys()) names.add(name);
-  }
-  return names;
-}
-
-/**
- * The built-in extensions whose tools a child can inherit (specs/agent-tool.md#tools). llama.cpp is absent: it registers commands only, so it sources no tool a
- * snapshot could carry.
- */
-export function defaultBuiltinExtensions(): InlineExtension[] {
-  return [
-    { name: "codemode", factory: createCodemodeExtension(), builtin: true, replaceable: true },
-    { name: "tool-search", factory: createToolSearchExtension(), builtin: true, replaceable: true },
-    { name: "mcp", factory: createMcpExtension(), builtin: true, replaceable: true },
-  ];
-}
-
-/**
- * The resource-loader options that drop everything the SDK would read from disk — skills,
- * prompt templates, themes and context files. A child's skill catalog is its plan's
- * (specs/agent-tool.md#skills); the plugin UI proxy session is in-memory
- * (specs/plugin-ui.md#tool-proxy).
- */
-export function droppedResourceOverrides() {
-  return {
-    noSkills: true,
-    skillsOverride: () => ({ skills: [], diagnostics: [] }),
-    promptsOverride: () => ({ prompts: [], diagnostics: [] }),
-    themesOverride: () => ({ themes: [], diagnostics: [] }),
-    noPromptTemplates: true,
-    noThemes: true,
-    noContextFiles: true,
-  };
-}
-
-/** The longest the child's extension shutdown may take (specs/agent-tool.md#tools). */
-export const EXTENSION_SHUTDOWN_TIMEOUT_MS = 1000;
-
-/** How the child's session-shutdown lifecycle ended (specs/agent-tool.md#tools). */
-type ExtensionShutdownOutcome = "done" | "timeout" | { readonly error: unknown };
-
-/**
- * Run the child's session-shutdown lifecycle, waiting at most `deadlineMs`
- * (specs/agent-tool.md#tools). A failure after the deadline is reported to
- * stderr, never left unhandled.
- */
-export function extensionShutdown(
-  session: AgentSession,
-  deadlineMs: number,
-): Promise<ExtensionShutdownOutcome> {
-  return new Promise((complete) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      complete("timeout");
-    }, deadlineMs);
-    const finish = (outcome: ExtensionShutdownOutcome): void => {
-      if (settled) {
-        // The deadline already reported; a late failure still reaches stderr.
-        if (outcome !== "done" && outcome !== "timeout") {
-          process.stderr.write(
-            `pi-dent: extension shutdown failed after the deadline: ${errorMessage(outcome.error)}\n`,
-          );
-        }
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      complete(outcome);
-    };
-    try {
-      session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }).then(
-        () => finish("done"),
-        (error: unknown) => finish({ error }),
-      );
-    } catch (error) {
-      finish({ error });
-    }
-  });
 }
 
 /** The read-only tools a Fleet `query` child may bind (specs/fleet-tool.md#query). */
@@ -861,21 +441,6 @@ function applyPersistedLine(result: PersistedSession, line: string): void {
   }
 }
 
-/** Decimal-digit environment count no smaller than `min`; any other value reports one diagnostic and falls back. */
-function parseEnvCount(name: string, fallback: number, diagnostics: Diagnostic[], min = 0): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw === "") return fallback;
-  const value = Number(raw);
-  if (!/^\d+$/.test(raw) || !isNonNegativeInteger(value) || value < min) {
-    diagnostics.push({
-      level: "warning",
-      message: `pi-dent: ${name} must be ${min > 0 ? "a positive" : "a non-negative"} integer; using ${fallback}`,
-    });
-    return fallback;
-  }
-  return value;
-}
-
 /**
  * Append the `<available_skills>` injection to a system prompt after a blank
  * line (specs/skill-tool.md#binding); the prompt is returned unchanged for an
@@ -928,185 +493,6 @@ export async function dispatchChildGuidance(
   if (billing) await billing.cachedQueryWait(guidanceBillingProviders(guidance, configuredModels));
   const text = childGuidance(guidance, configuredModels, billing?.view());
   return text === "" ? undefined : text;
-}
-
-/** Read the boot snapshot: configuration, agent, skill, and plugin catalogs. */
-export function readBootSnapshot(cwd = process.cwd()): BootSnapshot {
-  const config = readConfig(cwd);
-  const diagnostics = [...config.diagnostics];
-  for (const message of [
-    ...modelClassDiagnostics(config),
-    ...parseTaskBrowser(config).diagnostics,
-    ...parseScript(config).diagnostics,
-    ...parsedModelGuidance(config).diagnostics,
-  ]) {
-    diagnostics.push({ level: "warning", message });
-  }
-  const agents = discoverAgents(cwd, diagnostics);
-  const skills = discoverSkills(cwd, diagnostics);
-  const pluginCatalog = discoverPlugins(config, diagnostics);
-  // Plugin entries join after pi-dent's own (specs/plugin.md#catalog-composition); the `agents`
-  // override applies over the composed catalog, so `namespace:name` keys are
-  // overridable (specs/agent.md#agents-override).
-  composePluginCatalogs(agents, skills, pluginCatalog.plugins, diagnostics);
-  applyAgentsOverride(config, agents, diagnostics);
-  return {
-    cwd,
-    config,
-    agents,
-    agentIndex: new Map(agents.map((agent) => [agent.name, agent])),
-    skills,
-    skillIndex: new Map(skills.map((skill) => [skill.name, skill])),
-    plugins: pluginCatalog.plugins,
-    pluginIndex: pluginCatalog.byNamespace,
-    diagnostics,
-    maxRecoveryRetries: parseEnvCount("PI_DENT_AGENT_RECOVERY_MAX_RETRIES", 2, diagnostics),
-    sessionTtlDays: parseEnvCount("PI_DENT_SESSION_TTL_DAYS", 30, diagnostics, 1),
-  };
-}
-
-/**
- * Whether any of `dir`, every entry inside it at any depth, or `extra` paths has a
- * modification time of `cutoff` or later. Stops at the first one; symlinks are not
- * followed; an entry or listing that cannot be read counts as recent, so the
- * directory is left whole (specs/agent-tool.md#retention-sweep).
- */
-function isActiveSince(dir: string, cutoff: number, extra: readonly string[] = []): boolean {
-  const recent = (path: string): boolean => {
-    try {
-      return lstatSync(path).mtimeMs >= cutoff;
-    } catch (error) {
-      // Absent is old; an unreadable time leaves the directory whole, unreported
-      // (specs/agent-tool.md#retention-sweep).
-      return errorCode(error) !== "ENOENT";
-    }
-  };
-  const visit = (path: string): boolean => {
-    if (recent(path)) return true;
-    let entries;
-    try {
-      entries = readdirSync(path, { withFileTypes: true });
-    } catch (error) {
-      // A directory removed meanwhile has no newer entry; an unreadable listing leaves the
-      // directory whole, unreported (specs/agent-tool.md#retention-sweep).
-      return errorCode(error) !== "ENOENT";
-    }
-    return entries.some((entry) => {
-      const child = join(path, entry.name);
-      return entry.isDirectory() ? visit(child) : recent(child);
-    });
-  };
-  if (visit(dir)) return true;
-  return extra.some(recent);
-}
-
-/**
- * The retention sweep (specs/agent-tool.md#retention-sweep): at boot-window start only,
- * delete each top-level agent directory (`<stem>.agents` in a session-store
- * project directory, or a directory under `<tmpdir>/pi-dent-sessions/`) whose
- * last activity is older than `PI_DENT_SESSION_TTL_DAYS` days, whole, unless it is
- * or contains the agent directory of a live session (`liveDirs`; undefined —
- * the store was unreadable — deletes no agent directory). Output files have no
- * sweep of their own: they are deleted only with their agent directory. Nothing
- * else is deleted.
- */
-export function retentionSweep(ttlDays: number, liveDirs: readonly string[] | undefined): void {
-  const cutoff = Date.now() - ttlDays * 86_400_000;
-  const live = (liveDirs ?? []).map((dir) => resolve(dir));
-  const pruneIfOld = (path: string, sessionFile?: string) => {
-    if (liveDirs === undefined) return;
-    const top = resolve(path);
-    if (live.some((dir) => dir === top || dir.startsWith(top + sep))) return;
-    try {
-      if (!isActiveSince(path, cutoff, sessionFile ? [sessionFile] : [])) {
-        rmSync(path, { recursive: true, force: true });
-      }
-      // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep
-    } catch {
-      // An agent directory the sweep cannot delete is left in place; no failure is reported
-      // (specs/agent-tool.md#retention-sweep).
-    }
-  };
-  const sweepAgentsDirs = (dir: string) => {
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-      // ast-grep-ignore: no-catch-return-silently -- specs/agent-tool.md#retention-sweep: an unreadable directory is left
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      if (entry.isDirectory() && entry.name.endsWith(".agents")) {
-        const stem = entry.name.slice(0, -".agents".length);
-        pruneIfOld(join(dir, entry.name), join(dir, `${stem}.jsonl`));
-      }
-    }
-  };
-  try {
-    for (const entry of readdirSync(join(tmpdir(), "pi-dent-sessions"), { withFileTypes: true })) {
-      if (entry.isDirectory()) pruneIfOld(join(tmpdir(), "pi-dent-sessions", entry.name));
-    }
-    // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep: no fallback root to sweep
-  } catch {
-    // No fallback root.
-  }
-  try {
-    const sessionsRoot = join(getAgentDir(), "sessions");
-    for (const project of readdirSync(sessionsRoot, { withFileTypes: true })) {
-      if (project.isDirectory()) sweepAgentsDirs(join(sessionsRoot, project.name));
-    }
-    // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep: no sessions root to sweep
-  } catch {
-    // No sessions root.
-  }
-}
-
-/** A session's agent directory: `<sessionDir>/<sessionStem>.agents/`, else under `<tmpdir>/pi-dent-sessions/`. */
-export function agentsDirFor(sessionFile: string | undefined, sessionId: string): string {
-  if (sessionFile) {
-    const stem = basename(sessionFile).replace(/\.jsonl$/, "");
-    return join(dirname(sessionFile), `${stem}.agents`);
-  }
-  return join(tmpdir(), "pi-dent-sessions", sessionId);
-}
-
-/**
- * The agent directory of the session a host adapter speaks for (specs/agent-tool.md#child-session): the value `openMainSessionDir` creates and exposes, computed
- * from the host rather than read from the environment, so a child session's
- * tools never resolve the main session's directory.
- */
-export function agentDirForHost(host: HostSession): string {
-  return agentsDirFor(host.sessionFile(), host.sessionId());
-}
-
-/**
- * Create the main session's agent directory and expose it as `PI_DENT_SESSION_DIR`
- * in the process environment (specs/agent-tool.md#child-session). A failure leaves the
- * variable unset.
- */
-export function openMainSessionDir(sessionFile: string | undefined, sessionId: string): void {
-  const dir = agentsDirFor(sessionFile, sessionId);
-  try {
-    mkdirSync(dir, { recursive: true });
-    process.env.PI_DENT_SESSION_DIR = dir;
-  } catch {
-    delete process.env.PI_DENT_SESSION_DIR;
-  }
-}
-
-/**
- * Refresh the directory's modification time (the end of the session, specs/agent-tool.md#retention-sweep) and unset `PI_DENT_SESSION_DIR`; never removes the directory.
- */
-export function closeMainSessionDir(sessionFile: string | undefined, sessionId: string): void {
-  const dir = agentsDirFor(sessionFile, sessionId);
-  if (process.env.PI_DENT_SESSION_DIR === dir) delete process.env.PI_DENT_SESSION_DIR;
-  try {
-    const now = new Date();
-    utimesSync(dir, now, now);
-    // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep: a failure to set the time is not reported
-  } catch {
-    // Absent or unwritable.
-  }
 }
 
 /** Host adapter over the main session's extension context. */
@@ -1259,6 +645,11 @@ function childCompaction(inherited: CompactionSettings | undefined): Required<Co
   };
 }
 
+/**
+ * The terminal state one attempt reached, as the run reports it (specs/agent-tool.md#terminal-candidate).
+ * It stays here, declared by the engine whose run state holds it, and attempt classification
+ * imports it (`lib/agent/attempt.ts`).
+ */
 export interface TerminalCandidate {
   text: string;
   stopReason: string;
@@ -1278,107 +669,6 @@ interface AttemptState {
 interface TurnAcceptance {
   resolve: () => void;
   reject: (error: unknown) => void;
-}
-
-export interface AttemptOutcome {
-  status: SettleStatus;
-  stopReason: StopReason;
-  failureCode?: FailureCode | undefined;
-  failurePhase?: FailurePhase | undefined;
-  errorMessage?: string | undefined;
-  finalText?: string | undefined;
-  retry?: "ask-why" | "auto-resume" | undefined;
-}
-
-export function classifyAttempt(
-  candidate: TerminalCandidate | null,
-  committedError: string | undefined,
-  hasSessionFile: boolean,
-  abortedDuringRun: boolean,
-  promptError: string | undefined,
-  timedOut = false,
-  timedOutWhy = "",
-): AttemptOutcome {
-  if (abortedDuringRun && !timedOut) {
-    return cancelledOutcome;
-  }
-  if (timedOut) {
-    return {
-      status: "failed",
-      stopReason: "timeout",
-      failureCode: "timeout",
-      failurePhase: "execution",
-      errorMessage: timedOutWhy || "liveness deadline expired",
-    };
-  }
-  const finalText = candidate?.text ?? "";
-  if (isRefusal(finalText) && hasSessionFile) {
-    return {
-      status: "failed",
-      stopReason: "error",
-      failureCode: "execution-error",
-      failurePhase: "execution",
-      // specs/agent-tool.md#recovery item 3: the refusal text is the error text, even when the
-      // candidate also carries an error message.
-      errorMessage: finalText,
-      finalText,
-      retry: "ask-why",
-    };
-  }
-  // specs/agent-tool.md#recovery: the prompt's error message precedes the committed error; a
-  // transient message classifies `auto-resume`, any other error is not recovered.
-  const attemptFailure = (message: string): AttemptOutcome => ({
-    status: "failed",
-    stopReason: "error",
-    failureCode: "execution-error",
-    failurePhase: "execution",
-    errorMessage: message,
-    finalText,
-    retry: isTransient(message) ? "auto-resume" : undefined,
-  });
-  if (promptError !== undefined) return attemptFailure(promptError);
-  if (committedError !== undefined) return attemptFailure(committedError);
-  if (candidate) {
-    const stopReason = mapStopReason(candidate.stopReason);
-    if (stopReason === "stop") {
-      return { status: "completed", stopReason: "stop", finalText };
-    }
-    if (stopReason === "aborted") {
-      return { ...cancelledOutcome, finalText };
-    }
-    return {
-      status: "failed",
-      stopReason: "error",
-      failureCode: "execution-error",
-      failurePhase: "execution",
-      finalText,
-    };
-  }
-  return {
-    status: "failed",
-    stopReason: "error",
-    failureCode: "invalid-turn",
-    failurePhase: "execution",
-    errorMessage: "the run closed with no committed error and no terminal candidate",
-  };
-}
-
-const cancelledOutcome: AttemptOutcome = {
-  status: "cancelled",
-  stopReason: "aborted",
-  failureCode: "aborted",
-  failurePhase: "execution",
-};
-
-function mapStopReason(raw: string | undefined): StopReason {
-  if (raw === "stop") return "stop";
-  if (raw === "aborted") return "aborted";
-  return "error";
-}
-
-function isTransient(message: string): boolean {
-  if (NON_TRANSIENT_PATTERN.test(message)) return false;
-  return TRANSIENT_PATTERN.test(message);
 }
 
 /**
