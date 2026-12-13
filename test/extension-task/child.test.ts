@@ -271,6 +271,16 @@ const agentRowIn = (registry: TaskRegistry): AgentTaskRow =>
 const agentRow = (engine: DispatchEngine): AgentTaskRow => agentRowIn(engine.registry);
 /** The task registry of the dispatch's running attempt. */
 const childRegistry = (engine: DispatchEngine): TaskRegistry => must(agentRow(engine).children);
+/**
+ * The row of `taskId` that the main registry holds once the child's attempt has ended: an
+ * attempt holding only extension rows that are not holding rows ends without waiting, and its
+ * registry's end adopts them (specs/agent-tool.md#child-session).
+ */
+const adoptedRow = (engine: DispatchEngine, taskId: unknown): TaskRow => {
+  const row = must(engine.registry.get(String(taskId)));
+  assert.equal(row.orphan, true, "the row was adopted from the child's registry");
+  return row;
+};
 const extensionRows = (registry: TaskRegistry): TaskRow[] =>
   registry.list().filter((row) => row.kind === "extension");
 const text = (result: ToolResult) => {
@@ -369,13 +379,11 @@ test("an attempt that ends otherwise adopts the child's rows into the parent reg
 test("the main session's end cancels a job registered in a child", async () => {
   scriptChild();
   const w = await readyWorld();
-  const pending = w.dispatch();
+  await w.dispatch();
+  const row = adoptedRow(w.engine, must(w.probe.registered[0]).taskId);
+  assert.equal(row.status, "running");
   await w.probe.remote.next("ran");
-  const registered = must(w.probe.registered[0]);
-  const row = must(extensionRows(childRegistry(w.engine))[0]);
-  assert.equal(row.taskId, registered.taskId);
   await w.tasks.sessionEnded();
-  await pending;
   const aborted = await w.probe.remote.next("aborted");
   assert.equal(aborted.message, "its task registry ended");
   assert.equal(row.status, "cancelled");
@@ -453,17 +461,15 @@ test("a child's register naming a tool call the child never started gets the war
   const w = await readyWorld();
   w.mainStarted.add("main-call");
   w.probe.toolCallId = "main-call";
-  const pending = w.dispatch();
-  await w.probe.remote.next("ran");
+  await w.dispatch();
   const registered = must(w.probe.registered[0]);
   assert.equal(registered.ok, true);
   assert.equal(registered.warning, "toolCallId names no tool execution of the session");
-  const row = must(extensionRows(childRegistry(w.engine))[0]);
-  assert.equal(row.taskId, registered.taskId);
+  // Adoption keeps the cohort the row was registered with.
+  const row = adoptedRow(w.engine, registered.taskId);
   assert.notEqual(row.cohort, "call-job", "not the cohort of the child's own call");
   assert.notEqual(row.cohort, "main-cohort-of-main-call", "not the main session's cohort");
-  settle(w);
-  await pending;
+  assert.notEqual(row.cohort, "cohort-1", "not the dispatch's cohort");
   w.probe.remote.close();
 });
 
@@ -486,13 +492,14 @@ test("a child whose attempt has ended answers register with no attempt of the se
 test("a child's row spills a long result into the child session's agent directory", async () => {
   scriptChild();
   const w = await readyWorld();
-  const pending = w.dispatch();
-  await w.probe.remote.next("ran");
-  const row = must(extensionRows(childRegistry(w.engine))[0]);
+  await w.dispatch();
+  // The row settles after its adoption into the main registry, whose session's agent directory
+  // is another.
+  const row = adoptedRow(w.engine, must(w.probe.registered[0]).taskId);
   const childSession = must(agentRow(w.engine).sessionPath);
+  await w.probe.remote.next("ran");
   const long = "z".repeat(8001);
   settle(w, long);
-  await pending;
   await until(() => row.status !== "running", "the row's settlement");
   const expected = join(childSession.replace(/\.jsonl$/, ".agents"), `${row.taskId}.result.md`);
   assert.equal(row.resultPath, expected);
