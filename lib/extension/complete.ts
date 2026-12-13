@@ -4,6 +4,7 @@
  * session's model registry, the time limit, and the answer sent back to the job's worker.
  */
 
+import { usageOf } from "../task-ledger-wiring.ts";
 import { isPlainObject } from "../util.ts";
 import type { MessageUsage } from "../usage.ts";
 import { errorText } from "./thread.ts";
@@ -64,22 +65,6 @@ class Completion {
   fail(error: string): void {
     this.answer({ ok: false, error });
   }
-}
-
-function usageOf(value: unknown): MessageUsage | undefined {
-  if (!isPlainObject(value) || !isPlainObject(value.cost)) return;
-  const { input, output, cacheRead, cacheWrite } = value;
-  const total = value.cost.total;
-  if (
-    typeof input !== "number" ||
-    typeof output !== "number" ||
-    typeof cacheRead !== "number" ||
-    typeof cacheWrite !== "number" ||
-    typeof total !== "number"
-  ) {
-    return;
-  }
-  return { input, output, cacheRead, cacheWrite, cost: { total } };
 }
 
 /** The `text` parts of a message's content, concatenated in order. */

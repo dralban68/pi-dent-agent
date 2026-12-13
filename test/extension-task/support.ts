@@ -161,9 +161,9 @@ export function registryWithHost(notices: string[], observer?: TaskObserver): Ta
 }
 
 /** Every harness of the running test, whose session ends after it, so no job outlives its test. */
-const live: Harness[] = [];
+const harnesses: Harness[] = [];
 afterEach(async () => {
-  for (const h of live.splice(0)) await h.tasks.sessionEnded();
+  for (const h of harnesses.splice(0)) await h.tasks.sessionEnded();
 });
 
 export function harness(options: { observer?: TaskObserver; seam?: WorkerSeam } = {}): Harness {
@@ -222,7 +222,7 @@ export function harness(options: { observer?: TaskObserver; seam?: WorkerSeam } 
         ...fields,
       }) as Record<string, unknown>,
   };
-  live.push(h);
+  harnesses.push(h);
   return h;
 }
 

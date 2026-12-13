@@ -231,7 +231,8 @@ export interface HostSessionEntries {
   getHeader(): unknown;
 }
 
-function usageOf(value: unknown): LedgerSessionEntry["usage"] {
+/** The host `usage` of an assistant message, when it has every field a usage sum reads. */
+export function usageOf(value: unknown): LedgerSessionEntry["usage"] {
   if (!isPlainObject(value) || !isPlainObject(value.cost)) return;
   const { input, output, cacheRead, cacheWrite } = value;
   const total = value.cost.total;
