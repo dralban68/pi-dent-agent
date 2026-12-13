@@ -10,10 +10,10 @@ import { AGENT_SESSION_MODE_LINE } from "../../lib/session-kind.ts";
 import {
   DispatchEngine,
   buildChildSystemPrompt,
-  sessionNotes,
   type BootSnapshot,
   type ToolResult,
 } from "../../lib/engine.ts";
+import { sessionNotes } from "../../lib/agent/session-notes.ts";
 import { engineDeps } from "../support/engine-deps.ts";
 import type { HostSession } from "../../lib/host.ts";
 import { at } from "../support/must.ts";
