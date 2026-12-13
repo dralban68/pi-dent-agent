@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,13 +17,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 /**
- * specs/package.md#installation: the package's workers load their TypeScript modules when the
- * package is installed under node_modules. The workers run in a Node started without flags, so no
- * type-stripping hook reaches them through an inherited `execArgv`.
+ * specs/package.md#installation: a worker started from a Node with no flags loads the package's
+ * TypeScript when the package is installed under node_modules, and keeps its transform cache in
+ * the session's directory, never in the temporary folder. The Electron and asar half of that
+ * section can be checked only in the host app (specs/package.md#gaps).
  */
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "worker-entry-"));
+// The driver's temporary folder, standing in for a shared one; not `root` itself, which jiti
+// ignores as TMPDIR when it is also the cwd.
+const sharedTmp = join(root, "tmp");
+mkdirSync(sharedTmp);
 after(() => rmSync(root, { recursive: true, force: true }));
 
 /** A copy of the package under `<root>/node_modules`, its dependencies linked from the checkout. */
@@ -40,7 +46,10 @@ function installedCopy(): string {
   return pkg;
 }
 
-/** Run `body`, a module body given `load` for the copy's TypeScript, in a Node without flags. */
+/**
+ * Run `body`, a module body given `load` for the copy's TypeScript, in a Node without flags, its
+ * temporary folder `sharedTmp` and its session directory under `root`.
+ */
 async function runInstalled(body: string): Promise<unknown> {
   const pkg = installedCopy();
   const driver = join(root, `driver-${Date.now()}.mjs`);
@@ -54,7 +63,8 @@ async function runInstalled(body: string): Promise<unknown> {
       body,
     ].join("\n"),
   );
-  const { stdout } = await promisify(execFile)(process.execPath, [driver], { cwd: root });
+  const env = { ...process.env, TMPDIR: sharedTmp, PI_DENT_SESSION_DIR: join(root, "session") };
+  const { stdout } = await promisify(execFile)(process.execPath, [driver], { cwd: root, env });
   return JSON.parse(stdout);
 }
 
@@ -66,6 +76,7 @@ test("the Script worker runs a script when the package is installed under node_m
     process.stdout.write(JSON.stringify({ exitReason, json, error: error?.message }));
   `);
   assert.deepEqual(result, { exitReason: "ok", json: "42" });
+  assert.deepEqual(readdirSync(sharedTmp), []);
 });
 
 test("the Search regex worker matches when the package is installed under node_modules", async () => {
@@ -82,4 +93,5 @@ test("the Search regex worker matches when the package is installed under node_m
     process.stdout.write(JSON.stringify({ isError: outcome.isError, hits: s.hitAddresses(outcome) }));
   `);
   assert.deepEqual(result, { isError: false, hits: ["self:a"] });
+  assert.deepEqual(readdirSync(sharedTmp), []);
 });
