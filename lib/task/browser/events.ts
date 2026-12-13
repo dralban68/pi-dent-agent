@@ -1,4 +1,5 @@
 import { parseDateTime } from "../../schedule-time.ts";
+import type { SessionStep } from "../../task-browser.ts";
 
 /**
  * Session-file parsing and its incremental reader (specs/task-browser.md#session-events): the
@@ -135,13 +136,6 @@ export function deriveSessionEvents(text: string): SessionEvent[] {
     events.push(...entryEvents(line, entryIndex));
   });
   return events;
-}
-
-export interface SessionStep {
-  /** The events read so far no longer hold: the file shrank, or it cannot be read. */
-  restarted: boolean;
-  /** The events this read appended, in file order. */
-  added: SessionEvent[];
 }
 
 /**
