@@ -44,8 +44,12 @@ The package name is `pi-dent-agent`. The `pi` key of `package.json` holds the pa
 - Installed under a `node_modules` directory, where Node refuses to strip TypeScript types, every
   worker thread the package or its library dependencies start MUST still load its TypeScript
   modules.
-- A worker thread of the package MUST start from a JavaScript module and without `execArgv`, so
-  that it also starts where the host itself runs in a worker thread.
+- Every worker thread the package or its library dependencies start MUST start from a JavaScript
+  module and without `execArgv`: a host such as Electron may run the package from inside an asar
+  archive, where module hooks passed through `execArgv` are not known to work.
+- A worker that transforms TypeScript MUST keep its on-disk transform cache in the session's own
+  directory, and keep none when there is no session directory: a cache in a temporary folder
+  other users can write would run whatever they place there.
 
 ## 4. Bundled extensions {#bundled-extensions}
 
@@ -129,3 +133,7 @@ a link.
 
 The behavior of `pi update --extensions` on the package's dependencies is not specified, and
 neither is the effect of a bundled extension failing to load on the remaining entries.
+
+The Electron and asar half of the [installation](#installation) rule on starting worker threads
+can be checked only end-to-end, in the host app: this repository's tests run in plain Node,
+which accepts `execArgv` hooks.
