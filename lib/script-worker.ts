@@ -553,12 +553,18 @@ function withGlobCwd(args: unknown[]): unknown[] {
 }
 
 /**
+ * The export key jiti's transform sets on a module it failed to parse. Built from two parts: jiti
+ * never writes to its filesystem cache a module whose source contains the key literally.
+ */
+const JITI_ERROR_KEY = "__JITI_" + "ERROR__";
+
+/**
  * The SyntaxError of a script jiti failed to parse (specs/script-tool.md#module-contract): its
- * transform yields a module that only sets `exports.__JITI_ERROR__`.
+ * transform yields a module that only sets the `JITI_ERROR_KEY` export.
  */
 function jitiCompileError(exports: unknown): SyntaxError | undefined {
   if (exports === null || typeof exports !== "object") return undefined;
-  const info: unknown = Reflect.get(exports, "__JITI_ERROR__");
+  const info: unknown = Reflect.get(exports, JITI_ERROR_KEY);
   if (info === null || typeof info !== "object") return undefined;
   const field = (key: string): string => String(Reflect.get(info, key) ?? "").trim();
   const where = `${field("filename")}:${field("line")}:${field("column")}`;
@@ -1240,7 +1246,7 @@ void (async () => {
       }
     }
     const exportsValue: unknown = moduleObj.exports;
-    // jiti reports a parse failure as a module exporting __JITI_ERROR__, not as a throw.
+    // jiti reports a parse failure as a module exporting JITI_ERROR_KEY, not as a throw.
     const compileError = jitiCompileError(exportsValue);
     if (compileError !== undefined) throw compileError;
     if (topLevelReturn !== undefined && topLevelReturn.returned) {
