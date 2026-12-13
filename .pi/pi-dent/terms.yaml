@@ -82,7 +82,7 @@ terms:
         op: update
   - id: agent-figures
     label: agent figures
-    meaning: "The number of dispatched agent rows under a ledger row or session, and the usage they hold"
+    meaning: "The number of dispatched agent rows under a ledger row or session, and the usage of the task rows under it."
     owner: specs/task-ledger.md
     group: Tasks
     key: shared
@@ -92,6 +92,9 @@ terms:
     history:
       - date: 2026-11-25
         op: add
+      - date: 2026-12-13
+        op: update
+        meaning: "The number of dispatched agent rows under a ledger row or session, and the usage they hold"
   - id: agent-identity
     label: agent identity
     meaning: "The name a dispatch's agent goes by"
@@ -585,6 +588,16 @@ terms:
     history:
       - date: 2026-11-15
         op: add
+  - id: completion-limit
+    label: completion limit
+    meaning: The most model completions of one extension that are past their wait at a time.
+    owner: specs/extension-task-api.md
+    group: tasks
+    key: local
+    status: active
+    history:
+      - date: 2026-12-13
+        op: add
   - id: completion-notification
     label: completion notification
     meaning: "The single message listing a cohort's unconsumed background tasks once none of them runs"
@@ -957,7 +970,7 @@ terms:
         from: specs/thesaurus.md
   - id: extension-job
     label: extension job
-    meaning: "The background work one non-joining register request starts: one call of its run function, plus every task row registered for it."
+    meaning: "One job worker that calls the job module's run function once, plus every task row registered for it."
     owner: specs/extension-task-api.md
     group: tasks
     key: shared
@@ -965,6 +978,9 @@ terms:
     history:
       - date: 2026-12-12
         op: add
+      - date: 2026-12-13
+        op: update
+        meaning: "The background work one non-joining register request starts: one call of its run function, plus every task row registered for it."
   - id: extension-task
     label: extension task
     meaning: "A task row of kind extension: one row of an extension job, registered by another extension through the extension task API."
@@ -1237,6 +1253,16 @@ terms:
         from: specs/thesaurus.md
       - date: 2026-11-14
         op: update
+  - id: holding-row
+    label: holding row
+    meaning: "A running row of an attempt's task registry that keeps the attempt from ending."
+    owner: specs/agent-tool.md
+    group: tasks
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-13
+        op: add
   - id: host
     label: host
     meaning: The pi process and extension API an extension runs in
@@ -1410,6 +1436,16 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: job-module
+    label: job module
+    meaning: "The module a register request names, whose run function the job worker calls."
+    owner: specs/extension-task-api.md
+    group: tasks
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-13
+        op: add
   - id: job-table
     label: job table
     meaning: "The live extension jobs of one pi-dent extension instance, serving the main session's task registry and those of its child sessions."
@@ -1419,6 +1455,16 @@ terms:
     status: active
     history:
       - date: 2026-12-12
+        op: add
+  - id: job-worker
+    label: job worker
+    meaning: The worker thread pi-dent starts for one extension job and ends when the job ends.
+    owner: specs/extension-task-api.md
+    group: tasks
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-13
         op: add
   - id: json-compatible-value
     label: JSON-compatible value
@@ -2992,7 +3038,7 @@ terms:
         op: add
   - id: stop-grace
     label: stop grace
-    meaning: "The 1000 ms after an extension job's signal aborts within which the job must settle before pi-dent settles its rows cancelled."
+    meaning: "The time after an extension job's first cancel within which its outcome must arrive before pi-dent settles its rows cancelled and terminates its worker."
     owner: specs/extension-task-api.md
     group: tasks
     key: shared
@@ -3002,6 +3048,9 @@ terms:
         op: add
       - date: 2026-12-12
         op: update
+      - date: 2026-12-13
+        op: update
+        meaning: "The 1000 ms after an extension job's signal aborts within which the job must settle before pi-dent settles its rows cancelled."
   - id: stop-item
     label: stop item
     meaning: "The last item, in a stopped call's order, of the longest run of decided items that starts at the first item of the covered sessions after the `after` item."
@@ -3514,7 +3563,7 @@ terms:
         meaning: "The token counts, cost, and turn count added up over a set of assistant messages"
   - id: usage-tally
     label: usage tally
-    meaning: "The in-memory count of a main session's dispatches and the usage sum of their assistant messages"
+    meaning: "The in-memory count of a main session's dispatches and the usage sum of their assistant messages and of extension jobs' model completions."
     owner: specs/agent-tool.md
     group: Tasks
     key: shared
@@ -3524,6 +3573,9 @@ terms:
     history:
       - date: 2026-11-25
         op: add
+      - date: 2026-12-13
+        op: update
+        meaning: "The in-memory count of a main session's dispatches and the usage sum of their assistant messages"
   - id: user-session
     label: user session
     meaning: "A main session for which the host reports a user interface, so user input is available"
@@ -3583,4 +3635,26 @@ terms:
     status: active
     history:
       - date: 2026-11-15
+        op: add
+  - id: worker-check
+    label: worker check
+    meaning: The one trial start by which pi-dent learns whether the host can run job workers.
+    owner: specs/extension-task-api.md
+    group: tasks
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-13
+        op: add
+      - date: 2026-12-13
+        op: update
+  - id: worker-check-limit
+    label: worker check limit
+    meaning: "The time the worker check waits for the bootstrap's answer."
+    owner: specs/extension-task-api.md
+    group: tasks
+    key: local
+    status: active
+    history:
+      - date: 2026-12-13
         op: add
