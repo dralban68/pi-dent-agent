@@ -45,12 +45,12 @@ export function errorText(error: unknown): string {
 }
 
 /**
- * Start a worker from the bootstrap (specs/extension-task-api.md#worker): no `execArgv`, so it
- * inherits its starting thread's, and both standard streams taken and discarded. Throws what the
- * creation throws.
+ * Start a worker from the bootstrap (specs/extension-task-api.md#worker): an empty `execArgv`, so it
+ * runs without its starting thread's Node command-line options, and both standard streams taken and
+ * discarded. Throws what the creation throws.
  */
 export function startWorker(bootstrap: URL, workerData: unknown): Worker {
-  const worker = new Worker(bootstrap, { workerData, stdout: true, stderr: true });
+  const worker = new Worker(bootstrap, { execArgv: [], workerData, stdout: true, stderr: true });
   worker.stdout.resume();
   worker.stderr.resume();
   return worker;

@@ -1958,8 +1958,10 @@ class RegexEvaluator implements PatternEvaluator {
   private start(): Worker {
     const existing = this.worker;
     if (existing !== undefined) return existing;
-    // The JavaScript entry loads search-worker.ts (specs/package.md#installation).
+    // The JavaScript entry loads search-worker.ts, with no inherited Node command-line options
+    // (specs/package.md#installation).
     const worker = new Worker(new URL("./worker-entry.mjs", import.meta.url), {
+      execArgv: [],
       argv: [new URL("./search-worker.ts", import.meta.url).href],
       workerData: { pattern: this.pattern, flags: this.flags },
     });
