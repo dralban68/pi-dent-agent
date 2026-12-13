@@ -237,7 +237,8 @@ ends when the job ends.
   text tells whether an LF follows it. The text after a stream's last complete line break is its
   unfinished line: before pi-dent settles the job's rows, by an outcome or by the stop grace
   ([cancellation and stop grace](#cancellation)), it MUST append each stream's unfinished line
-  that is not empty, standard output's first. An output line never becomes the job's latest entry
+  that is not empty, standard output's first; a CR still pending at that moment ends the line and
+  is not part of it. An output line never becomes the job's latest entry
   ([progress](#progress)).
 - pi-dent MUST start the worker with its `stdout` and `stderr` options set, so that nothing the
   worker's two streams still carry reaches the standard output or standard error of the process,
