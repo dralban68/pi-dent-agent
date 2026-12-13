@@ -1,33 +1,42 @@
 /**
  * The extension task API's channel on the main session's event bus and on the bus of every child
  * session (specs/extension-task-api.md#channel, specs/extension-task-api.md#buses): the `probe`,
- * `register`, and `find` requests other extensions emit, answered synchronously into the
+ * `register`, `find`, and `cancel` requests other extensions emit, answered synchronously into the
  * request's `result`, all served by one job table.
  */
 
 import { randomUUID } from "node:crypto";
 import { createEventBus, type EventBus, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { TaskRegistry } from "../registry.ts";
+import type { MessageUsage } from "../usage.ts";
 import { type Diagnostic, errorMessage } from "../util.ts";
-import { findFields, registerFields } from "./checks.ts";
+import { cancelFields, findFields, registerFields } from "./checks.ts";
+import type { CompletionRegistry } from "./complete.ts";
 import { JobTable } from "./jobs.ts";
+import { DEFAULT_WORKER_SEAM, WorkerCheck, type WorkerSeam } from "./thread.ts";
 
-export const EXTENSION_TASK_CHANNEL = "pi-dent:extension-task:v1";
+export const EXTENSION_TASK_CHANNEL = "pi-dent:extension-task:v2";
 
-const ACTION_ERROR = 'action must be "probe", "register" or "find"';
+const ACTION_ERROR = 'action must be "probe", "register", "find" or "cancel"';
 const UNKNOWN_TOOL_CALL = "toolCallId names no tool execution of the session";
 
 /** The main session, once its `session_start` handler created its task registry. */
 interface LiveSession {
   registry: () => TaskRegistry;
   cwd: () => string;
-  modelRegistry: () => unknown;
+  /** The main session's agent directory (specs/agent-tool.md#child-session). */
+  agentDir: () => string;
+  modelRegistry: () => CompletionRegistry | undefined;
 }
 
 /** An ended main session keeps its registry, whose running rows `find` still reports (specs/extension-task-api.md#find). */
 type MainSession =
   | { state: "unstarted" }
-  | { state: "ended"; registry: TaskRegistry | undefined }
+  | {
+      state: "ended";
+      registry: TaskRegistry | undefined;
+      modelRegistry: LiveSession["modelRegistry"] | undefined;
+    }
   | ({ state: "live" } & LiveSession);
 
 export interface ExtensionTaskDeps {
@@ -37,6 +46,16 @@ export interface ExtensionTaskDeps {
   cohortFor(toolCallId: string): string;
   /** Forget the tool executions of the previous main session. */
   clear(): void;
+}
+
+/** What the extension task API reports, and where its completions' usage goes. */
+export interface ExtensionTaskHost {
+  /** One diagnostic (specs/config-file.md#diagnostics). */
+  report(message: string): void;
+  /** The usage tally takes every message an extension row's `usage` takes (specs/agent-tool.md#usage). */
+  tally?: ((usage: MessageUsage | undefined) => void) | undefined;
+  /** Where job workers start from; tests replace it (specs/extension-task-api.md#worker). */
+  seam?: WorkerSeam | undefined;
 }
 
 interface Bus {
@@ -49,6 +68,8 @@ export interface ChildSessionTasks {
   registry(): TaskRegistry | undefined;
   /** The child session's working directory (specs/task-ledger.md#ledger-row). */
   cwd: string;
+  /** The child session's agent directory, where its rows' result spills go (specs/extension-task-api.md#settlement). */
+  agentDir: string;
   /** The child session's tool executions and the cohorts of the rows they register. */
   calls: Pick<ExtensionTaskDeps, "started" | "cohortFor">;
 }
@@ -58,10 +79,17 @@ export interface ChildBuses {
   subscribeChild(bus: Bus, child: ChildSessionTasks, report: (message: string) => void): void;
 }
 
+/** A registering session's live registry, with what its rows need. */
+interface LiveRegistry {
+  registry: TaskRegistry;
+  cwd: string;
+  agentDir: string;
+}
+
 /** The registering session of a request: the session whose bus carried it (specs/extension-task-api.md#buses). */
 interface RegisteringSession {
-  /** Its live task registry and working directory, or the cause it has none (specs/extension-task-api.md#register). */
-  liveRegistry(): { registry: TaskRegistry; cwd: string } | string;
+  /** Its live task registry, or the cause it has none (specs/extension-task-api.md#register). */
+  liveRegistry(): LiveRegistry | string;
   /** The registry whose running rows `find` reports (specs/extension-task-api.md#find). */
   findRegistry(): TaskRegistry | undefined;
   started(toolCallId: string): boolean;
@@ -80,11 +108,21 @@ export class ExtensionTasks implements ChildBuses {
   private session: MainSession = { state: "unstarted" };
   private readonly jobs: JobTable;
   private readonly main: RegisteringSession;
+  private readonly check: WorkerCheck;
 
-  constructor(deps: ExtensionTaskDeps) {
-    this.jobs = new JobTable(() =>
-      this.session.state === "live" ? this.session.modelRegistry() : undefined,
-    );
+  /** Starts the worker check (specs/extension-task-api.md#worker); it is not awaited. */
+  constructor(deps: ExtensionTaskDeps, host: ExtensionTaskHost) {
+    const seam = host.seam ?? DEFAULT_WORKER_SEAM;
+    this.check = new WorkerCheck(seam, (message) => host.report(message));
+    this.jobs = new JobTable({
+      seam,
+      report: (message) => host.report(message),
+      tally: (usage) => host.tally?.(usage),
+      modelRegistry: () => {
+        const session = this.session;
+        return session.state === "unstarted" ? undefined : session.modelRegistry?.();
+      },
+    });
     this.main = {
       liveRegistry: () => this.mainRegistry(),
       findRegistry: () => {
@@ -119,7 +157,7 @@ export class ExtensionTasks implements ChildBuses {
           if (main === "the session has ended") return main;
           const registry = child.registry();
           if (registry?.live !== true) return "no attempt of the session runs";
-          return { registry, cwd: child.cwd };
+          return { registry, cwd: child.cwd, agentDir: child.agentDir };
         },
         findRegistry: () => child.registry(),
         started: (toolCallId) => child.calls.started(toolCallId),
@@ -152,11 +190,15 @@ export class ExtensionTasks implements ChildBuses {
 
   /**
    * The main session's task registry ended (specs/extension-task-api.md#session-end): cancel every
-   * job; resolves once each has left the job table, at most one stop grace later.
+   * job; resolves once each has left the job table, at most one stop grace later and the exit of
+   * the workers terminated then, each job's `onEnd` called.
    */
   sessionEnded(): Promise<void> {
-    const registry = this.session.state === "live" ? this.session.registry() : undefined;
-    this.session = { state: "ended", registry };
+    const session = this.session;
+    this.session =
+      session.state === "live"
+        ? { state: "ended", registry: session.registry(), modelRegistry: session.modelRegistry }
+        : { state: "ended", registry: undefined, modelRegistry: undefined };
     this.jobs.cancelAll();
     return this.jobs.whenEmpty();
   }
@@ -174,24 +216,26 @@ export class ExtensionTasks implements ChildBuses {
   private result(session: RegisteringSession, request: Record<string, unknown>): Result {
     switch (request.action) {
       case "probe":
-        return { ok: true, api: 1 };
+        return { ok: true, api: 2, workers: this.check.state, ready: this.check.ready };
       case "register":
         return this.register(session, request);
       case "find":
         return this.find(session, request);
+      case "cancel":
+        return this.cancel(request);
       default:
         return { ok: false, error: ACTION_ERROR };
     }
   }
 
   /** The live registry of the main session, or the cause it is not live (specs/extension-task-api.md#register). */
-  private mainRegistry(): { registry: TaskRegistry; cwd: string } | string {
+  private mainRegistry(): LiveRegistry | string {
     const session = this.session;
     if (session.state === "unstarted") return "the session has not started";
     if (session.state === "ended") return "the session has ended";
     const registry = session.registry();
     if (!registry.live) return "the session has ended";
-    return { registry, cwd: session.cwd() };
+    return { registry, cwd: session.cwd(), agentDir: session.agentDir() };
   }
 
   private register(session: RegisteringSession, request: Record<string, unknown>): Result {
@@ -199,6 +243,9 @@ export class ExtensionTasks implements ChildBuses {
     if (typeof fields === "string") return { ok: false, error: fields };
     const live = session.liveRegistry();
     if (typeof live === "string") return { ok: false, error: `task registry is not live: ${live}` };
+    if (this.check.state === "pending")
+      return { ok: false, error: "job workers are not checked yet" };
+    if (!this.check.state) return { ok: false, error: "job workers are not available" };
     const { toolCallId } = fields;
     const started = toolCallId !== undefined && session.started(toolCallId);
     const { taskId, joined } = this.jobs.register(fields, {
@@ -217,6 +264,12 @@ export class ExtensionTasks implements ChildBuses {
     const { extension, key } = fields;
     return { ok: true, ...this.jobs.find(extension, key, session.findRegistry()) };
   }
+
+  private cancel(request: Record<string, unknown>): Result {
+    const fields = cancelFields(request);
+    if (typeof fields === "string") return { ok: false, error: fields };
+    return { ok: true, cancelled: this.jobs.cancelRequest(fields) };
+  }
 }
 
 /**
@@ -233,30 +286,48 @@ export function childEventBus(
   return bus;
 }
 
+/** The dispatch engine, whose child sessions' buses the job table serves (specs/extension-task-api.md#buses). */
+interface ServedEngine {
+  readonly registry: TaskRegistry;
+  serveChildBuses(tasks: ChildBuses): void;
+}
+
 /**
- * Answer the extension task API on the instance's own bus (specs/extension-task-api.md#buses).
- * The handlers registered here run after pi-dent's own `session_start`, which creates the main
- * session's task registry, and after its `session_shutdown`, which ends it
- * (specs/extension-task-api.md#session-end); the host awaits each handler in registration order.
+ * Answer the extension task API on the instance's own bus and on every child session's bus of
+ * `engine` (specs/extension-task-api.md#buses). The handlers registered here run after pi-dent's
+ * own `session_start`, which creates the main session's task registry, and after its
+ * `session_shutdown`, which ends it (specs/extension-task-api.md#session-end); the host awaits
+ * each handler in registration order. Completions count in `tally` (specs/agent-tool.md#usage).
  */
 export function wireExtensionTasks(
   pi: Pick<ExtensionAPI, "on" | "events">,
   calls: ExtensionTaskDeps,
-  registry: () => TaskRegistry,
+  engine: ServedEngine,
   report: (diagnostic: Diagnostic) => void,
+  tally: { addMessage(usage: MessageUsage | undefined): void },
+  agentsDirFor: (sessionFile: string | undefined, sessionId: string) => string,
 ): ExtensionTasks {
-  const tasks = new ExtensionTasks(calls);
-  tasks.subscribe(pi.events, (message) => report({ level: "warning", message }));
+  const warn = (message: string): void => report({ level: "warning", message });
+  const tasks = new ExtensionTasks(calls, {
+    report: warn,
+    tally: (usage) => tally.addMessage(usage),
+  });
+  tasks.subscribe(pi.events, warn);
   pi.on("session_start", (_event, ctx) => {
     // A tool call ID of an earlier session names no tool execution of this one
     // (specs/extension-task-api.md#register).
     calls.clear();
+    const { sessionManager } = ctx;
+    const agentDir = agentsDirFor(sessionManager.getSessionFile(), sessionManager.getSessionId());
     tasks.sessionStarted({
-      registry,
+      registry: () => engine.registry,
       cwd: () => ctx.cwd,
+      agentDir: () => agentDir,
+      // Read at each completion (specs/extension-task-api.md#complete).
       modelRegistry: () => ctx.modelRegistry,
     });
   });
   pi.on("session_shutdown", () => tasks.sessionEnded());
+  engine.serveChildBuses(tasks);
   return tasks;
 }

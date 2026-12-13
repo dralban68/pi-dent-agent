@@ -1,22 +1,31 @@
 /**
- * The checks of the extension task API (specs/extension-task-api.md): a `register` or `find`
- * request's fields, and a controller's `progress` update. Each returns the first failure's text
- * as the spec gives it.
+ * The checks of the extension task API's requests (specs/extension-task-api.md): `register`,
+ * `find`, and `cancel`, each returning the first failure's text as the spec gives it, and the
+ * progress updates a job worker sends.
  */
 
 import type { TaskCounts } from "../task-row.ts";
-import { isPlainObject } from "../util.ts";
 
 const EXTENSION_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const MAX_EXTENSION_LENGTH = 64;
-const MAX_COUNTS = 32;
-const MAX_COUNT_NAME = 64;
+// The control characters a `cancel` reason loses (specs/extension-task-api.md#cancel).
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 
 const LABEL_ERROR = "label must be a string with a character that is not white space";
 const KEY_ERROR = "key must be a non-empty string";
+const EXTENSION_ERROR = "invalid extension name";
 
-/** What `run` is called with and how its value is awaited (specs/extension-task-api.md#job). */
-export type RunJob = (controller: unknown) => unknown;
+/** What becomes of a job worker's output (specs/extension-task-api.md#register). */
+export type JobOutput = "progress" | "discard";
+
+/** Called once when a job has ended (specs/extension-task-api.md#job-end). */
+export type OnEnd = (end: {
+  status: string;
+  result: string;
+  started: boolean;
+  terminated: boolean;
+}) => unknown;
 
 /** A `register` request that passed the field checks (specs/extension-task-api.md#register). */
 export interface RegisterFields {
@@ -24,11 +33,12 @@ export interface RegisterFields {
   label: string;
   key?: string | undefined;
   toolCallId?: string | undefined;
-  run: RunJob;
-}
-
-function isRun(value: unknown): value is RunJob {
-  return typeof value === "function";
+  /** The job module's `file:` URL. */
+  module: string;
+  /** The clone of `input` made during the emission. */
+  input: unknown;
+  output: JobOutput;
+  onEnd?: OnEnd | undefined;
 }
 
 /** Whether `value` is a string holding a character that is not white space. */
@@ -42,17 +52,54 @@ function isExtensionName(value: unknown): value is string {
   );
 }
 
+function isKey(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
+}
+
+function isFileUrl(value: unknown): value is string {
+  return typeof value === "string" && URL.canParse(value) && new URL(value).protocol === "file:";
+}
+
+function isOnEnd(value: unknown): value is OnEnd {
+  return typeof value === "function";
+}
+
+/** A clone of `input` made now, transferring nothing; none when structured clone refuses it. */
+function cloneInput(input: unknown): { value: unknown } | undefined {
+  try {
+    return { value: structuredClone(input) };
+    // ast-grep-ignore: no-catch-return-silently -- the caller answers the input check's failure
+  } catch {
+    return;
+  }
+}
+
 /** The field checks of `register`, in the spec's order: the fields, or the first failure's text. */
 export function registerFields(request: Record<string, unknown>): RegisterFields | string {
-  const { extension, label, key, toolCallId, run } = request;
-  if (!isExtensionName(extension)) return "invalid extension name";
+  const { extension, label, key, toolCallId, module, input, output, onEnd } = request;
+  if (!isExtensionName(extension)) return EXTENSION_ERROR;
   if (!isLabel(label)) return LABEL_ERROR;
-  if (key !== undefined && (typeof key !== "string" || key === "")) return KEY_ERROR;
+  if (key !== undefined && !isKey(key)) return KEY_ERROR;
   if (toolCallId !== undefined && typeof toolCallId !== "string") {
     return "toolCallId must be a string";
   }
-  if (!isRun(run)) return "run must be a function";
-  return { extension, label, key, toolCallId, run };
+  if (!isFileUrl(module)) return "module must be a file: URL";
+  const clone = cloneInput(input);
+  if (clone === undefined) return "input must be a value that structured clone accepts";
+  if (output !== undefined && output !== "progress" && output !== "discard") {
+    return 'output must be "progress" or "discard"';
+  }
+  if (onEnd !== undefined && !isOnEnd(onEnd)) return "onEnd must be a function";
+  return {
+    extension,
+    label,
+    key,
+    toolCallId,
+    module,
+    input: clone.value,
+    output: output ?? "progress",
+    onEnd,
+  };
 }
 
 /** The field checks of `find` (specs/extension-task-api.md#find): `extension`, then a required `key`. */
@@ -60,16 +107,36 @@ export function findFields(
   request: Record<string, unknown>,
 ): { extension: string; key: string } | string {
   const { extension, key } = request;
-  if (!isExtensionName(extension)) return "invalid extension name";
-  if (typeof key !== "string" || key === "") return KEY_ERROR;
+  if (!isExtensionName(extension)) return EXTENSION_ERROR;
+  if (!isKey(key)) return KEY_ERROR;
   return { extension, key };
 }
 
-/** A `progress` update that passed its checks (specs/extension-task-api.md#progress). */
-export interface ProgressUpdate {
-  lines?: string[] | undefined;
-  counts?: TaskCounts | undefined;
-  label?: string | undefined;
+/** A `cancel` request that passed its checks: what it names, and its cause text. */
+export interface CancelFields {
+  extension: string;
+  target: { key: string } | { taskId: string };
+  reason: string;
+}
+
+/** The checks of `cancel` (specs/extension-task-api.md#cancel), in the spec's order. */
+export function cancelFields(request: Record<string, unknown>): CancelFields | string {
+  const { extension, key, taskId, reason } = request;
+  if (!isExtensionName(extension)) return EXTENSION_ERROR;
+  if ((key === undefined) === (taskId === undefined)) {
+    return "cancel takes exactly one of key and taskId";
+  }
+  if (key !== undefined && !isKey(key)) return KEY_ERROR;
+  if (taskId !== undefined && !isKey(taskId)) return "taskId must be a non-empty string";
+  const cause = typeof reason === "string" ? reason.replace(CONTROL, "") : undefined;
+  if (reason !== undefined && (cause === undefined || !/\S/.test(cause))) {
+    return "reason must be a string with a character that is not white space";
+  }
+  return {
+    extension,
+    target: isKey(key) ? { key } : { taskId: isKey(taskId) ? taskId : "" },
+    reason: cause ?? "cancelled by its extension",
+  };
 }
 
 /**
@@ -82,66 +149,32 @@ function progressLines(line: string): string[] {
   return lines;
 }
 
-/** Whether `value` is a plain object: its prototype is `Object.prototype` or `null`. */
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (!isPlainObject(value)) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+/** A progress update as the main thread applies it (specs/extension-task-api.md#progress). */
+export interface ProgressUpdate {
+  lines?: string[] | undefined;
+  counts?: TaskCounts | undefined;
+  label?: string | undefined;
+}
+
+function isCountEntry(value: unknown): value is [string, number] {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    typeof value[0] === "string" &&
+    typeof value[1] === "number"
+  );
 }
 
 /**
- * A copy of `value` when it is valid counts, in its key order, a `__proto__` name kept; else
- * none, also when reading it throws (specs/extension-task-api.md#progress).
+ * A progress message the worker's bootstrap checked and sent: counts arrive as entries, so a
+ * `__proto__` name stays an own name.
  */
-function countsOf(value: unknown): TaskCounts | undefined {
-  try {
-    if (!isPlainRecord(value)) return;
-    const entries = Object.entries(value);
-    if (entries.length > MAX_COUNTS) return;
-    const counts: Array<[string, number]> = [];
-    for (const [name, count] of entries) {
-      if (name.length < 1 || name.length > MAX_COUNT_NAME) return;
-      if (typeof count !== "number" || !Number.isFinite(count)) return;
-      counts.push([name, count]);
-    }
-    // `fromEntries` defines each name as an own property, `__proto__` included.
-    return Object.fromEntries(counts);
-    // ast-grep-ignore: no-catch-return-silently -- the caller throws the counts TypeError
-  } catch {
-    return;
-  }
-}
-
-/**
- * The checks of `progress(update)`, in the spec's order: the update, or a `TypeError` with the
- * first failure (specs/extension-task-api.md#progress).
- */
-export function progressUpdate(update: unknown): ProgressUpdate {
-  if (
-    typeof update !== "object" ||
-    update === null ||
-    (Reflect.get(update, "line") === undefined &&
-      Reflect.get(update, "counts") === undefined &&
-      Reflect.get(update, "label") === undefined)
-  ) {
-    throw new TypeError("progress update must carry line, counts or label");
-  }
-  const line: unknown = Reflect.get(update, "line");
-  const rawCounts: unknown = Reflect.get(update, "counts");
-  const label: unknown = Reflect.get(update, "label");
-  if (line !== undefined && typeof line !== "string") throw new TypeError("line must be a string");
-  const counts = rawCounts === undefined ? undefined : countsOf(rawCounts);
-  if (rawCounts !== undefined && counts === undefined) {
-    throw new TypeError("counts must map at most 32 names to finite numbers");
-  }
-  let newLabel: string | undefined;
-  if (label !== undefined) {
-    if (!isLabel(label)) throw new TypeError(LABEL_ERROR);
-    newLabel = label;
-  }
+export function progressMessage(message: Record<string, unknown>): ProgressUpdate {
+  const { line, counts, label } = message;
+  const entries = Array.isArray(counts) ? counts.filter(isCountEntry) : undefined;
   return {
-    lines: line === undefined ? undefined : progressLines(line),
-    counts,
-    label: newLabel,
+    lines: typeof line === "string" ? progressLines(line) : undefined,
+    counts: entries === undefined ? undefined : Object.fromEntries(entries),
+    label: typeof label === "string" ? label : undefined,
   };
 }
