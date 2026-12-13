@@ -106,6 +106,21 @@ const text = (r: { content: { type: string; text?: string }[] }) => r.content[0]
 const turns = (r: { details?: unknown }) =>
   at((r.details as { results: { usage: { turns: number } }[] }).results, 0).usage.turns;
 
+/**
+ * Resolves once the attempt's first model turn has ended, as the dispatch's row counts it
+ * (specs/agent-tool.md#usage), and the turns of the event loop after it have run, so an attempt
+ * that waits is in its wait.
+ */
+async function firstTurnEnded(engine: DispatchEngine): Promise<void> {
+  for (let turn = 0; ; turn++) {
+    const row = engine.registry.list()[0];
+    if (row instanceof AgentTaskRow && (row.usage?.turns ?? 0) >= 1) break;
+    if (turn > 5000) throw new Error("the first model turn never ended");
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve));
+}
+
 /** The task registry of the dispatch's current attempt: the child session's. */
 function childRegistry(engine: DispatchEngine): TaskRegistry {
   const row = must(engine.registry.list()[0]);
@@ -212,8 +227,12 @@ test("an extension row whose cohort holds an unconsumed row of another kind keep
     },
   );
 
-  const p = dispatch(engine);
-  assert.equal(await within(p, 700), "pending", "the holding row keeps the attempt waiting");
+  let settledYet = false;
+  const p = dispatch(engine).finally(() => {
+    settledYet = true;
+  });
+  await firstTurnEnded(engine);
+  assert.equal(settledYet, false, "the holding row keeps the attempt waiting");
   must(child).settle(must(row), { status: "completed", result: "pages" });
   const result = await within(p, 5000);
   assert.notEqual(result, "pending");
@@ -244,6 +263,50 @@ test("with no live registry to adopt them, the attempt's extension rows are canc
   assert.notEqual(result, "pending");
   assert.deepEqual(cancels, ["end"], "the extension job is cancelled by the registry end");
   assert.equal(must(row).status, "cancelled");
+});
+
+// specs/agent-tool.md#child-session: the attempt ends at the decision that no holding row is left,
+// and its registry ends with it; a row settling right after that decision is the adopting
+// registry's to notify, never the child session's.
+test("a row that settles right after the attempt's end is notified in the parent, never in the child", async () => {
+  const notifications: string[] = [];
+  const engine = newEngine(notifications);
+  let child: TaskRegistry | undefined;
+  let row: ExtensionTaskRow | undefined;
+  let script: TaskRow | undefined;
+  const childNotices: string[] = [];
+  let turn = 0;
+  const step: FauxResponseStep = async (context): Promise<AssistantMessage> => {
+    if (turn++ === 0) {
+      child = childRegistry(engine);
+      // The script row's unconsumed result makes the extension row of its cohort a holding row.
+      row = registerExtension(child, "mixed");
+      script = child.register({ kind: "script", cohort: "mixed", label: "s", background: true });
+      child.settle(script, { status: "completed", result: "ok" });
+    }
+    const last = JSON.stringify(context.messages.at(-1));
+    if (last.includes("Background tasks settled")) childNotices.push(last);
+    return fauxAssistantMessage("idle");
+  };
+  faux.setResponses(Array.from({ length: 6 }, () => step));
+  const p = dispatch(engine);
+  await firstTurnEnded(engine);
+  assert.equal(must(child).live, true, "the attempt waits for its holding row");
+  // The waiting attempt's registry listener wakes it at this change, and the attempt decides in
+  // the job that wake queues: consuming the script row leaves no holding row. The extension row
+  // settles in the next job, after that decision.
+  const settleAfterDecision = must(child).subscribe(() => {
+    settleAfterDecision();
+    queueMicrotask(() => must(child).settle(must(row), { status: "completed", result: "pages" }));
+  });
+  must(child).consume(must(script));
+  const result = await p;
+  assert.equal(text(result), "idle");
+  assert.equal(must(row).status, "completed");
+  assert.deepEqual(notifications, [
+    `Background tasks settled:\n${engine.registry.listLine(must(row))} · adopted from a child session`,
+  ]);
+  assert.deepEqual(childNotices, [], "the child session gets no notification");
 });
 
 // specs/task-registry.md#cohorts: the adopted text comes before the browser-kill text.
