@@ -76,70 +76,26 @@ async function runInstalled(body: string, flags?: readonly string[]): Promise<un
   return JSON.parse(stdout);
 }
 
-test("the Script worker runs a script when the package is installed under node_modules", async () => {
-  const result = await runInstalled(`
-    const { runScript } = await load("lib/script-runner.ts");
-    const run = runScript({ code: "return 6 * 7;", filename: ${JSON.stringify(join(root, "script.ts"))}, cwd: ${JSON.stringify(root)}, input: {}, aliases: {} });
-    const { exitReason, json, error } = await run.promise;
-    process.stdout.write(JSON.stringify({ exitReason, json, error: error?.message }));
-  `);
-  assert.deepEqual(result, { exitReason: "ok", json: "42" });
-  assert.deepEqual(readdirSync(sharedTmp), []);
-  assert.notDeepEqual(readdirSync(join(root, "session", "tmp", "jiti")), []);
-});
-
-test("the Search regex worker matches when the package is installed under node_modules", async () => {
-  const result = await runInstalled(`
-    const s = await load("test/search-tool/support.ts");
-    const made = s.fixture("worker-entry-search-");
-    s.writeSession(made.mainFile, s.headerLine("main-session-0001"), s.userLine("a", null, "alpha", 1), s.userLine("b", "a", "beta", 2));
-    const h = s.harness({ db: made.db });
-    const host = { sessionFile: made.mainFile, agentDirectory: made.agentDir, main: true };
-    const outcome = await h.call(host, { action: "find", query: "^al.ha$", regex: true });
-    h.runtime.stop();
-    await h.runtime.backgroundDone();
-    s.cleanupRoots();
-    process.stdout.write(JSON.stringify({ isError: outcome.isError, hits: s.hitAddresses(outcome) }));
-  `);
-  assert.deepEqual(result, { isError: false, hits: ["self:a"] });
-  assert.deepEqual(readdirSync(sharedTmp), []);
-});
-
-/**
- * specs/extension-task-api.md#worker: the check answers that `ok` was true when the bootstrap loads
- * the check fixture through jiti in the copy.
- */
-test("the extension worker check succeeds when the package is installed under node_modules", async () => {
-  const result = await runInstalled(`
-    const { WorkerCheck, DEFAULT_WORKER_SEAM } = await load("lib/extension/thread.ts");
-    const messages = [];
-    const check = new WorkerCheck(DEFAULT_WORKER_SEAM, (message) => messages.push(message));
-    const ok = await check.ready;
-    process.stdout.write(JSON.stringify({ ok, messages }));
-  `);
-  assert.deepEqual(result, { ok: true, messages: [] });
-});
-
-// specs/package.md#installation: every worker thread the package starts starts from a JavaScript
-// module with `execArgv: []`; omitting the option inherits host flags such as --input-type=module,
-// which Node rejects for a file entry.
-
-test("the Script worker runs a script when the parent Node carries --input-type=module", async () => {
-  const result = await runInstalled(
-    `
+for (const flags of [undefined, ["--input-type=module"]]) {
+  const mode = flags ? "with --input-type=module on the parent" : "without host flags";
+  test(`the Script worker runs a script under node_modules ${mode}`, async () => {
+    const result = await runInstalled(
+      `
     const { runScript } = await load("lib/script-runner.ts");
     const run = runScript({ code: "return 6 * 7;", filename: ${JSON.stringify(join(root, "script.ts"))}, cwd: ${JSON.stringify(root)}, input: {}, aliases: {} });
     const { exitReason, json, error } = await run.promise;
     process.stdout.write(JSON.stringify({ exitReason, json, error: error?.message }));
   `,
-    ["--input-type=module"],
-  );
-  assert.deepEqual(result, { exitReason: "ok", json: "42" });
-});
+      flags,
+    );
+    assert.deepEqual(result, { exitReason: "ok", json: "42" });
+    assert.deepEqual(readdirSync(sharedTmp), []);
+    assert.notDeepEqual(readdirSync(join(root, "session", "tmp", "jiti")), []);
+  });
 
-test("the Search regex worker matches when the parent Node carries --input-type=module", async () => {
-  const result = await runInstalled(
-    `
+  test(`the Search regex worker matches under node_modules ${mode}`, async () => {
+    const result = await runInstalled(
+      `
     const s = await load("test/search-tool/support.ts");
     const made = s.fixture("worker-entry-search-");
     s.writeSession(made.mainFile, s.headerLine("main-session-0001"), s.userLine("a", null, "alpha", 1), s.userLine("b", "a", "beta", 2));
@@ -151,25 +107,27 @@ test("the Search regex worker matches when the parent Node carries --input-type=
     s.cleanupRoots();
     process.stdout.write(JSON.stringify({ isError: outcome.isError, hits: s.hitAddresses(outcome) }));
   `,
-    ["--input-type=module"],
-  );
-  assert.deepEqual(result, { isError: false, hits: ["self:a"] });
-});
+      flags,
+    );
+    assert.deepEqual(result, { isError: false, hits: ["self:a"] });
+    assert.deepEqual(readdirSync(sharedTmp), []);
+  });
 
-/**
- * specs/package.md#installation: the job worker starts with `execArgv: []`; and
- * specs/extension-task-api.md#worker: the check succeeds when the check fixture answers `ok`.
- */
-test("the extension worker check succeeds when the parent Node carries --input-type=module", async () => {
-  const result = await runInstalled(
-    `
+  /**
+   * specs/extension-task-api.md#worker: the check answers that `ok` was true when the bootstrap loads
+   * the check fixture through jiti in the copy.
+   */
+  test(`the extension worker check succeeds under node_modules ${mode}`, async () => {
+    const result = await runInstalled(
+      `
     const { WorkerCheck, DEFAULT_WORKER_SEAM } = await load("lib/extension/thread.ts");
     const messages = [];
     const check = new WorkerCheck(DEFAULT_WORKER_SEAM, (message) => messages.push(message));
     const ok = await check.ready;
     process.stdout.write(JSON.stringify({ ok, messages }));
   `,
-    ["--input-type=module"],
-  );
-  assert.deepEqual(result, { ok: true, messages: [] });
-});
+      flags,
+    );
+    assert.deepEqual(result, { ok: true, messages: [] });
+  });
+}
