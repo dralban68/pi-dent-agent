@@ -196,7 +196,7 @@ console.log(JSON.stringify(row.progress.map((entry) => entry.line)));`,
 test("a job whose worker cannot be created fails with the creation's error, and its onEnd tells it never started", async () => {
   const h = await readyHarness({ jobBootstrap: new URL("https://example.invalid/job-worker.mjs") });
   const ends: unknown[] = [];
-  const { taskId } = h.register({ onEnd: (end: unknown) => ends.push(end) });
+  const { taskId } = h.register({ key: "k", onEnd: (end: unknown) => ends.push(end) });
   const row = h.registry.get(String(taskId));
   await until(() => ends.length === 1, "onEnd");
   assert.equal(row?.status, "failed");
