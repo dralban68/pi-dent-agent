@@ -1059,7 +1059,8 @@ none. They are no field of a usage sum.
 - Every assistant message added to the `usage` of an extension row
   ([extension-task-api.md, model completion](extension-task-api.md#complete)) MUST be added to the
   usage tally's usage sum at the same time, whichever session of the main session's task tree
-  registered the row; it does not change `tasks`.
+  registered the row; it does not change `tasks`. The footer's usage figures therefore include
+  extension completions, which its agent count does not count.
 
 While pi-dent draws the footer, the footer shows the usage tally ([footer.md, stats line](footer.md#stats-line)) and the key `pi-dent-agents` MUST NOT be set. While the main session has an interactive
 terminal UI, pi-dent does not draw the footer, and the usage tally's `tasks` is at least 1, the

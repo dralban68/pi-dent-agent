@@ -218,12 +218,14 @@ ends when the job ends.
   ([progress](#progress)), the start report ([job end](#job-end)), completion requests
   ([model completion](#complete)), and the outcome ([settlement](#settlement)). pi-dent MUST apply
   them in the order the worker sent them, so that whatever a worker sent before its outcome is
-  applied before its rows settle with that outcome. A message other than a completion request that
-  arrives after the job's rows have settled changes nothing.
+  applied before its rows settle with that outcome. A progress update or output that arrives after
+  the job's rows have settled changes nothing; a start report that arrives before the job leaves
+  the job table still sets `started` ([job end](#job-end)).
 - Before it loads the job module, the bootstrap MUST replace the `write` function of the worker's
   `process.stdout` and of its `process.stderr`, through which the worker's `console` writes too,
   so that what the job writes to either goes to neither stream. The replacement takes a string as
-  written, whatever encoding the call names, and bytes decoded as UTF-8; it returns `true` and
+  written, whatever encoding the call names, and bytes decoded as UTF-8 by one streaming decoder
+  per stream, so that a character split across writes is kept whole; it returns `true` and
   calls the write's callback, when given, with no error. For a job whose `output` is `"progress"`
   ([`register`](#register)), it sends the text to pi-dent as output of that stream; for
   `"discard"`, it sends nothing.
@@ -247,7 +249,7 @@ ends when the job ends.
   TypeScript module beside the bootstrap that holds a type annotation and exports `ok` with the
   value `true`. It answers with one message, which tells that `ok` was `true` or carries an error
   text — the `<error>` ([settlement](#settlement)) of what the import or the load threw, or
-  `the check fixture exported no ok` — and the worker ends. The check succeeds when the first kind
+  `the check fixture did not export ok as true` — and the worker ends. The check succeeds when the first kind
   of message arrives. It fails when the worker cannot be created, when the bootstrap answers with
   an error text, when the worker emits an error or exits before a message, and when no message has
   arrived one worker check limit after the start, in which case pi-dent terminates that worker.
@@ -550,7 +552,9 @@ object:
   the microtask that starts a job queued behind it ([extension job](#job)), so that `onEnd` has
   returned before that job's worker is started. For a job cancelled before its worker was started,
   that microtask is queued after the one that settles its rows.
-- pi-dent does not wait for a promise `onEnd` returns. When `onEnd` throws, or returns a promise
+- pi-dent does not wait for a promise `onEnd` returns: only what `onEnd` does before it returns
+  precedes the start of a job queued behind it, so cleanup that must precede that job is
+  synchronous. When `onEnd` throws, or returns a promise
   that rejects, pi-dent MUST report one diagnostic
   ([config-file.md, diagnostics](config-file.md#diagnostics)) with the message
   `extension <extension>: onEnd of job <taskId> failed: <error>`, `<extension>` the job's
@@ -567,6 +571,8 @@ every job of the job table, as a `cancelAll` cancels it ([cancellation and stop 
 whether or not its rows are in that registry. pi-dent's handler of the main session's
 `session_shutdown` MUST NOT return before every job so cancelled has left the job table: it waits
 at most one stop grace after that end, and then for the exit of the workers it has terminated.
+The `onEnd` ([job end](#job-end)) of each job so cancelled is called before that handler returns,
+and can follow the extension's own `session_shutdown` handler.
 The end of a child session's attempt is not a session end: what it does to the rows of a job is
 [agent-tool.md, child session](agent-tool.md#child-session)'s.
 
