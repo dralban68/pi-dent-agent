@@ -11,7 +11,8 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { DispatchEngine, sessionNotes, type BootSnapshot } from "../../lib/engine.ts";
+import { DispatchEngine, type BootSnapshot } from "../../lib/engine.ts";
+import { sessionNotes } from "../../lib/agent/session-notes.ts";
 import {
   AgentTaskRow,
   type ExtensionTaskRow,
