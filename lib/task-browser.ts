@@ -25,7 +25,6 @@ export {
   deriveSessionEvents,
   type SessionEvent,
   SessionEventReader,
-  type SessionStep,
 } from "./task/browser/events.ts";
 
 /**
@@ -99,6 +98,13 @@ function listPaint(theme: BrowserTheme): TaskPaint {
     detail: (text) => text,
     time: (text) => theme.fg("muted", text),
   };
+}
+
+export interface SessionStep {
+  /** The events read so far no longer hold: the file shrank, or it cannot be read. */
+  restarted: boolean;
+  /** The events this read appended, in file order. */
+  added: SessionEvent[];
 }
 
 export interface ListEntry {
