@@ -273,9 +273,6 @@ const agentRow = (engine: DispatchEngine): AgentTaskRow => agentRowIn(engine.reg
 const childRegistry = (engine: DispatchEngine): TaskRegistry => must(agentRow(engine).children);
 const extensionRows = (registry: TaskRegistry): TaskRow[] =>
   registry.list().filter((row) => row.kind === "extension");
-/** Whether `turns` model turns of the child have ended, as the dispatch's row counts them (specs/agent-tool.md#usage). */
-const childTurnsEnded = (engine: DispatchEngine, turns: number) => () =>
-  (agentRow(engine).usage?.turns ?? 0) >= turns;
 const text = (result: ToolResult) => {
   const part = result.content[0];
   return part?.type === "text" ? part.text : "";

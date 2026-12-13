@@ -189,10 +189,7 @@ test("progress amends label and counts, then appends each line, on every running
   await remote.next("progressed");
   remote.send({ do: "progress", update: { counts: JSON.parse('{"__proto__": 5}') } });
   await remote.next("progressed");
-  await until(
-    () => (rows[0] as ExtensionTaskRow).counts?.["__proto__"] === 5,
-    "the __proto__ count",
-  );
+  await until(() => (rows[0] as ExtensionTaskRow).counts?.__proto__ === 5, "the __proto__ count");
   remote.send({ do: "progress", update: { counts: {} } });
   await remote.next("progressed");
   await until(() => (rows[0] as ExtensionTaskRow).counts === undefined, "cleared counts");
