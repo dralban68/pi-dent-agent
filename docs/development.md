@@ -101,6 +101,22 @@ they miss.
   before the next commit to pick it up.
 - Watch the run with `gh run watch`; the registry can take a few minutes to show the version
   (`npm view pi-dent-agent version --prefer-online`).
+- Watch it in one background `Bash` task that does all three waits in order, so a slow step or a
+  failure is reported instead of stalling the session:
+  1. `gh run watch <run-id> --exit-status` — the run itself. It takes about 5 minutes.
+  2. `npm view pi-dent-agent version --prefer-online`, in a loop of up to 20 minutes, 30 s apart,
+     until the version changes. npm lags behind the run: past releases took 20–30 minutes.
+     The stale registry is not a failure; keep waiting.
+  3. `git pull --rebase`, then report the new version and the `release:` commit.
+  - Never conclude "staged" or "vanished" from a missing version alone: check the run's log
+    (`gh run view <run-id> --log | rg "staged|npm notice"`) first. "Your package is being
+    processed" means keep waiting; `is staged on npm and waits for approval` means the owner
+    approves (`npm stage list pi-dent-agent`).
+- `pnpm check` inside the run can fail on a machine-timeout, most often
+  `test/search-tool/oracle-matrix.test.ts` timing out at its 30 s limit, while the same suite
+  passes locally. Rerun the run (`gh run rerun <run-id>`) before treating the failure as real,
+  and rerun once more if it fails the same way again. Fix the check in a new worktree only when
+  the failure repeats on the third attempt.
 - npm may stage the publish instead of releasing it: the run then ends with the warning
   `<name>@<version> is staged on npm and waits for approval`. The owner approves it
   (`npm stage list pi-dent-agent`, logged in as the package owner); only then does `npm view`
