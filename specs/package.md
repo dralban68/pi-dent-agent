@@ -45,8 +45,9 @@ The package name is `pi-dent-agent`. The `pi` key of `package.json` holds the pa
   worker thread the package or its library dependencies start MUST still load its TypeScript
   modules.
 - Every worker thread the package or its library dependencies start MUST start from a JavaScript
-  module and without `execArgv`: a host such as Electron may run the package from inside an asar
-  archive, where module hooks passed through `execArgv` are not known to work.
+  module with `execArgv: []`. Omitting the option inherits host flags such as `--input-type=module`,
+  which Node rejects for a file entry. The worker needs no loader flags, even when Electron runs
+  the package from an asar archive.
 - A worker that transforms TypeScript MUST keep its on-disk transform cache in the session's own
   directory, and keep none when there is no session directory: a cache in a temporary folder
   other users can write would run whatever they place there.
