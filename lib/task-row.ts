@@ -323,10 +323,16 @@ export class ExtensionTaskRow extends TaskRow {
   key?: string | undefined;
   /** The job's counts; absent while the job has none (specs/extension-task-api.md#progress). */
   counts?: TaskCounts | undefined;
+  /** The usage sum of the job's completions, on its first row only (specs/extension-task-api.md#complete). */
+  usage?: UsageSum | undefined;
 
   /** An empty `counts` clears them (specs/extension-task-api.md#progress). */
-  override apply(fields: { label?: string; counts?: TaskCounts }): boolean {
+  override apply(fields: { label?: string; counts?: TaskCounts; usage?: UsageSum }): boolean {
     let changed = super.apply(fields);
+    if (fields.usage !== undefined) {
+      this.usage = fields.usage;
+      changed = true;
+    }
     if (fields.counts !== undefined && !sameCounts(fields.counts, this.counts)) {
       this.counts = Object.keys(fields.counts).length === 0 ? undefined : { ...fields.counts };
       changed = true;

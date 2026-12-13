@@ -990,7 +990,7 @@ export default function (pi: ExtensionAPI) {
   });
   // specs/extension-task-api.md#buses: after the handlers above, which create and end the registry;
   // one job table serves the main session's bus and the bus of every child session.
-  engine.serveChildBuses(wireExtensionTasks(pi, cohorts, () => engine.registry, reportDiagnostic));
+  wireExtensionTasks(pi, cohorts, engine, reportDiagnostic, usageTally, agentsDirFor);
 
   // Task browser (task-browser.md): the shortcut opens the overlay; the overlay closes itself on it.
   const taskBrowserShortcut = parseTaskBrowser(boot.config).shortcut;

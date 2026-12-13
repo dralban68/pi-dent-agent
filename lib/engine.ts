@@ -2662,7 +2662,12 @@ export class DispatchEngine {
         this.deps.extensionTasks,
         opts.fleetQuery === true
           ? undefined
-          : { registry: () => childEngine?.registry, cwd: plan.cwd, calls: childCohorts },
+          : {
+              registry: () => childEngine?.registry,
+              cwd: plan.cwd,
+              agentDir: childDir,
+              calls: childCohorts,
+            },
         notifyWarning,
       );
       const loader = new DefaultResourceLoader({

@@ -1,32 +1,28 @@
 /**
  * The job table of the extension task API (specs/extension-task-api.md#job): the live extension
- * jobs of one extension instance, the rows registered for each, and how a job starts, reports
- * progress, settles, and cancels.
+ * jobs of one extension instance, how each joins, starts its worker, hears from it, settles,
+ * cancels, and ends.
  */
 
+import type { Worker } from "node:worker_threads";
 import type { TaskRegistry } from "../registry.ts";
 import { ledgerDispatched } from "../task-ledger-wiring.ts";
-import type {
-  CancelCause,
-  ExtensionTaskRow,
-  SettleStatus,
-  TaskCounts,
-  TaskRow,
-} from "../task-row.ts";
-import { progressUpdate, type RegisterFields, type RunJob } from "./checks.ts";
+import type { CancelCause, ExtensionTaskRow, TaskRow } from "../task-row.ts";
+import { isPlainObject } from "../util.ts";
+import { type CancelFields, progressMessage, type RegisterFields } from "./checks.ts";
+import { type CompletionRegistry, Completions } from "./complete.ts";
+import { Job, type JobHost, type Outcome } from "./job.ts";
+import { errorText, startWorker, type WorkerSeam } from "./thread.ts";
 
 /** specs/extension-task-api.md#cancellation: how long a cancelled job has to settle. */
 const STOP_GRACE_MS = 1000;
 
-/** The abort reason's `message` per cause of the first cancel (specs/extension-task-api.md#cancellation). */
+/** The cause text of a registry's cancel (specs/extension-task-api.md#cancellation). */
 const CAUSE_TEXT: Record<CancelCause, string> = {
   kill: "killed with Task kill",
   browser: "killed by the user from the task browser",
   end: "its task registry ended",
 };
-
-const INVALID_VALUE = "Extension task settled with an invalid value: expected { status, result }.";
-const UNREADABLE_ERROR = "an error that cannot be read or converted to a string";
 
 /** Where a request registers its row: the registering session's live task registry. */
 export interface RowSite {
@@ -36,113 +32,31 @@ export interface RowSite {
   toolCallId?: string | undefined;
   /** The registering session's working directory (specs/task-ledger.md#ledger-row). */
   cwd: string;
+  /** The registering session's agent directory (specs/extension-task-api.md#settlement). */
+  agentDir: string;
 }
 
-interface JobRow {
-  row: ExtensionTaskRow;
-  registry: TaskRegistry;
-  cwd: string;
+/** What the job table needs of its extension instance. */
+export interface JobTableHost extends JobHost {
+  seam: WorkerSeam;
+  /** The main session's model registry, read at each completion (specs/extension-task-api.md#complete). */
+  modelRegistry(): CompletionRegistry | undefined;
 }
 
-interface Outcome {
-  status: SettleStatus;
-  result: string;
-}
-
-/** One extension job (specs/extension-task-api.md#job). */
-class Job {
-  readonly extension: string;
-  readonly key: string | undefined;
-  readonly run: RunJob;
-  /** Its rows, in the order the job's requests registered them. */
-  readonly rows: JobRow[] = [];
-  readonly abort = new AbortController();
-  /** The stopping job a queued job waits for; none once it may start. */
-  waitsFor: Job | undefined;
-  started = false;
-  counts: TaskCounts | undefined;
-  /** The last progress entry a call appended (specs/extension-task-api.md#progress). */
-  latest: string | undefined;
-  /** The cause text of the first cancel; set once the job is cancelled. */
-  reason: string | undefined;
-  grace: ReturnType<typeof setTimeout> | undefined;
-
-  constructor(fields: RegisterFields, waitsFor: Job | undefined) {
-    this.extension = fields.extension;
-    this.key = fields.key;
-    this.run = fields.run;
-    this.waitsFor = waitsFor;
-  }
-
-  matches(extension: string, key: string): boolean {
-    return this.key === key && this.extension === extension;
-  }
-
-  /** Whether the first row the registry holds of this job is running, and which it is. */
-  runningRowIn(registry: TaskRegistry): TaskRow | undefined {
-    const mine = new Set<TaskRow>(this.rows.map((entry) => entry.row));
-    return registry.list().find((row) => mine.has(row) && row.status === "running");
-  }
-}
-
-/** `<error>` of a failed run: its string `message`, else the error as a string (specs/extension-task-api.md#settlement). */
-function failureText(error: unknown): string {
-  return readableText(error) ?? UNREADABLE_ERROR;
-}
-
-/** The error's string `message`, else the error as a string; none when neither can be read. */
-function readableText(error: unknown): string | undefined {
-  const message = errorMessage(error);
-  if (message !== undefined) return message;
-  try {
-    return String(error);
-    // ast-grep-ignore: no-catch-return-silently -- failureText reports it as UNREADABLE_ERROR
-  } catch {
-    return undefined;
-  }
-}
-
-/** The error's string `message`; none when it has none or reading it throws. */
-function errorMessage(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  try {
-    const message: unknown = Reflect.get(error, "message");
-    return typeof message === "string" ? message : undefined;
-    // ast-grep-ignore: no-catch-return-silently -- readableText falls back to String(error)
-  } catch {
-    return undefined;
-  }
-}
-
-/** The outcome a settled `run` value gives (specs/extension-task-api.md#settlement); a value that throws when read is invalid. */
-function outcomeOf(value: unknown): Outcome {
-  if (typeof value !== "object" || value === null)
-    return { status: "failed", result: INVALID_VALUE };
-  let status: unknown;
-  let result: unknown;
-  try {
-    status = Reflect.get(value, "status");
-    result = Reflect.get(value, "result");
-  } catch {
-    return { status: "failed", result: INVALID_VALUE };
-  }
-  if (
-    (status === "completed" || status === "failed" || status === "cancelled") &&
-    typeof result === "string"
-  ) {
-    return { status, result };
-  }
-  return { status: "failed", result: INVALID_VALUE };
+function isOutcome(status: unknown, result: unknown): Outcome | undefined {
+  if (status !== "completed" && status !== "failed" && status !== "cancelled") return;
+  return typeof result === "string" ? { status, result } : undefined;
 }
 
 export class JobTable {
   private readonly jobs = new Set<Job>();
   private readonly emptied: Array<() => void> = [];
-  /** The main session's model registry, read when `run` is called (specs/extension-task-api.md#controller). */
-  private readonly modelRegistry: () => unknown;
+  private readonly host: JobTableHost;
+  private readonly completions: Completions;
 
-  constructor(modelRegistry: () => unknown) {
-    this.modelRegistry = modelRegistry;
+  constructor(host: JobTableHost) {
+    this.host = host;
+    this.completions = new Completions(() => host.modelRegistry());
   }
 
   /**
@@ -152,40 +66,68 @@ export class JobTable {
    */
   register(fields: RegisterFields, site: RowSite): { taskId: string; joined: boolean } {
     const { extension, key } = fields;
-    const jobs =
-      key === undefined ? [] : [...this.jobs].filter((job) => job.matches(extension, key));
-    const joinable = jobs.find((job) => job.reason === undefined);
+    const jobs = key === undefined ? [] : this.matching(extension, key);
+    const joinable = jobs.find((job) => !job.stopping);
     if (joinable !== undefined) {
       const held = joinable.runningRowIn(site.registry);
       if (held !== undefined) return { taskId: held.taskId, joined: true };
       return { taskId: this.addRow(joinable, fields.label, site).taskId, joined: true };
     }
-    const job = new Job(fields, jobs[0]);
+    const job = new Job(fields, jobs[0], this.host);
     const row = this.addRow(job, fields.label, site);
     this.jobs.add(job);
     if (job.waitsFor === undefined) queueMicrotask(() => this.start(job));
     return { taskId: row.taskId, joined: false };
   }
 
-  /** `find` (specs/extension-task-api.md#find): whether a job of that name and key is live, and its first running row in `registry`. */
+  private matching(extension: string, key: string): Job[] {
+    return [...this.jobs].filter((job) => job.matches(extension, key));
+  }
+
+  /** `find` (specs/extension-task-api.md#find). */
   find(
     extension: string,
     key: string,
     registry: TaskRegistry | undefined,
-  ): { live: boolean; taskId?: string } {
-    const jobs = [...this.jobs].filter((job) => job.matches(extension, key));
-    if (jobs.length === 0) return { live: false };
-    const rows = new Set<TaskRow>(jobs.flatMap((job) => job.rows.map((entry) => entry.row)));
-    const first = registry?.list().find((row) => rows.has(row) && row.status === "running");
-    return first === undefined ? { live: true } : { live: true, taskId: first.taskId };
+  ): { live: boolean; stopping: boolean; input?: unknown; taskId?: string } {
+    const jobs = this.matching(extension, key);
+    if (jobs.length === 0) return { live: false, stopping: false };
+    const target = jobs.find((job) => !job.stopping);
+    const stopping = target === undefined;
+    const input = (target ?? jobs[0])?.input;
+    const first = jobs
+      .map((job) => job.runningRowIn(registry))
+      .filter((row): row is TaskRow => row !== undefined)
+      .toSorted((a, b) => indexIn(registry, a) - indexIn(registry, b))[0];
+    return {
+      live: true,
+      stopping,
+      ...(input === undefined ? {} : { input: structuredClone(input) }),
+      ...(first === undefined ? {} : { taskId: first.taskId }),
+    };
+  }
+
+  /** `cancel` (specs/extension-task-api.md#cancel): whether it names a live job. */
+  cancelRequest(fields: CancelFields): boolean {
+    const { extension, target, reason } = fields;
+    const jobs =
+      "key" in target
+        ? this.matching(extension, target.key)
+        : [...this.jobs].filter(
+            (job) =>
+              job.extension === extension &&
+              job.rows.some((entry) => entry.row.taskId === target.taskId),
+          );
+    for (const job of jobs) this.cancel(job, reason);
+    return jobs.length > 0;
   }
 
   /** Cancel every job, as a `cancelAll` does (specs/extension-task-api.md#session-end). */
   cancelAll(): void {
-    for (const job of this.jobs) this.cancel(job, "end");
+    for (const job of this.jobs) this.cancel(job, CAUSE_TEXT.end);
   }
 
-  /** Resolves once the job table holds no job. */
+  /** Resolves once the job table holds no job, each job's `onEnd` called. */
   whenEmpty(): Promise<void> {
     if (this.jobs.size === 0) return Promise.resolve();
     return new Promise((resolve) => this.emptied.push(resolve));
@@ -203,108 +145,147 @@ export class JobTable {
       key: job.key,
       counts: job.counts,
     });
-    row.cancel = (cause) => this.cancel(job, cause ?? "kill");
-    job.rows.push({ row, registry, cwd: site.cwd });
+    row.cancel = (cause) => this.cancel(job, CAUSE_TEXT[cause ?? "kill"]);
+    job.rows.push({ row, registry, cwd: site.cwd, agentDir: site.agentDir });
     if (job.latest !== undefined) registry.progress(row, job.latest);
-    // A row joining a job already run passes its pre-start checks at once (specs/task-ledger.md#ledger-row).
-    if (job.started) ledgerDispatched(row, site.cwd);
+    // A row joining a job already started passes its pre-start checks at once (specs/task-ledger.md#ledger-row).
+    if (job.workerStarted) ledgerDispatched(row, site.cwd);
     return row;
   }
 
-  /** Call `run` once with the controller (specs/extension-task-api.md#job) and await its value. */
+  /** Start the job's worker, at most once (specs/extension-task-api.md#job). */
   private start(job: Job): void {
-    if (!this.jobs.has(job) || job.started) return;
-    job.started = true;
+    if (!this.jobs.has(job) || job.workerStarted) return;
+    job.workerStarted = true;
     for (const { row, cwd } of job.rows) if (row.status === "running") ledgerDispatched(row, cwd);
-    let value: unknown;
+    let worker: Worker;
     try {
-      value = job.run({
-        taskId: job.rows[0]?.row.taskId,
-        signal: job.abort.signal,
-        progress: (update: unknown) => this.progress(job, update),
-        modelRegistry: this.modelRegistry(),
+      worker = startWorker(this.host.seam, {
+        kind: "job",
+        module: job.module,
+        input: job.input,
+        output: job.output,
+        cacheDir: job.rows[0]?.agentDir,
       });
     } catch (error) {
-      this.settle(job, {
+      job.settle({
         status: "failed",
-        result: `Extension task failed: ${failureText(error)}`,
+        result: `Extension task could not start: ${errorText(error)}`,
       });
-      return;
-    }
-    // Awaited as `await` does; inside an async function, a value that throws while awaited rejects.
-    const awaited = async (): Promise<unknown> => await value;
-    void awaited().then(
-      (settled) => this.settle(job, outcomeOf(settled)),
-      (error: unknown) =>
-        this.settle(job, {
-          status: "failed",
-          result: `Extension task failed: ${failureText(error)}`,
-        }),
-    );
-  }
-
-  /** `progress(update)` (specs/extension-task-api.md#progress). */
-  private progress(job: Job, update: unknown): void {
-    if (!this.jobs.has(job)) return;
-    const { lines, counts, label } = progressUpdate(update);
-    const amendment = {
-      ...(label === undefined ? {} : { label }),
-      ...(counts === undefined ? {} : { counts }),
-    };
-    for (const { row, registry } of job.rows) {
-      if (row.status !== "running") continue;
-      if (label !== undefined || counts !== undefined) registry.amend(row, amendment);
-      for (const line of lines ?? []) registry.progress(row, line);
-    }
-    if (counts !== undefined) job.counts = Object.keys(counts).length === 0 ? undefined : counts;
-    if (lines !== undefined) job.latest = lines.at(-1);
-  }
-
-  /** The job's value arrived: settle its running rows and leave the table, unless it already left (specs/extension-task-api.md#settlement). */
-  private settle(job: Job, outcome: Outcome): void {
-    if (!this.jobs.has(job)) return;
-    this.settleRows(job, outcome);
-    this.leave(job);
-  }
-
-  private settleRows(job: Job, outcome: Outcome): void {
-    for (const { row, registry } of job.rows) registry.settle(row, outcome);
-  }
-
-  /** A cancel of any running row of the job, or of the job table (specs/extension-task-api.md#cancellation). */
-  private cancel(job: Job, cause: CancelCause): void {
-    if (!this.jobs.has(job) || job.reason !== undefined) return;
-    const reason = CAUSE_TEXT[cause];
-    job.reason = reason;
-    if (!job.started) {
       this.leave(job);
-      // Settlement stays asynchronous (specs/task-registry.md#operations), so a `Task` `kill`
-      // consumes the row before it settles.
-      queueMicrotask(() =>
-        this.settleRows(job, {
-          status: "cancelled",
-          result: `Extension task cancelled before it started: ${reason}`,
-        }),
-      );
       return;
     }
-    const error = new Error(reason);
-    error.name = "AbortError";
-    job.abort.abort(error);
+    job.worker = worker;
+    worker.on("message", (message: unknown) => this.heard(job, message));
+    worker.on("error", (error) => {
+      this.stopped(job, {
+        status: "failed",
+        result: `Extension task worker failed: ${errorText(error)}`,
+      });
+    });
+    worker.on("exit", (code) => {
+      this.stopped(job, {
+        status: "failed",
+        result: `Extension task worker exited before it settled (code ${code})`,
+      });
+      this.leave(job);
+    });
+  }
+
+  /** One message of the job's worker, applied in the order it sent them (specs/extension-task-api.md#worker). */
+  private heard(job: Job, message: unknown): void {
+    if (!isPlainObject(message)) return;
+    const { type, id } = message;
+    switch (type) {
+      case "output":
+        if (
+          (message.stream === "stdout" || message.stream === "stderr") &&
+          typeof message.text === "string"
+        ) {
+          job.applyOutput(message.stream, message.text);
+        }
+        return;
+      case "progress":
+        job.applyProgress(progressMessage(message));
+        return;
+      case "started":
+        if (this.jobs.has(job)) job.ran = true;
+        return;
+      case "complete":
+        if (typeof id === "number")
+          this.completionRequest(job, id, message.request, message.timeout);
+        return;
+      case "complete-abort":
+        if (typeof id === "number") this.completions.abortOne(job, id);
+        return;
+      case "outcome": {
+        const outcome = isOutcome(message.status, message.result);
+        if (outcome !== undefined) this.stopped(job, outcome);
+        return;
+      }
+    }
+  }
+
+  private completionRequest(job: Job, id: number, request: unknown, timeout: unknown): void {
+    if (!isPlainObject(request)) return;
+    const { provider, id: modelId, context, options } = request;
+    if (typeof provider !== "string" || typeof modelId !== "string") return;
+    this.completions.request(job, {
+      id,
+      provider,
+      modelId,
+      context,
+      options: isPlainObject(options) ? options : {},
+      timeout: typeof timeout === "number" ? timeout : undefined,
+    });
+  }
+
+  /**
+   * The job's outcome, or its worker's error or exit before one: settle the rows unless they
+   * already are, abort its completions, and terminate the worker (specs/extension-task-api.md#settlement).
+   */
+  private stopped(job: Job, outcome: Outcome): void {
+    if (job.ended !== undefined) return;
+    job.settle(outcome);
+    this.completions.abortJob(job);
+    void job.worker?.terminate();
+  }
+
+  /** Cancel the job, once (specs/extension-task-api.md#cancellation). */
+  private cancel(job: Job, reason: string): void {
+    if (!this.jobs.has(job) || job.reason !== undefined) return;
+    job.reason = reason;
+    if (!job.workerStarted) {
+      job.settle(
+        { status: "cancelled", result: `Extension task cancelled before it started: ${reason}` },
+        true,
+      );
+      this.leave(job);
+      return;
+    }
+    job.worker?.postMessage({ type: "cancel", reason });
+    this.completions.abortJob(job);
+    if (job.ended !== undefined) return;
     job.grace = setTimeout(() => {
-      if (!this.jobs.has(job)) return;
-      this.settleRows(job, {
+      if (job.ended !== undefined) return;
+      job.settle({
         status: "cancelled",
         result: `Extension task did not stop within ${STOP_GRACE_MS} ms of cancellation: ${reason}`,
       });
-      this.leave(job);
+      job.terminated = true;
+      this.completions.abortJob(job);
+      void job.worker?.terminate();
     }, STOP_GRACE_MS);
   }
 
-  /** The job leaves the table; a job queued behind it starts (specs/extension-task-api.md#job). */
+  /**
+   * The job leaves the table: its `onEnd`, then a job queued behind it, each in a microtask
+   * (specs/extension-task-api.md#job-end).
+   */
   private leave(job: Job): void {
-    this.jobs.delete(job);
+    if (!this.jobs.delete(job)) return;
     clearTimeout(job.grace);
+    if (job.onEnd !== undefined) queueMicrotask(() => this.callOnEnd(job));
     for (const queued of this.jobs) {
       if (queued.waitsFor !== job) continue;
       queued.waitsFor = undefined;
@@ -313,4 +294,29 @@ export class JobTable {
     if (this.jobs.size > 0) return;
     for (const resolve of this.emptied.splice(0)) resolve();
   }
+
+  private callOnEnd(job: Job): void {
+    const onEnd = job.onEnd;
+    const ended = job.ended;
+    if (onEnd === undefined || ended === undefined) return;
+    const failed = (error: unknown): void =>
+      this.host.report(
+        `extension ${job.extension}: onEnd of job ${job.firstTaskId} failed: ${errorText(error)}`,
+      );
+    try {
+      const value: unknown = onEnd({
+        status: ended.status,
+        result: ended.result,
+        started: job.ran,
+        terminated: job.terminated,
+      });
+      if (value instanceof Promise) void value.then(undefined, failed);
+    } catch (error) {
+      failed(error);
+    }
+  }
+}
+
+function indexIn(registry: TaskRegistry | undefined, row: TaskRow): number {
+  return registry?.rows.indexOf(row) ?? 0;
 }
