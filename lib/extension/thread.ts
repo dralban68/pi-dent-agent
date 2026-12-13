@@ -49,8 +49,8 @@ export function errorText(error: unknown): string {
  * inherits its starting thread's, and both standard streams taken and discarded. Throws what the
  * creation throws.
  */
-export function startWorker(seam: WorkerSeam, workerData: unknown): Worker {
-  const worker = new Worker(seam.bootstrap, { workerData, stdout: true, stderr: true });
+export function startWorker(bootstrap: URL, workerData: unknown): Worker {
+  const worker = new Worker(bootstrap, { workerData, stdout: true, stderr: true });
   worker.stdout.resume();
   worker.stderr.resume();
   return worker;
@@ -96,7 +96,7 @@ export class WorkerCheck {
       this.resolve(this.state);
     };
     try {
-      worker = startWorker(seam, { kind: "check" });
+      worker = startWorker(seam.bootstrap, { kind: "check" });
     } catch (error) {
       finish(errorText(error));
       return;

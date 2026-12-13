@@ -166,7 +166,14 @@ afterEach(async () => {
   for (const h of harnesses.splice(0)) await h.tasks.sessionEnded();
 });
 
-export function harness(options: { observer?: TaskObserver; seam?: WorkerSeam } = {}): Harness {
+export interface HarnessOptions {
+  observer?: TaskObserver;
+  seam?: WorkerSeam;
+  /** Where job workers start from, apart from the worker check. */
+  jobBootstrap?: URL;
+}
+
+export function harness(options: HarnessOptions = {}): Harness {
   const notices: string[] = [];
   const reports: string[] = [];
   const tallied: Array<MessageUsage | undefined> = [];
@@ -183,6 +190,7 @@ export function harness(options: { observer?: TaskObserver; seam?: WorkerSeam } 
       report: (message) => reports.push(message),
       tally: (usage) => tallied.push(usage),
       seam: options.seam,
+      jobBootstrap: options.jobBootstrap,
     },
   );
   const bus = createEventBus();
@@ -227,7 +235,7 @@ export function harness(options: { observer?: TaskObserver; seam?: WorkerSeam } 
 }
 
 /** A started harness whose worker check has succeeded. */
-export async function readyHarness(options: { observer?: TaskObserver } = {}): Promise<Harness> {
+export async function readyHarness(options: HarnessOptions = {}): Promise<Harness> {
   const h = harness(options);
   h.start();
   if (!(await h.ready())) throw new Error(`the worker check failed: ${h.reports.join("; ")}`);
