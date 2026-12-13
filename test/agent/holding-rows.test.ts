@@ -99,9 +99,17 @@ function makeHost(notifications: string[] = []): HostSession {
   };
 }
 
-const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const within = <T>(promise: Promise<T>, ms: number) =>
-  Promise.race([promise, tick(ms).then(() => "pending" as const)]);
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | "pending"> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<"pending">((resolve) => {
+    timer = setTimeout(() => resolve("pending"), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const text = (r: { content: { type: string; text?: string }[] }) => r.content[0]?.text ?? "";
 const turns = (r: { details?: unknown }) =>
   at((r.details as { results: { usage: { turns: number } }[] }).results, 0).usage.turns;
@@ -110,12 +118,8 @@ const turns = (r: { details?: unknown }) =>
 const SIGNAL_BOUND_MS = 5000;
 
 /**
- * Resolves once the attempt's first model turn has ended, as the dispatch's row counts it
- * (specs/agent-tool.md#usage), and the turns of the event loop after it have run, so an attempt
- * that waits is in its wait. The turn's end is the registry change that counts it
- * (specs/task-registry.md#registry-changes), bounded in time: the turn ends on a timer, which
- * no number of event loop turns outlasts. The entry into the wait has no signal of its own: it
- * follows that change within microtasks, which the event loop turns after it cover.
+ * Wait for the dispatch row to count its first model turn (specs/agent-tool.md#usage),
+ * signalled by a registry change (specs/task-registry.md#registry-changes).
  */
 async function firstTurnEnded(engine: DispatchEngine): Promise<void> {
   const counted = (): boolean => {
@@ -123,23 +127,22 @@ async function firstTurnEnded(engine: DispatchEngine): Promise<void> {
     return row instanceof AgentTaskRow && (row.usage?.turns ?? 0) >= 1;
   };
   let unsubscribe = (): void => {};
-  let bound: NodeJS.Timeout | undefined;
-  try {
-    await new Promise<void>((resolve, reject) => {
-      unsubscribe = engine.registry.subscribe(() => {
-        if (counted()) resolve();
-      });
-      bound = setTimeout(
-        () => reject(new Error(`the first model turn did not end within ${SIGNAL_BOUND_MS} ms`)),
-        SIGNAL_BOUND_MS,
-      );
+  const ended = new Promise<void>((resolve) => {
+    const check = () => {
       if (counted()) resolve();
-    });
+    };
+    unsubscribe = engine.registry.subscribe(check);
+    check();
+  });
+  try {
+    if ((await within(ended, SIGNAL_BOUND_MS)) === "pending") {
+      throw new Error(`the first model turn did not end within ${SIGNAL_BOUND_MS} ms`);
+    }
   } finally {
-    clearTimeout(bound);
     unsubscribe();
   }
-  for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve));
+  // Let the microtasks that take the attempt into its wait drain before acting on the row.
+  await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
 /** The task registry of the dispatch's current attempt: the child session's. */
