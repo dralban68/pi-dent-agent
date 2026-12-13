@@ -121,7 +121,7 @@
     {
       "files": ["index.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 976, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 859, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -151,7 +151,7 @@
     {
       "files": ["lib/engine.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 2811, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 2263, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -211,7 +211,7 @@
     {
       "files": ["lib/task-browser.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 1127, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 928, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
