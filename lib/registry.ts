@@ -505,8 +505,17 @@ export class TaskRegistry {
     return `${row.taskId} · ${row.status} · ${labelText(row.label)}`;
   }
 
-  get runningCount(): number {
-    return this.owned.filter((row) => row.status === "running").length;
+  /**
+   * The holding rows (specs/agent-tool.md#child-session): running rows of a kind other than
+   * `extension`, and running extension rows whose cohort holds an unconsumed row of another kind,
+   * whose completion notification waits for them.
+   */
+  get holdingCount(): number {
+    const holdsOther = (cohort: string): boolean =>
+      this.owned.some((row) => row.cohort === cohort && row.kind !== "extension" && !row.consumed);
+    return this.owned.filter(
+      (row) => row.status === "running" && (row.kind !== "extension" || holdsOther(row.cohort)),
+    ).length;
   }
 
   /**
@@ -531,10 +540,13 @@ export class TaskRegistry {
     return {
       message: [
         "Background tasks settled:",
-        ...unconsumed.map((row) =>
-          row.browserKill && row.status === "cancelled"
-            ? `${this.listLine(row)} · killed by the user from the task browser`
-            : this.listLine(row),
+        ...unconsumed.map(
+          (row) =>
+            this.listLine(row) +
+            (row.orphan ? " · adopted from a child session" : "") +
+            (row.browserKill && row.status === "cancelled"
+              ? " · killed by the user from the task browser"
+              : ""),
         ),
       ].join("\n"),
       rows: unconsumed,

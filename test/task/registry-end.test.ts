@@ -217,7 +217,9 @@ test("settle and progress on an adopted row are changes of the adopting registry
   assert.ok(events.length > before);
   assert.equal(script.status, "completed");
   assert.equal(at(script.progress, script.progress.length - 1).line, "tick 1");
-  assert.deepEqual(notify, ["Background tasks settled:\n" + root.listLine(script)]);
+  assert.deepEqual(notify, [
+    `Background tasks settled:\n${root.listLine(script)} · adopted from a child session`,
+  ]);
 });
 
 test("register into an ended registry fails the invocation", () => {
@@ -329,8 +331,9 @@ test("end adopts unconsumed settled rows; their cohort notifies from the adoptin
   assert.equal(done.orphan, true);
   assert.equal(root.get(fg.taskId), undefined, "consumed rows stay in the ended registry");
   child.settle(spin, { status: "completed", result: "ok" });
+  const adopted = " · adopted from a child session";
   assert.deepEqual(notify, [
-    "Background tasks settled:\n" + root.listLine(done) + "\n" + root.listLine(spin),
+    `Background tasks settled:\n${root.listLine(done)}${adopted}\n${root.listLine(spin)}${adopted}`,
   ]);
 });
 
