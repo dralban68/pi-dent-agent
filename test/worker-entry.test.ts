@@ -77,6 +77,7 @@ test("the Script worker runs a script when the package is installed under node_m
   `);
   assert.deepEqual(result, { exitReason: "ok", json: "42" });
   assert.deepEqual(readdirSync(sharedTmp), []);
+  assert.notDeepEqual(readdirSync(join(root, "session", "tmp", "jiti")), []);
 });
 
 test("the Search regex worker matches when the package is installed under node_modules", async () => {
