@@ -907,8 +907,12 @@ const SESSION_NOTE_LINES: readonly (readonly [tools: readonly string[], line: st
     "Everything an agent you dispatched ran, printed, or said is in its transcript, not only its final message: `Search` `find` with `session` set to its task ID, or to its session file path for a resumed agent, then `get` the hit by its address. A bare `find` searches this session; use it before redoing work and after a summary replaced earlier turns. Never read session files through `Bash`.",
   ],
   [
+    ["Task"],
+    "A background task that a tool other than `Agent`, `Script` or `Bash` started can still be running when your session ends; its completion then goes to your caller. When you need its result, call `Task` `wait` with its task ID before your final message.",
+  ],
+  [
     [],
-    "Your final message (after all background tasks settle) is the result returned to the caller: make it complete, and claim only what you verified.",
+    "Your final message (after every background task your session waits for has settled) is the result returned to the caller: make it complete, and claim only what you verified.",
   ],
 ];
 
@@ -2457,9 +2461,7 @@ export class DispatchEngine {
     // The attempt's child-session task registry ends with the attempt
     // (specs/task-registry.md#registry-end and specs/task-registry.md#nesting): no further registration, and every
     // still-running nested row is adopted into this registry or cancelled.
-    const endAttemptRegistry = () => {
-      childEngine?.registry.end();
-    };
+    const endAttemptRegistry = (): void => childEngine?.registry.end();
 
     const liveness = this.boot.config.liveness;
     const armIdle = () => {
@@ -3205,9 +3207,11 @@ export class DispatchEngine {
           timedOutWhy,
         );
 
-      // Waits while the registry holds a running row, a notification awaits its turn, or a
+      // Waits while the registry holds a holding row, a notification awaits its turn, or a
       // Fleet-delivered turn is starting or running; a non-`stop` turn, cancellation, or
-      // liveness expiry ends the attempt at once.
+      // liveness expiry ends the attempt at once. A running extension row that is not a holding
+      // row does not wait: the registry ends at the decision, adopting it, so it cannot settle
+      // into the child session after the attempt has ended (specs/agent-tool.md#child-session).
       const waitForTasks = async (current: AgentSession, tasks: TaskRegistry) => {
         const unwatch = tasks.subscribe(poke);
         try {
@@ -3238,7 +3242,10 @@ export class DispatchEngine {
                 }
                 continue;
               }
-              if (tasks.runningCount === 0) break;
+              if (tasks.holdingCount === 0) {
+                endAttemptRegistry();
+                break;
+              }
               suspendIdle();
             }
             await new Promise<void>((done) => {
