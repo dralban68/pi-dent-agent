@@ -8,7 +8,7 @@ import {
   type BrowserTheme,
 } from "../../lib/task-browser.ts";
 import { at, must } from "../support/must.ts";
-import { harness, manualRun, settled, stoppableRun, type Controller } from "./support.ts";
+import { readyHarness, Remote, settled, until } from "./support.ts";
 
 /**
  * An `extension` row in the task browser: its details page (specs/task-browser.md#script-bash),
@@ -143,21 +143,24 @@ test("details: extension, key and count names are stripped of escapes and contro
 
 // specs/task-browser.md#script-bash and specs/extension-task-api.md#progress: the page follows the job's counts and output.
 test("details: the open page follows the job's progress, and cleared counts drop the line", async () => {
-  const h = harness();
-  h.start();
-  const job = manualRun();
-  h.register({ run: job.run, key: "k" });
-  await settled();
-  const controller = must(job.controllers[0]) as Controller;
+  const h = await readyHarness();
+  const remote = new Remote();
+  h.register({ key: "k", input: remote.input({ stopOnAbort: true }) });
+  await remote.next("ran");
+  const row = must(h.registry.list()[0]);
+  assert.ok(row instanceof ExtensionTaskRow);
   const state = open(browser(h.registry, 14));
-  controller.progress({ line: "page 1", counts: { pages: 1 } });
+  remote.send({ do: "progress", update: { line: "page 1", counts: { pages: 1 } } });
+  await until(() => row.counts?.pages === 1, "the first counts");
   let page = state.render(80);
   assert.ok(page.includes("counts: pages 1"), page.join("\n"));
   assert.ok(page.includes("page 1"));
-  controller.progress({ counts: { pages: 2 } });
+  remote.send({ do: "progress", update: { counts: { pages: 2 } } });
+  await until(() => row.counts?.pages === 2, "the second counts");
   page = state.render(80);
   assert.ok(page.includes("counts: pages 2"), page.join("\n"));
-  controller.progress({ counts: {} });
+  remote.send({ do: "progress", update: { counts: {} } });
+  await until(() => row.counts === undefined, "the cleared counts");
   page = state.render(80);
   assert.equal(
     page.some((line) => line.startsWith("counts: ")),
@@ -165,6 +168,7 @@ test("details: the open page follows the job's progress, and cleared counts drop
     "an empty counts clears the line",
   );
   assert.ok(page.includes("key: k"));
+  remote.close();
 });
 
 // specs/browser-navigation.md#navigation-keys: `left` returns to the list page, as `escape` does.
@@ -210,11 +214,10 @@ test("navigation: the page opens at the bottom; g, G, up and down scroll it", ()
 
 // specs/task-browser.md#kill-key: an extension row's result text is its job's, whose abort reason names the browser kill.
 test("kill key: two presses cancel the job, and the row settles with the job's result", async () => {
-  const h = harness();
-  h.start();
-  const controllers: Controller[] = [];
-  h.register({ run: stoppableRun(controllers), key: "k" });
-  await settled();
+  const h = await readyHarness();
+  const remote = new Remote();
+  h.register({ key: "k", input: remote.input({ stopOnAbort: true }) });
+  await remote.next("ran");
   const state = open(browser(h.registry, 10));
   assert.equal(state.render(80).at(-1), "↑↓ scroll · g/G top/bottom · ctrl+k kill · esc back");
   state.handleKey(KILL);
@@ -222,24 +225,23 @@ test("kill key: two presses cancel the job, and the row settles with the job's r
     state.render(80).at(-1),
     "↑↓ scroll · g/G top/bottom · ctrl+k again to confirm kill · esc back",
   );
-  assert.equal(must(controllers[0]).signal.aborted, false, "the first press cancels nothing");
-  state.handleKey(KILL);
-  assert.equal(must(controllers[0]).signal.aborted, true);
-  await settled();
   const row = must(h.registry.list()[0]);
+  assert.equal(row.status, "running", "the first press cancels nothing");
+  state.handleKey(KILL);
+  await until(() => row.status !== "running", "the row's settlement");
   assert.equal(row.status, "cancelled");
-  assert.equal(row.result, "stopped: AbortError: killed by the user from the task browser");
+  assert.equal(row.result, "stopped: killed by the user from the task browser");
   assert.equal(row.browserKill, true);
   const page = state.render(80);
   assert.match(at(page, 0), / · extension · cancelled · /);
   assert.equal(page.at(-1), "↑↓ scroll · g/G top/bottom · esc back");
+  remote.close();
 });
 
-// specs/task-browser.md#kill-key: a job killed before its run is called gets the cancelled-before-start result.
+// specs/task-browser.md#kill-key: a job killed before its worker is started gets the cancelled-before-start result.
 test("kill key: a job killed before it started settles with the cancelled-before-start result", async () => {
-  const h = harness();
-  h.start();
-  h.register({ run: manualRun().run });
+  const h = await readyHarness();
+  h.register({});
   const state = open(browser(h.registry, 10));
   state.handleKey(KILL);
   state.handleKey(KILL);
