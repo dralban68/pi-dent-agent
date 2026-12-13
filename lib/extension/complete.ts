@@ -191,7 +191,8 @@ export class Completions {
           }, timeout);
     try {
       const prepared = await this.prepare(completion);
-      if (prepared === undefined) return;
+      // An abort while prepare settled already answered and freed the slot: start no stream call.
+      if (prepared === undefined || completion.abort.signal.aborted) return;
       completion.streaming = true;
       await this.stream(completion, prepared);
     } catch (error) {

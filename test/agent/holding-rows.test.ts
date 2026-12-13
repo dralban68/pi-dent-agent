@@ -293,8 +293,8 @@ test("a row that settles right after the attempt's end is notified in the parent
   await firstTurnEnded(engine);
   assert.equal(must(child).live, true, "the attempt waits for its holding row");
   // The waiting attempt's registry listener wakes it at this change, and the attempt decides in
-  // the job that wake queues: consuming the script row leaves no holding row. The extension row
-  // settles in the next job, after that decision.
+  // the microtask that wake queues: consuming the script row leaves no holding row. The extension
+  // row settles in the next microtask, after that decision.
   const settleAfterDecision = must(child).subscribe(() => {
     settleAfterDecision();
     queueMicrotask(() => must(child).settle(must(row), { status: "completed", result: "pages" }));
