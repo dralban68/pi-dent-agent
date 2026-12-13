@@ -168,11 +168,16 @@ The controller is the one argument of `run`:
 | `progress`      | function    | Reports progress ([progress](#progress)).                                                                                                                                 |
 | `modelRegistry` | object      | The host model registry of the main session of the job table ([event buses](#buses)): the `modelRegistry` of that session's extension context, read when `run` is called. |
 
-An attempt of a child session does not end normally while its task registry holds a running row
-([agent-tool.md, child session](agent-tool.md#child-session)), so a job registered in a child
-session keeps that attempt waiting. When the attempt ends otherwise, its rows are adopted
+A running extension row is not by itself a holding row of a child session's attempt
+([agent-tool.md, child session](agent-tool.md#child-session)), so the attempt can end while a job
+registered in it runs. When the attempt ends, its rows are adopted
 ([task-registry.md, registry end and adoption](task-registry.md#registry-end)) and the job goes on,
-while the child's extension context becomes stale ([host terms](#host-terms)). The main
+while the child's extension context becomes stale ([host terms](#host-terms)); with no live task
+registry to adopt them, that end cancels the rows, and the job with them
+([cancellation and stop grace](#cancellation)). The completion notification of an adopted row goes
+to the adopting session, not to the child session: a child session whose model needs the job's
+result waits for the row with `Task` `wait` ([task-tool.md, `wait`](task-tool.md#wait)) before its
+attempt ends, which the result of the registering tool can tell it. The main
 session's extension context, and so `modelRegistry`, stays usable until every job has left the job
 table at that session's end ([session end](#session-end)), since the host makes it stale only
 after pi-dent's `session_shutdown` handler has returned.
@@ -216,8 +221,8 @@ that needed it.
 ### 4.3 Settlement {#settlement}
 
 pi-dent awaits the value `run` returns, as `await` does, and settles every running row of the job
-with the outcome, with no `resultPath`, in the order the job's requests registered the rows,
-whatever registry holds each row by then:
+with the outcome, in the order the job's requests registered the rows, whatever registry holds
+each row by then:
 
 | Value                                                                                                  | `status`      | `result`                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -232,10 +237,25 @@ whatever registry holds each row by then:
   settle `completed`, `failed`, or `cancelled`, its `result` saying which part.
 - Every settled row, whatever its `status`, `completed` included, is delivered as a background
   row is ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)).
-- pi-dent cuts no `result`: what `Task` `read` and `wait` return of a row without a `resultPath`
-  is [task-tool.md, `read`](task-tool.md#read)'s, and the task ledger stores no result text
-  ([task-ledger.md, ledger row](task-ledger.md#ledger-row)). A surface shows the row's display
-  label ([task-registry.md, task row](task-registry.md#task-row)).
+- pi-dent cuts no `result`: a row's `result` is the full text. A `result` longer than the length
+  above which a background `Agent` result is spilled
+  ([agent-tool.md, result contract](agent-tool.md#result-contract)) is spilled as that one is:
+  before it settles the row, pi-dent MUST write the full text verbatim, once, to the result spill
+  file `<safeTaskId>.result.md`, named from the row's task ID as that section names it, in the
+  agent directory ([agent-tool.md, child session](agent-tool.md#child-session)) of the row's
+  registering session ([event buses](#buses)), whatever registry holds the row by then, and MUST
+  settle the row with that file's path as its `resultPath`. Each spilled row of a job has its own
+  file. A row whose `result` is not longer has no `resultPath`.
+- When that write fails, pi-dent MUST settle the row without a `resultPath`, its `result` still
+  the full text, and MUST report one diagnostic
+  ([config-file.md, diagnostics](config-file.md#diagnostics)) with the message
+  `extension task <taskId>: cannot write the result file <path>: <error>`, `<taskId>` the row's
+  task ID, `<path>` the file's path, and `<error>` the `message` of the error the write threw, or
+  that error converted to a string when it carries no string `message`.
+- What `Task` `read` and `wait` return of a settled row, its `result` whole without a
+  `resultPath` and a preview with one, is [task-tool.md, `read`](task-tool.md#read)'s, and the
+  task ledger stores no result text ([task-ledger.md, ledger row](task-ledger.md#ledger-row)). A
+  surface shows the row's display label ([task-registry.md, task row](task-registry.md#task-row)).
 
 ### 4.4 Cancellation and stop grace {#cancellation}
 
@@ -318,7 +338,5 @@ session has started, the job table holds no job, so `live` is `false`.
 - The task ledger keeps an extension row's `label` and kind but not its `extension`, `key`, or
   counts.
 - The task feed ([task.md, task feed](task.md#task-feed)) carries no counts.
-- No cap bounds the size of an extension row's `result`, which `Task` `read` and `wait` place whole
-  in the model's context.
 - The task browser's details page shows no `result` text of an extension row
   ([task-browser.md, `script`, `bash`, and `extension`](task-browser.md#script-bash)).
