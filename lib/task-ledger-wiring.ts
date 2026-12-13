@@ -20,7 +20,13 @@ import {
   type LedgerTaskAmend,
   type TaskLedger,
 } from "./task-ledger.ts";
-import { AgentTaskRow, ScriptTaskRow, toolCallsOf, type TaskRow } from "./task-row.ts";
+import {
+  AgentTaskRow,
+  ExtensionTaskRow,
+  ScriptTaskRow,
+  toolCallsOf,
+  type TaskRow,
+} from "./task-row.ts";
 import { isPlainObject } from "./util.ts";
 import { formatUsage, type UsageSum } from "./usage.ts";
 
@@ -176,6 +182,9 @@ export class LedgerTap implements TaskObserver {
     if (link === undefined || typeof link.ref !== "string") return;
     if ("usage" in fields && row instanceof AgentTaskRow && row.usage !== undefined) {
       link.ledger.setTaskUsage(link.ref, row.usage, row.toolCalls ?? 0);
+    } else if ("usage" in fields && row instanceof ExtensionTaskRow && row.usage !== undefined) {
+      // An extension row's `tool_calls` stays null (specs/task-ledger.md#write-rules).
+      link.ledger.setTaskUsage(link.ref, row.usage);
     } else if ("toolCalls" in fields && row instanceof ScriptTaskRow) {
       link.ledger.setTaskToolCalls(link.ref, row.toolCalls);
     }
