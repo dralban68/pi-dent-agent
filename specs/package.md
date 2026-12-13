@@ -50,6 +50,8 @@ The package name is `pi-dent-agent`. The `pi` key of `package.json` holds the pa
 - A worker that transforms TypeScript MUST keep its on-disk transform cache in the session's own
   directory, and keep none when there is no session directory: a cache in a temporary folder
   other users can write would run whatever they place there.
+- A job worker of the extension task API is such a worker
+  ([extension-task-api.md, job worker](extension-task-api.md#worker)).
 
 ## 4. Bundled extensions {#bundled-extensions}
 
