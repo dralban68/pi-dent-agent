@@ -42,7 +42,6 @@ import {
   type TranscriptItem,
 } from "./session-transcript.ts";
 import { isPlainObject } from "./util.ts";
-import { typeStrippingOptions } from "./worker-options.ts";
 
 // ---------------------------------------------------------------------------
 // Constants and terms
@@ -1959,9 +1958,9 @@ class RegexEvaluator implements PatternEvaluator {
   private start(): Worker {
     const existing = this.worker;
     if (existing !== undefined) return existing;
-    const workerUrl = new URL("./search-worker.ts", import.meta.url);
-    const worker = new Worker(workerUrl, {
-      ...typeStrippingOptions(workerUrl),
+    // The JavaScript entry loads search-worker.ts (specs/package.md#installation).
+    const worker = new Worker(new URL("./worker-entry.mjs", import.meta.url), {
+      argv: [new URL("./search-worker.ts", import.meta.url).href],
       workerData: { pattern: this.pattern, flags: this.flags },
     });
     worker.on("message", (message: unknown) => {

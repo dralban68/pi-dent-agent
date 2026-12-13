@@ -6,7 +6,6 @@ import { toolDeclarations } from "./script-tool-types.ts";
 import { applySessionTmp } from "./session-tmp.ts";
 import { killTreeWindows, prefixBytes, signalGroup } from "./tool-common.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
-import { typeStrippingOptions } from "./worker-options.ts";
 
 /**
  * Script tool execution (specs/script-tool.md#execution-model and specs/script-tool.md#timeout-delivery): spawns one
@@ -356,9 +355,9 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
     // session tmp folder (specs/bash-tool.md#execution-model).
     const workerEnv: NodeJS.ProcessEnv = { ...process.env, ...req.extraEnv };
     applySessionTmp(workerEnv, req.extraEnv);
-    const workerUrl = new URL("./script-worker.ts", import.meta.url);
-    worker = new Worker(workerUrl, {
-      ...typeStrippingOptions(workerUrl),
+    // The JavaScript entry loads script-worker.ts (specs/package.md#installation).
+    worker = new Worker(new URL("./worker-entry.mjs", import.meta.url), {
+      argv: [new URL("./script-worker.ts", import.meta.url).href],
       workerData: {
         code: req.code,
         filename: req.filename,
