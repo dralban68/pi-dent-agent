@@ -355,8 +355,10 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
     // session tmp folder (specs/bash-tool.md#execution-model).
     const workerEnv: NodeJS.ProcessEnv = { ...process.env, ...req.extraEnv };
     applySessionTmp(workerEnv, req.extraEnv);
-    // The JavaScript entry loads script-worker.ts (specs/package.md#installation).
+    // The JavaScript entry loads script-worker.ts, with no inherited Node command-line options
+    // (specs/package.md#installation).
     worker = new Worker(new URL("./worker-entry.mjs", import.meta.url), {
+      execArgv: [],
       argv: [new URL("./script-worker.ts", import.meta.url).href],
       workerData: {
         code: req.code,
