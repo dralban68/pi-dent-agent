@@ -140,10 +140,17 @@ session (main or child)
 - Foreground delivery returns the result in the tool call. Background delivery returns a task ID;
   the tasks of one assistant message form a cohort, which gets a completion notification.
 - A running task row carries a progress projection, read by `Task` and the task browser. A
-  settled row can point at a file: a result spill (`Agent`) or an output file (`Script`, `Bash`).
+  settled row can point at a file: a result spill (`Agent`, or an extension task) or an output
+  file (`Script`, `Bash`).
 - When a task registry ends (with its attempt, its session, or a reload), running and unconsumed
-  rows move by adoption to the nearest live attaching task registry, each marked `orphan`; with no
-  live task registry to adopt them, the ending registry cancels them and warns with their task IDs.
+  rows move by adoption to the nearest live attaching task registry, each marked `orphan` and
+  named as adopted in its completion notification; with no live task registry to adopt them, the
+  ending registry cancels them and warns with their task IDs.
+- A child session's attempt waits for its holding rows: its running rows of every kind but
+  `extension`. A running extension task holds it only while a task of another kind in its cohort
+  still awaits their shared completion notification. Otherwise the attempt ends while the
+  extension job runs, and adoption hands the row, and its notification, to the dispatching
+  session; a child that needs the result calls `Task` `wait` first.
 - An extension task is a row of an extension job: the background work of another extension,
   started by a `register` request. Requests of one extension with the same job key join one job,
   each session of the task tree getting its own row; the job runs once, all its rows settle with

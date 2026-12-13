@@ -502,14 +502,29 @@ The child MUST run in-process on the pi SDK:
   warning channel of [tools](#tools), at most once per boot window per file, the reports of
   [bash-tool.md, execution model](bash-tool.md#execution-model) counting toward that limit. A
   project settings file that the child's trust leaves unread is not reported.
-- An `Agent` dispatch's attempt MUST NOT end while its task registry holds a running row. When a
-  model turn of the attempt ends with `stopReason` `stop` and such a row exists, the attempt
+- A holding row of an attempt is a running row of its task registry that is of a kind other than
+  `extension`, or that is an extension row whose cohort
+  ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)) holds an
+  unconsumed row of another kind: that row's completion notification is sent only once the
+  extension row has settled. An `Agent` dispatch's attempt MUST NOT end while its task registry
+  holds a holding row. When a
+  model turn of the attempt ends with `stopReason` `stop` and a holding row exists, the attempt
   waits; the completion notification of [task-registry.md, cohorts and completion notification](task-registry.md#cohorts) then
   triggers a further model turn of the child session, a notification turn, which belongs to the
-  same attempt. The attempt ends when a model turn ends with no running row and no completion
+  same attempt. The attempt ends when a model turn ends with no holding row and no completion
   notification awaiting a model turn. A model turn that ends with any other `stopReason`, a
   cancellation ([cancellation](#cancellation)), and a liveness expiry end the attempt at once. A `Fleet` query
   dispatch's attempt never waits.
+- A running extension row that is not a holding row MUST NOT delay the end of the attempt: an
+  attempt whose only running rows are such rows ends as an attempt with no running row does, with
+  no notification turn for them. When the attempt ends, its task registry's end adopts them,
+  running and unconsumed ([task-registry.md, registry end and adoption](task-registry.md#registry-end)):
+  their extension jobs go on ([extension-task-api.md, controller](extension-task-api.md#controller)),
+  and their completion notification is the adopting task registry's, so it reaches the adopting
+  session and never the child session. An extension row that settles before the attempt ends is
+  notified in the child session as a row of any other kind is. The attempt does not wait for
+  such a row's result: a child session that needs it waits for the row with `Task` `wait`
+  ([task-tool.md, `wait`](task-tool.md#wait)).
 - A dispatch MUST NOT settle, and a recovery attempt MUST NOT prompt, while a turn a Fleet delivery
   ([fleet-tool.md, delivery modes](fleet-tool.md#delivery-modes)) started is starting or running. While an attempt
   waits for such a turn, the turn is the attempt's: its model turns' usage, trace and terminal
@@ -591,6 +606,7 @@ The child MUST run in-process on the pi SDK:
   | `Bash`            | ``Before every `Bash` call, check the command: if it ends in `\| tail`, `\| head`, `\| grep` or `> file`, delete that ending. `Bash` already returns only the last 50 lines and saves the full output to a file the result names.``                                                                                                                                                                        |
   | `Skill`           | ``Load a `Skill` when the task matches one in `<available_skills>`.``                                                                                                                                                                                                                                                                                                                                      |
   | `Search`, `Agent` | ``Everything an agent you dispatched ran, printed, or said is in its transcript, not only its final message: `Search` `find` with `session` set to its task ID, or to its session file path for a resumed agent, then `get` the hit by its address. A bare `find` searches this session; use it before redoing work and after a summary replaced earlier turns. Never read session files through `Bash`.`` |
+  | `Task`            | ``Ending your turn does not wait for a background task that a tool other than `Agent`, `Script` or `Bash` started; your caller gets its completion instead. When you need its result, call `Task` `wait` with its task ID before your final message.``                                                                                                                                                     |
   | —                 | `Your final message (after all background tasks settle) is the result returned to the caller: make it complete, and claim only what you verified.`                                                                                                                                                                                                                                                         |
 
   `<dir>` is the child session's agent directory path.
@@ -616,12 +632,12 @@ The child MUST run in-process on the pi SDK:
   to it unless an environment override is valid. An unknown `agentLiveness` key follows the
   unknown-key rule ([config-file.md, format](config-file.md#format)). The idle deadline expires when the
   child session emits no event for `idleTimeoutMs`, and MUST NOT run while the attempt waits for a
-  running row; the absolute deadline bounds the whole attempt, waiting included. Expiry MUST yield
+  holding row; the absolute deadline bounds the whole attempt, waiting included. Expiry MUST yield
   `stopReason: "timeout"` and `failureCode: "timeout"`, cancel the child, and is never recovered
   ([recovery](#recovery)).
 
   > Note (non-normative): the idle deadline pauses while the attempt waits because a wait for
-  > running rows emits no child-session event by design; counting it would expire every
+  > holding rows emits no child-session event by design; counting it would expire every
   > attempt that waits on a long background task.
 
 - If an attempt completes without a retained session file at its `sessionPath`, it MUST settle as `failed` with `stopReason: "error"`, `failurePhase: "execution"`, and `failureCode: "execution-error"`.
