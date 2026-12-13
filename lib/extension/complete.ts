@@ -47,6 +47,8 @@ class Completion {
   answered = false;
   counted = false;
   waiting = true;
+  /** Whether its stream call has started. */
+  streaming = false;
   readonly job: CompletionJob;
   readonly request: CompletionRequest;
 
@@ -134,6 +136,10 @@ export class Completions {
       const at = this.queue.indexOf(completion);
       if (at >= 0) this.queue.splice(at, 1);
       this.forget(completion);
+    } else if (!completion.streaming) {
+      // Failed before its stream call: it stops counting now, not when its lookup or
+      // credentials return (specs/extension-task-api.md#complete).
+      this.release(completion);
     }
   }
 
@@ -175,20 +181,22 @@ export class Completions {
 
   private async run(completion: Completion): Promise<void> {
     const { timeout } = completion.request;
-    let streaming = false;
     const timer =
       timeout === undefined
         ? undefined
         : setTimeout(() => {
             completion.fail(`timed out after ${timeout} ms`);
             completion.abort.abort();
-            if (!streaming) this.release(completion);
+            if (!completion.streaming) this.release(completion);
           }, timeout);
     try {
       const prepared = await this.prepare(completion);
       if (prepared === undefined) return;
-      streaming = true;
+      completion.streaming = true;
       await this.stream(completion, prepared);
+    } catch (error) {
+      // What the registry read or the usage tally throws still answers the worker.
+      completion.fail(`provider error: ${errorText(error)}`);
     } finally {
       clearTimeout(timer);
       this.release(completion);
