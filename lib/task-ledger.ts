@@ -411,16 +411,16 @@ export class TaskLedger {
   }
 
   /**
-   * An assistant message was added to the row's `usage`: write its usage sum and `toolCalls`,
-   * whatever the status.
+   * An assistant message was added to the row's `usage`: write its usage sum and, for an `agent`
+   * row, its `toolCalls`, whatever the status; without `toolCalls`, `tool_calls` is left as it is.
    */
-  setTaskUsage(rowId: string, usage: UsageSum, toolCalls: number): void {
+  setTaskUsage(rowId: string, usage: UsageSum, toolCalls?: number): void {
     const at = this.now();
     const sum = { ...usage };
     this.write((db) => {
       db.prepare(
         `UPDATE tasks SET input = ?, output = ?, cache_read = ?, cache_write = ?, cost = ?, turns = ?,
-           tool_calls = ?, updated_at = ? WHERE row_id = ?`,
+           tool_calls = COALESCE(?, tool_calls), updated_at = ? WHERE row_id = ?`,
       ).run(
         sum.input,
         sum.output,
@@ -428,7 +428,7 @@ export class TaskLedger {
         sum.cacheWrite,
         sum.cost,
         sum.turns,
-        toolCalls,
+        toolCalls ?? null,
         at,
         rowId,
       );
@@ -882,14 +882,17 @@ function sessionRows(db: DatabaseSync, sessionId: string): LedgerFigureRow[] {
     .map(figureRowOf);
 }
 
-/** Count of dispatched `agent` rows and the usage sum of the `agent` rows given. */
+/**
+ * Count of dispatched `agent` rows and the usage sum of the `agent` and `extension` rows given
+ * (specs/task-ledger.md#derived-figures).
+ */
 function agentFiguresOf(rows: readonly LedgerFigureRow[]): LedgerAgentFigures {
   let usage = zeroUsageSum();
   let count = 0;
   for (const row of rows) {
-    if (row.kind !== "agent") continue;
+    if (row.kind !== "agent" && row.kind !== "extension") continue;
     usage = addUsage(usage, row.own);
-    if (row.dispatched) count += 1;
+    if (row.kind === "agent" && row.dispatched) count += 1;
   }
   return { count, usage };
 }
