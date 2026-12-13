@@ -43,7 +43,9 @@ The package name is `pi-dent-agent`. The `pi` key of `package.json` holds the pa
 - The host loads each entry as a separate extension, with its own factory call and tools.
 - Installed under a `node_modules` directory, where Node refuses to strip TypeScript types, every
   worker thread the package or its library dependencies start MUST still load its TypeScript
-  modules, with the types stripped as Node strips them elsewhere.
+  modules.
+- A worker thread of the package MUST start from a JavaScript module and without `execArgv`, so
+  that it also starts where the host itself runs in a worker thread.
 
 ## 4. Bundled extensions {#bundled-extensions}
 
