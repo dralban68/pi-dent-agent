@@ -56,6 +56,8 @@ export interface ExtensionTaskHost {
   tally?: ((usage: MessageUsage | undefined) => void) | undefined;
   /** Where job workers start from; tests replace it (specs/extension-task-api.md#worker). */
   seam?: WorkerSeam | undefined;
+  /** Where job workers start from, apart from the worker check; tests replace it. */
+  jobBootstrap?: URL | undefined;
 }
 
 interface Bus {
@@ -115,7 +117,7 @@ export class ExtensionTasks implements ChildBuses {
     const seam = host.seam ?? DEFAULT_WORKER_SEAM;
     this.check = new WorkerCheck(seam, (message) => host.report(message));
     this.jobs = new JobTable({
-      seam,
+      bootstrap: host.jobBootstrap ?? seam.bootstrap,
       report: (message) => host.report(message),
       tally: (usage) => host.tally?.(usage),
       modelRegistry: () => {

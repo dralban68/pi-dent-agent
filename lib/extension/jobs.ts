@@ -12,7 +12,7 @@ import { isPlainObject } from "../util.ts";
 import { type CancelFields, progressMessage, type RegisterFields } from "./checks.ts";
 import { type CompletionRegistry, Completions } from "./complete.ts";
 import { Job, type JobHost, type Outcome } from "./job.ts";
-import { errorText, startWorker, type WorkerSeam } from "./thread.ts";
+import { errorText, startWorker } from "./thread.ts";
 
 /** specs/extension-task-api.md#cancellation: how long a cancelled job has to settle. */
 const STOP_GRACE_MS = 1000;
@@ -38,7 +38,8 @@ export interface RowSite {
 
 /** What the job table needs of its extension instance. */
 export interface JobTableHost extends JobHost {
-  seam: WorkerSeam;
+  /** The bootstrap job workers start from (specs/extension-task-api.md#worker). */
+  bootstrap: URL;
   /** The main session's model registry, read at each completion (specs/extension-task-api.md#complete). */
   modelRegistry(): CompletionRegistry | undefined;
 }
@@ -160,7 +161,7 @@ export class JobTable {
     for (const { row, cwd } of job.rows) if (row.status === "running") ledgerDispatched(row, cwd);
     let worker: Worker;
     try {
-      worker = startWorker(this.host.seam, {
+      worker = startWorker(this.host.bootstrap, {
         kind: "job",
         module: job.module,
         input: job.input,

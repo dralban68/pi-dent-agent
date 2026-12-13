@@ -190,3 +190,26 @@ console.log(JSON.stringify(row.progress.map((entry) => entry.line)));`,
   );
   assert.equal(stdout, `${JSON.stringify(["captured", "captured err"])}\n`);
 });
+
+// specs/extension-task-api.md#settlement and specs/extension-task-api.md#job-end: a job whose
+// worker cannot be created fails at its start, and its onEnd says it never started.
+test("a job whose worker cannot be created fails with the creation's error, and its onEnd tells it never started", async () => {
+  const h = await readyHarness({ jobBootstrap: new URL("https://example.invalid/job-worker.mjs") });
+  const ends: unknown[] = [];
+  const { taskId } = h.register({ onEnd: (end: unknown) => ends.push(end) });
+  const row = h.registry.get(String(taskId));
+  await until(() => ends.length === 1, "onEnd");
+  assert.equal(row?.status, "failed");
+  assert.match(
+    String(row?.result),
+    /^Extension task could not start: The URL must be of scheme file/,
+  );
+  assert.deepEqual(ends, [
+    { status: "failed", result: row?.result, started: false, terminated: false },
+  ]);
+  assert.deepEqual(h.emit({ action: "find", extension: "web-fetch", key: "k" }), {
+    ok: true,
+    live: false,
+    stopping: false,
+  });
+});
