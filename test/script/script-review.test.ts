@@ -224,39 +224,48 @@ test("console: the captured console has the full Node surface", async () => {
 test("output: nothing arriving after settlement lands after the exit block", async () => {
   const f = makeFixture();
   try {
-    // Output (under the 1 MiB cap in total) floods the port in bursts for 4 s
-    // while the 500 ms timeout settles the run; chunks delivered after the
-    // suffix was appended used to land after `--- exited ...` in the output
-    // file. The bursts span the timeout however late the worker starts.
+    // Output (under the 1 MiB cap in total) floods the port in one burst, and
+    // the run is killed as soon as its first lines arrive, the rest of the
+    // burst still in flight; chunks delivered after the suffix was appended
+    // used to land after `--- exited ...` in the output file.
+    // Why: a timeout cannot settle this run: its deadline counts from the
+    // worker's creation, so a worker slow to start is settled with no output.
+    // The interval keeps the worker alive until the kill, however late it is.
     const r = await call(f, {
       background: true,
-      timeout: 500,
-      code: `for (let n = 0; n < 40; n++) { for (let i = 0; i < 10000; i++) console.log("t"); await new Promise((r) => setTimeout(r, 100)); } await new Promise(() => {});`,
+      code: `for (let i = 0; i < 100000; i++) console.log("t"); setInterval(() => {}, 1000); await new Promise(() => {});`,
     });
     const details = r.details as Record<string, unknown>;
     assert.equal(details.background, true);
     const taskId = details.taskId as string;
     assert.ok(taskId);
-    // Wait for the settlement itself, not a fixed time: under load it is late.
+    const running = f.registry.get(taskId);
+    assert.ok(running);
     const deadline = Date.now() + 30000;
+    // Why: the first line can arrive alone, well before the burst is under way.
+    while (running.progress.length < 100 && Date.now() < deadline) {
+      await new Promise((res) => setImmediate(res));
+    }
+    assert.ok(running.progress.length >= 100, "the script printed too little within 30 s");
+    f.registry.cancel(running);
     while (f.registry.get(taskId)?.status === "running" && Date.now() < deadline) {
-      await new Promise((res) => setTimeout(res, 50));
+      await new Promise((res) => setImmediate(res));
     }
     const row = f.registry.get(taskId);
     assert.ok(row);
-    assert.notEqual(row.status, "running");
-    // Let any chunk still in flight after the settlement arrive.
+    assert.equal(row.status, "cancelled", row.result?.slice(-600));
+    // Let any chunk still in flight after the settlement arrive. Why: no event
+    // marks the last one; a wait too short only weakens the check, never fails it.
     await new Promise((res) => setTimeout(res, 500));
     const out = readFileSync(details.outputPath as string, "utf8");
     const exitIndex = out.lastIndexOf("--- exited");
     assert.ok(exitIndex >= 0, `no exit block in output: ${out.slice(0, 200)}`);
-    const tail = out.slice(out.indexOf("\n", exitIndex));
-    assert.doesNotMatch(
-      tail,
-      /^t$/m,
+    assert.match(
+      out.slice(exitIndex),
+      /^--- exited killed in \d+ms ---$/,
       `output landed after the exit block: ${out.slice(exitIndex, exitIndex + 400)}`,
     );
-    assert.match(out, /\nt\n/);
+    assert.match(out.slice(0, exitIndex), /^t$/m);
   } finally {
     f.cleanup();
   }
