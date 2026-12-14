@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { cleanupRoots, harness } from "./support.ts";
+import { cleanupRoots, harness, ownSessionDir } from "./support.ts";
 import { FILTERS, layoutOf, oracle, paged, paramsOf, unusableDb } from "./oracle-support.ts";
 
 /**
@@ -9,7 +9,12 @@ import { FILTERS, layoutOf, oracle, paged, paramsOf, unusableDb } from "./oracle
  * filters, orders, branches, index states and page sizes, one test per scope.
  */
 
-after(cleanupRoots);
+const restoreEnv = ownSessionDir();
+
+after(() => {
+  restoreEnv();
+  cleanupRoots();
+});
 
 for (const scope of ["session", "tree", "project", "project-trees"]) {
   test(`the oracle and find agree over the matrix in scope ${scope}: filters, orders, branches, paging, index states`, async () => {
