@@ -35,13 +35,13 @@ The parameter schema is a JSON object schema; every object in it has `additional
 | ----------------------------------- | -------- | ------------------------------------------------------------------ |
 | `questions`                         | object[] | Required. The questions, in the order they are shown and answered. |
 | `questions[].question`              | string   | Required. The question text.                                       |
-| `questions[].header`                | string   | Required. A short label naming the question.                       |
+| `questions[].header`                | string   | Required. A short label naming the question; `maxLength` 20.       |
 | `questions[].options`               | object[] | Required. The options the user chooses from, in display order.     |
 | `questions[].options[].label`       | string   | Required. The option's name, returned when the user chooses it.    |
 | `questions[].options[].description` | string   | Required. What choosing the option means.                          |
 | `questions[].multiSelect`           | boolean? | `true` lets the user choose several options. Default `false`.      |
 
-The schema constrains types and admitted properties only. The host validates arguments against it
+The schema constrains types and admitted properties, and the `header` length. The host validates arguments against it
 before execution and rejects a violation with its own error text ([task.md, task kinds](task.md#task-kinds)).
 Every string of the call is used with leading and trailing white space removed, in the checks of
 [validation](#validation), in the question panel, in the dialogs, and in the result; the trimmed string is the
@@ -64,7 +64,7 @@ question.
 | 2   | `question` is empty                                                                                                                          | `question <i>: question must be a non-empty string`                        |
 | 3   | `question` is not one line                                                                                                                   | `question <i>: question must be one line`                                  |
 | 4   | `header` is empty                                                                                                                            | `question <i>: header must be a non-empty string`                          |
-| 5   | `header` is not one line or is longer than 12 characters                                                                                     | `question <i>: header must be one line of at most 12 characters`           |
+| 5   | `header` is not one line or is longer than 20 characters                                                                                     | `question <i>: header must be one line of at most 20 characters`           |
 | 6   | `options` holds fewer than 2 or more than 4 items                                                                                            | `question <i>: options must hold 2 to 4 options`                           |
 | 7   | `label` is empty                                                                                                                             | `question <i> option <j>: label must be a non-empty string`                |
 | 8   | `label` is not one line or is longer than 60 characters                                                                                      | `question <i> option <j>: label must be one line of at most 60 characters` |
@@ -96,7 +96,7 @@ Each schema property carries this `description`:
 | ----------------------------------- | -------------------------------------------------------------------- |
 | `questions`                         | `1 to 4 questions, asked together.`                                  |
 | `questions[].question`              | `The question, one line, ending with a question mark.`               |
-| `questions[].header`                | `A label of at most 12 characters naming the question, e.g. "Auth".` |
+| `questions[].header`                | `A label of at most 20 characters naming the question, e.g. "Auth".` |
 | `questions[].options`               | `2 to 4 distinct options; "Other" is added automatically.`           |
 | `questions[].options[].label`       | `The option, 1 to 5 words, at most 60 characters.`                   |
 | `questions[].options[].description` | `One line on what choosing this option means.`                       |

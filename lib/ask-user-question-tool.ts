@@ -63,7 +63,7 @@ export const ASK_USER_PROMPT_SNIPPET =
 const ASK_USER_PARAMETER_DESCRIPTIONS = {
   questions: "1 to 4 questions, asked together.",
   question: "The question, one line, ending with a question mark.",
-  header: 'A label of at most 12 characters naming the question, e.g. "Auth".',
+  header: 'A label of at most 20 characters naming the question, e.g. "Auth".',
   options: '2 to 4 distinct options; "Other" is added automatically.',
   label: "The option, 1 to 5 words, at most 60 characters.",
   description: "One line on what choosing this option means.",
@@ -87,7 +87,7 @@ const askOptionSchema = Type.Object(
 const askQuestionSchema = Type.Object(
   {
     question: Type.String({ description: DESCRIPTIONS.question }),
-    header: Type.String({ description: DESCRIPTIONS.header }),
+    header: Type.String({ description: DESCRIPTIONS.header, maxLength: 20 }),
     options: Type.Array(askOptionSchema, { description: DESCRIPTIONS.options }),
     multiSelect: Type.Optional(Type.Boolean({ description: DESCRIPTIONS.multiSelect })),
   },
@@ -145,10 +145,10 @@ export function validateAskQuestions(params: unknown): AskValidation {
     if (header === "") {
       return { ok: false, error: `question ${i}: header must be a non-empty string` };
     }
-    if (!isOneLine(header) || header.length > 12) {
+    if (!isOneLine(header) || header.length > 20) {
       return {
         ok: false,
-        error: `question ${i}: header must be one line of at most 12 characters`,
+        error: `question ${i}: header must be one line of at most 20 characters`,
       };
     }
     const rawOptions = Array.isArray(raw.options) ? raw.options : [];

@@ -115,10 +115,10 @@ test("check 4: the header is not empty", () => {
   assert.equal(errorOf([okQuestion({ header: " " })]), expected(4));
 });
 
-test("check 5: the header is one line of at most 12 characters", () => {
-  assert.equal(errorOf([okQuestion({ header: "1234567890123" })]), expected(5));
+test("check 5: the header is one line of at most 20 characters", () => {
+  assert.equal(errorOf([okQuestion({ header: "123456789012345678901" })]), expected(5));
   assert.equal(errorOf([okQuestion({ header: "a\nb" })]), expected(5));
-  assert.equal(errorOf([okQuestion({ header: "123456789012" })]), "");
+  assert.equal(errorOf([okQuestion({ header: "12345678901234567890" })]), "");
 });
 
 test("check 6: the question holds 2 to 4 options", () => {
@@ -212,7 +212,7 @@ test("check 1 runs before every other check", () => {
 
 test("checks 2 to 6 of a question run before its option checks", () => {
   assert.equal(
-    errorOf([okQuestion({ header: "1234567890123", options: [option("OAuth")] })]),
+    errorOf([okQuestion({ header: "123456789012345678901", options: [option("OAuth")] })]),
     expected(5),
   );
   assert.equal(errorOf([okQuestion({ options: [option("")] })]), expected(6));
@@ -246,7 +246,7 @@ test("every check of a question runs before the next question's checks", () => {
     `question 1 option 2: duplicate label "OAuth"`,
   );
   assert.equal(
-    errorOf([okQuestion({ header: "1234567890123" }), okQuestion({ question: "" })]),
+    errorOf([okQuestion({ header: "123456789012345678901" }), okQuestion({ question: "" })]),
     expected(5),
   );
 });
