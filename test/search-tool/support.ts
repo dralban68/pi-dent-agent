@@ -68,6 +68,23 @@ export function tempDir(prefix = "search-tool-"): string {
   return path;
 }
 
+/**
+ * Give this process a session directory of its own, as a running session has, so that each
+ * regular-expression worker reads its TypeScript transform from that directory's cache instead of
+ * transforming again (specs/package.md#installation). Returns the call that restores the environment.
+ *
+ * Why: a `find` call with a regular expression starts one worker, and a file that makes hundreds
+ * of such calls spends most of its time in uncached transforms where no session directory is set.
+ */
+export function ownSessionDir(): () => void {
+  const before = process.env.PI_DENT_SESSION_DIR;
+  process.env.PI_DENT_SESSION_DIR = tempDir("search-tool-session-");
+  return () => {
+    if (before === undefined) delete process.env.PI_DENT_SESSION_DIR;
+    else process.env.PI_DENT_SESSION_DIR = before;
+  };
+}
+
 /** The instant every fixture entry is relative to. */
 export const START = Date.UTC(2026, 0, 1, 0, 0, 0);
 

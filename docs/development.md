@@ -112,11 +112,11 @@ they miss.
     (`gh run view <run-id> --log | rg "staged|npm notice"`) first. "Your package is being
     processed" means keep waiting; `is staged on npm and waits for approval` means the owner
     approves (`npm stage list pi-dent-agent`).
-- `pnpm check` inside the run can fail on a machine-timeout, most often
-  `test/search-tool/oracle-matrix.test.ts` timing out at its 30 s limit, while the same suite
-  passes locally. Rerun the run (`gh run rerun <run-id>`) before treating the failure as real,
-  and rerun once more if it fails the same way again. Fix the check in a new worktree only when
-  the failure repeats on the third attempt.
+- `pnpm check` inside the run can fail on a machine-timeout: a test hitting its 30 s limit while
+  the same suite passes locally. Rerun the run (`gh run rerun <run-id>`) once before treating the
+  failure as real; when the same test times out again, fix it in a new worktree. A test that is
+  slow only on CI often depends on `PI_DENT_SESSION_DIR`, which a pi session sets and CI does
+  not: reproduce by running the test file under `env -u PI_DENT_SESSION_DIR`.
 - npm may stage the publish instead of releasing it: the run then ends with the warning
   `<name>@<version> is staged on npm and waits for approval`. The owner approves it
   (`npm stage list pi-dent-agent`, logged in as the package owner); only then does `npm view`
