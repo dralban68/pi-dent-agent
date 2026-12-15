@@ -159,7 +159,7 @@ test("a completion resolves with its text, stop reason and message, and its usag
 });
 
 // specs/extension-task-api.md#complete: every other answer rejects.
-test("a completion rejects for a missing model, failed credentials, a provider error, and an aborted message", async () => {
+test("a completion rejects for a missing model, failed credentials, a provider error, an aborted message, and an unsendable message", async () => {
   const h = await readyHarness();
   let auth: unknown = { ok: true };
   const { registry, calls } = models(async () => auth);
@@ -189,7 +189,13 @@ test("a completion rejects for a missing model, failed credentials, a provider e
     end(must(calls.at(-1)));
     assert.equal((await answer(remote, id)).message, error);
   }
-  assert.equal(row.usage?.turns, 3, "each final message counts, whatever its answer");
+  // Why: the structured clone refuses a function field of the final message, the answer's failure.
+  id += 1;
+  remote.send({ do: "complete", id, request });
+  await until(() => calls.length === id - 2, "the stream call");
+  must(calls.at(-1)).end(message("stop", { extra: () => 1 }));
+  assert.match(String((await answer(remote, id)).message), /^unsendable message: ./);
+  assert.equal(row.usage?.turns, 4, "each final message counts, whatever its answer");
   await h.tasks.sessionEnded();
   remote.close();
 });

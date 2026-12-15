@@ -94,7 +94,7 @@ export class Job implements CompletionJob {
     return this.rows.filter((entry) => entry.row.status === "running");
   }
 
-  // specs/extension-task-api.md#gaps
+  /** specs/extension-task-api.md#complete */
   answer(id: number, answer: CompletionAnswer): void {
     const worker = this.worker;
     if (worker === undefined) return;
@@ -105,7 +105,7 @@ export class Job implements CompletionJob {
         type: "answer",
         id,
         ok: false,
-        error: `provider error: ${errorText(error)}`,
+        error: `unsendable message: ${errorText(error)}`,
       });
     }
   }
