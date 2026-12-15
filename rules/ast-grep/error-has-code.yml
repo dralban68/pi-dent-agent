@@ -6,9 +6,8 @@ files:
 message: An Error whose failure a program receives carries no code. Build it with codedError. See specs/AGENTS.md, Differences.
 note: >-
   specs/AGENTS.md, Differences: a failure a program receives carries a code. The worker builds
-  every rejection of complete with codedError, which sets the code (and a detail when given).
-  The cancel reason and the progress TypeErrors, which the spec has not coded yet, carry an
-  ast-grep-ignore comment.
+  every failure with codedError, which sets the code (and a detail when given) and takes the
+  error's constructor; the job's abort reason too.
 constraints:
   E:
     regex: ^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError)$

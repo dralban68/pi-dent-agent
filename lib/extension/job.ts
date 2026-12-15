@@ -7,7 +7,7 @@ import { SPILL_THRESHOLD, type TaskRegistry } from "../registry.ts";
 import type { ExtensionTaskRow, SettleStatus, TaskCounts, TaskRow } from "../task-row.ts";
 import { addMessage, type MessageUsage } from "../usage.ts";
 import { safeName } from "../util.ts";
-import type { JobOutput, OnEnd, ProgressUpdate, RegisterFields } from "./checks.ts";
+import type { JobOutput, OnEnd, OutcomeCode, ProgressUpdate, RegisterFields } from "./checks.ts";
 import { type CompletionAnswer, completionFailure, type CompletionJob } from "./complete.ts";
 import { StreamLines } from "./output.ts";
 import { errorText } from "./thread.ts";
@@ -26,6 +26,8 @@ export interface JobRow {
 export interface Outcome {
   status: SettleStatus;
   result: string;
+  /** specs/extension-task-api.md#job-end */
+  code?: OutcomeCode | undefined;
 }
 
 export interface JobHost {
@@ -160,7 +162,11 @@ export class Job implements CompletionJob {
   private settleRows(outcome: Outcome): void {
     for (const entry of this.running()) {
       const resultPath = this.spill(entry, outcome.result);
-      entry.registry.settle(entry.row, { ...outcome, resultPath });
+      entry.registry.settle(entry.row, {
+        status: outcome.status,
+        result: outcome.result,
+        resultPath,
+      });
     }
   }
 

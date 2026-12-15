@@ -41,9 +41,10 @@ test("an unknown action is refused, and the result replaces the value it held", 
   const h = harness();
   assert.deepEqual(h.emit({ action: "list", result: { ok: true } }), {
     ok: false,
+    code: "unknown-action",
     error: ACTION_ERROR,
   });
-  assert.deepEqual(h.emit({}), { ok: false, error: ACTION_ERROR });
+  assert.deepEqual(h.emit({}), { ok: false, code: "unknown-action", error: ACTION_ERROR });
 });
 
 // specs/extension-task-api.md#channel: the version this one replaces gets no result.
@@ -89,7 +90,11 @@ test("register answers the first failing check and registers nothing", async () 
     [{ onEnd: "no" }, "onEnd must be a function"],
   ];
   for (const [fields, error] of cases) {
-    assert.deepEqual(h.register(fields), { ok: false, error }, String(Object.keys(fields)));
+    assert.deepEqual(
+      h.register(fields),
+      { ok: false, code: "invalid-request", error },
+      String(Object.keys(fields)),
+    );
   }
   // A cyclic input is cloned, not refused.
   assert.equal(h.register({ input: cyclic, key: "cyclic" }).ok, true);
@@ -102,15 +107,23 @@ test("register is refused before the main session started, while the check is pe
   const h = harness();
   assert.deepEqual(h.register({}), {
     ok: false,
+    code: "registry-not-live",
     error: "task registry is not live: the session has not started",
+    detail: "the session has not started",
   });
   h.start();
-  assert.deepEqual(h.register({}), { ok: false, error: "job workers are not checked yet" });
+  assert.deepEqual(h.register({}), {
+    ok: false,
+    code: "workers-pending",
+    error: "job workers are not checked yet",
+  });
   await h.ready();
   await h.tasks.sessionEnded();
   assert.deepEqual(h.register({}), {
     ok: false,
+    code: "registry-not-live",
     error: "task registry is not live: the session has ended",
+    detail: "the session has ended",
   });
   assert.deepEqual(h.registry.list(), []);
 });
@@ -180,10 +193,12 @@ test("find checks extension then a required key", () => {
   const h = harness();
   assert.deepEqual(h.emit({ action: "find", extension: "X", key: 1 }), {
     ok: false,
+    code: "invalid-request",
     error: "invalid extension name",
   });
   assert.deepEqual(h.emit({ action: "find", extension: "web-fetch" }), {
     ok: false,
+    code: "invalid-request",
     error: "key must be a non-empty string",
   });
   assert.deepEqual(h.emit({ action: "find", extension: "web-fetch", key: "k" }), {
@@ -260,7 +275,11 @@ test("cancel answers the first failing check", () => {
     ],
   ];
   for (const [fields, error] of cases) {
-    assert.deepEqual(h.emit({ action: "cancel", ...fields }), { ok: false, error });
+    assert.deepEqual(h.emit({ action: "cancel", ...fields }), {
+      ok: false,
+      code: "invalid-request",
+      error,
+    });
   }
   assert.deepEqual(h.emit({ action: "cancel", extension: "web-fetch", key: "k" }), {
     ok: true,
@@ -280,7 +299,10 @@ test("cancel by key or by taskId cancels the job with its reason, control charac
     h.emit({ action: "cancel", extension: "web-fetch", key: "a", reason: "user\u0007 quit" }),
     { ok: true, cancelled: true },
   );
-  assert.equal((await a.next("aborted")).message, "user quit");
+  const firstAbort = await a.next("aborted");
+  assert.equal(firstAbort.message, "user quit");
+  assert.equal(firstAbort.code, "aborted");
+  assert.equal(firstAbort.hasDetail, false);
   assert.deepEqual(h.emit({ action: "cancel", extension: "other", taskId: second.taskId }), {
     ok: true,
     cancelled: false,
@@ -289,7 +311,10 @@ test("cancel by key or by taskId cancels the job with its reason, control charac
     ok: true,
     cancelled: true,
   });
-  assert.equal((await b.next("aborted")).message, "cancelled by its extension");
+  const secondAbort = await b.next("aborted");
+  assert.equal(secondAbort.message, "cancelled by its extension");
+  assert.equal(secondAbort.code, "aborted");
+  assert.equal(secondAbort.hasDetail, false);
   await until(() => h.registry.list().every((row) => row.status !== "running"), "settled rows");
   assert.deepEqual(
     h.registry.list().map((row) => [row.status, row.result]),

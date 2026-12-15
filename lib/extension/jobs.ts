@@ -7,9 +7,14 @@
 import type { Worker } from "node:worker_threads";
 import type { TaskRegistry } from "../registry.ts";
 import { ledgerDispatched } from "../task-ledger-wiring.ts";
-import type { CancelCause, ExtensionTaskRow, TaskRow } from "../task-row.ts";
+import type { CancelCause, ExtensionTaskRow, SettleStatus, TaskRow } from "../task-row.ts";
 import { isPlainObject } from "../util.ts";
-import { type CancelFields, progressMessage, type RegisterFields } from "./checks.ts";
+import {
+  type CancelFields,
+  isOutcomeCode,
+  progressMessage,
+  type RegisterFields,
+} from "./checks.ts";
 import { type CompletionRegistry, Completions } from "./complete.ts";
 import { Job, type JobHost, type Outcome } from "./job.ts";
 import { errorText, startWorker } from "./thread.ts";
@@ -23,6 +28,47 @@ const CAUSE_TEXT: Record<CancelCause, string> = {
   browser: "killed by the user from the task browser",
   end: "its task registry ended",
 };
+
+/** The outcomes pi-dent's main thread makes (specs/extension-task-api.md#settlement, specs/extension-task-api.md#cancellation). */
+type MadeCode =
+  | "start-failed"
+  | "worker-failed"
+  | "worker-exited"
+  | "stop-timeout"
+  | "cancelled-before-start";
+
+const MADE_OUTCOME: Record<
+  MadeCode,
+  { status: SettleStatus; result: (subject: string) => string }
+> = {
+  "start-failed": {
+    status: "failed",
+    result: (error) => `Extension task could not start: ${error}`,
+  },
+  "worker-failed": {
+    status: "failed",
+    result: (error) => `Extension task worker failed: ${error}`,
+  },
+  "worker-exited": {
+    status: "failed",
+    result: (code) => `Extension task worker exited before it settled (code ${code})`,
+  },
+  "stop-timeout": {
+    status: "cancelled",
+    result: (reason) =>
+      `Extension task did not stop within ${STOP_GRACE_MS} ms of cancellation: ${reason}`,
+  },
+  "cancelled-before-start": {
+    status: "cancelled",
+    result: (reason) => `Extension task cancelled before it started: ${reason}`,
+  },
+};
+
+/** An outcome pi-dent makes, with its code (specs/extension-task-api.md#settlement). */
+function madeOutcome(code: MadeCode, subject: string): Outcome {
+  const { status, result } = MADE_OUTCOME[code];
+  return { status, result: result(subject), code };
+}
 
 export interface RowSite {
   registry: TaskRegistry;
@@ -41,9 +87,12 @@ export interface JobTableHost extends JobHost {
   modelRegistry(): CompletionRegistry | undefined;
 }
 
-function isOutcome(status: unknown, result: unknown): Outcome | undefined {
+function isOutcome(status: unknown, result: unknown, code: unknown): Outcome | undefined {
   if (status !== "completed" && status !== "failed" && status !== "cancelled") return;
-  return typeof result === "string" ? { status, result } : undefined;
+  if (typeof result !== "string") return;
+  const outcome: Outcome = { status, result };
+  if (isOutcomeCode(code)) outcome.code = code;
+  return outcome;
 }
 
 export class JobTable {
@@ -165,26 +214,17 @@ export class JobTable {
         cacheDir: job.rows[0]?.agentDir,
       });
     } catch (error) {
-      job.settle({
-        status: "failed",
-        result: `Extension task could not start: ${errorText(error)}`,
-      });
+      job.settle(madeOutcome("start-failed", errorText(error)));
       this.leave(job);
       return;
     }
     job.worker = worker;
     worker.on("message", (message: unknown) => this.heard(job, message));
     worker.on("error", (error) => {
-      this.stopped(job, {
-        status: "failed",
-        result: `Extension task worker failed: ${errorText(error)}`,
-      });
+      this.stopped(job, madeOutcome("worker-failed", errorText(error)));
     });
     worker.on("exit", (code) => {
-      this.stopped(job, {
-        status: "failed",
-        result: `Extension task worker exited before it settled (code ${code})`,
-      });
+      this.stopped(job, madeOutcome("worker-exited", String(code)));
       this.leave(job);
     });
   }
@@ -216,7 +256,7 @@ export class JobTable {
         if (typeof id === "number") this.completions.abortOne(job, id);
         return;
       case "outcome": {
-        const outcome = isOutcome(message.status, message.result);
+        const outcome = isOutcome(message.status, message.result, message.code);
         if (outcome !== undefined) this.stopped(job, outcome);
         return;
       }
@@ -253,10 +293,7 @@ export class JobTable {
     if (!this.jobs.has(job) || job.reason !== undefined) return;
     job.reason = reason;
     if (!job.workerStarted) {
-      job.settle(
-        { status: "cancelled", result: `Extension task cancelled before it started: ${reason}` },
-        true,
-      );
+      job.settle(madeOutcome("cancelled-before-start", reason), true);
       this.leave(job);
       return;
     }
@@ -265,10 +302,7 @@ export class JobTable {
     if (job.ended !== undefined) return;
     job.grace = setTimeout(() => {
       if (job.ended !== undefined) return;
-      job.settle({
-        status: "cancelled",
-        result: `Extension task did not stop within ${STOP_GRACE_MS} ms of cancellation: ${reason}`,
-      });
+      job.settle(madeOutcome("stop-timeout", reason));
       job.terminated = true;
       this.completions.abortJob(job);
       void job.worker?.terminate();
@@ -304,6 +338,7 @@ export class JobTable {
       const value: unknown = onEnd({
         status: ended.status,
         result: ended.result,
+        ...(ended.code === undefined ? {} : { code: ended.code }),
         started: job.ran,
         terminated: job.terminated,
       });
