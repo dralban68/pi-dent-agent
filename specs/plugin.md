@@ -421,9 +421,9 @@ in the extension's own boot reads it.
 - `cwd` is the `<cwd>` of [config-file.md, layers](config-file.md#layers), and the expansion of
   `${project.root}` ([config-file.md, value substitution](config-file.md#value-substitution)); `env.<NAME>` reads the
   environment of the calling process at the call. The function MUST throw an `Error` with the
-  message `readPluginInventory: cwd must be an absolute path` when `cwd` is not a string naming
-  an absolute path, and MUST throw in no other case: every other failure is a diagnostic of the
-  inventory.
+  message `readPluginInventory: cwd must be an absolute path` and the code `invalid-cwd` when
+  `cwd` is not a string naming an absolute path, and MUST throw in no other case: every other
+  failure is a diagnostic of the inventory.
 - Every call MUST read the layers and the plugin directories anew. It MUST NOT read, create, or
   change a boot snapshot ([config-file.md, snapshot](config-file.md#snapshot)), and MUST NOT report a
   diagnostic through the host ([config-file.md, diagnostics](config-file.md#diagnostics)): its diagnostics
@@ -629,7 +629,6 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
 
 ## 16. Specification gaps {#gaps}
 
-- The `cwd` check of [plugin inventory](#plugin-inventory) carries no `code` yet ([specs/AGENTS.md](AGENTS.md)).
 - A plugin command whose frontmatter fails to parse is registered without a description and
   without a diagnostic ([slash commands](#slash-commands)), so the plugin inventory cannot tell it from a command that
   declares no description.
