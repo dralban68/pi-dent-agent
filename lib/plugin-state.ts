@@ -49,11 +49,8 @@ export class PluginStateError extends Error {
 export interface PluginStateTarget {
   namespace: string;
   scope: PluginStateScope;
-  /** Required (and must be absolute) when `scope === "workspace"`. */
   workspaceRoot?: string;
-  /** Optional override for user-scope base directory (defaults to PI_DENT_STATE_DIR or ~/.pi/pi-dent). */
   userStateRoot?: string;
-  /** Optional override for lock acquisition timeout in ms (default 5000). */
   lockTimeoutMs?: number;
 }
 
@@ -65,7 +62,6 @@ export interface PluginStatePaths {
 }
 
 export interface PluginStateWatcher {
-  /** Resolves once the watcher has taken its initial snapshot. */
   readonly ready: Promise<void>;
   close(): void;
 }
@@ -79,7 +75,6 @@ interface ActiveWatcherEntry {
   refresh: () => Promise<void>;
 }
 
-/** Active in-process watchers keyed by `storeFile` so own-process writes notify immediately. */
 const inProcessWatchers = new Map<string, Set<ActiveWatcherEntry>>();
 
 function byCodeUnit(a: string, b: string): number {
@@ -215,7 +210,6 @@ async function ensureStoreParentAndGitignore(paths: PluginStatePaths): Promise<v
   }
 }
 
-/** Ensure the per-plugin `data/` directory exists and return its absolute path (scripts only). */
 export function ensurePluginStateDataDir(target: PluginStateTarget): string {
   const paths = pluginStatePaths(target);
   ensureStoreParentAndGitignoreSync(paths);
@@ -317,13 +311,13 @@ async function withStoreLock<T>(
             await unlink(lockPath);
             // ast-grep-ignore: no-empty-catch -- another process removed the stale lock first
           } catch {
-            // Another process removed it first.
+            // Why: another process may remove the lock first.
           }
           continue;
         }
       } catch (statError) {
         if (errorCode(statError) === "ENOENT") {
-          // Lock disappeared between open and stat; retry immediately.
+          // Why: the lock may vanish between open and stat, so the retry is immediate.
           continue;
         }
         throw statError;
@@ -344,9 +338,7 @@ async function withStoreLock<T>(
     try {
       await unlink(lockPath);
       // ast-grep-ignore: no-empty-catch -- a lock left behind is taken over once stale
-    } catch {
-      // Best effort.
-    }
+    } catch {}
   }
 }
 
@@ -370,14 +362,11 @@ async function writeStoreAtomic(
     try {
       await unlink(tmpPath);
       // ast-grep-ignore: no-empty-catch -- temporary file cleanup; the write error is rethrown
-    } catch {
-      // Best effort.
-    }
+    } catch {}
     throw error;
   }
 }
 
-/** Await every in-process watcher of `storeFile`; none when the store has no watcher. */
 async function eachInProcessWatcher(
   storeFile: string,
   awaiter: (entry: ActiveWatcherEntry) => Promise<void>,
@@ -407,7 +396,6 @@ export async function readPluginStateEntry(
   return { found: true, value: entries[validKey] };
 }
 
-/** Read one key from a plugin state store; returns `defaultValue` by identity when absent. */
 export async function getPluginState(
   target: PluginStateTarget,
   key: string,
@@ -589,19 +577,17 @@ export function watchPluginState(
         try {
           watcher.close();
           // ast-grep-ignore: no-empty-catch -- teardown: closing a watcher that already failed
-        } catch {
-          // Best effort.
-        }
+        } catch {}
         if (fsWatcher === watcher) fsWatcher = undefined;
       });
       fsWatcher = watcher;
       // ast-grep-ignore: no-empty-catch -- the poll covers a directory fs.watch cannot watch
     } catch {
-      // Directory may have vanished; poll will retry.
+      // Why: the directory may vanish before the poll reads it; the poll retries.
     }
   };
 
-  // Take the initial snapshot asynchronously so watch start never blocks the event loop.
+  // Why: the initial snapshot is async, so starting a watch never blocks the event loop.
   const ready = triggerRefresh();
   attachFsWatch();
   const poll = setInterval(() => {
@@ -629,9 +615,7 @@ export function watchPluginState(
         try {
           fsWatcher.close();
           // ast-grep-ignore: no-empty-catch -- teardown: watcher close
-        } catch {
-          // Best effort.
-        }
+        } catch {}
         fsWatcher = undefined;
       }
       const set = inProcessWatchers.get(paths.storeFile);

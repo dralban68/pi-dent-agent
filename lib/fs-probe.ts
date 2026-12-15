@@ -15,10 +15,6 @@ export function realPath(path: string): string {
   }
 }
 
-/**
- * A path's `stat`, or none when the path does not exist or cannot be examined; the
- * dispatch caller reports none as its pre-start rejection.
- */
 export function statOrUndefined(path: string): Stats | undefined {
   try {
     return statSync(path);
@@ -41,13 +37,8 @@ export function mayBeFile(path: string): boolean {
   }
 }
 
-/**
- * How `sameFile` examines a path: its stat, and the resolution of one that does not exist.
- */
 export interface PathIdentity {
-  /** A path's stat, or undefined when it does not exist; a path the probe cannot examine is the caller's to report. */
   readonly stat: (path: string) => Stats | undefined;
-  /** The path with symbolic links resolved as far as it exists. */
   readonly resolveMissing: (path: string) => string;
 }
 
@@ -65,7 +56,6 @@ export function sameFile(one: string, other: string, identity: PathIdentity): bo
   return identity.resolveMissing(one) === identity.resolveMissing(other);
 }
 
-/** The path with symbolic links resolved as far as it exists. */
 export function resolvedPath(path: string): string {
   const absolute = resolve(path);
   if (existsSync(absolute)) return realpathSync(absolute);

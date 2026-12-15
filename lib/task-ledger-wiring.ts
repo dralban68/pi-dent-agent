@@ -52,7 +52,6 @@ export class NestedCalls {
   private readonly callers = new Map<string, string>();
   private readonly scripts = new Map<string, TaskRow>();
 
-  /** A tool execution started; `parentToolCallId` is set for a nested call. */
   started(toolCallId: string, parentToolCallId: string | undefined): void {
     if (parentToolCallId !== undefined) this.callers.set(toolCallId, parentToolCallId);
   }
@@ -61,7 +60,6 @@ export class NestedCalls {
     this.callers.delete(toolCallId);
   }
 
-  /** The `Script` row whose run made the call, through any nesting; none for a model's call. */
   scriptOf(toolCallId: string | undefined): TaskRow | undefined {
     if (toolCallId === undefined) return;
     for (let id = this.callers.get(toolCallId); id !== undefined; id = this.callers.get(id)) {
@@ -75,7 +73,6 @@ export class NestedCalls {
     this.scripts.set(toolCallId, row);
   }
 
-  /** A settled run makes no more nested calls. */
   scriptSettled(row: TaskRow): void {
     for (const [id, script] of this.scripts) if (script === row) this.scripts.delete(id);
   }
@@ -87,12 +84,10 @@ export interface LedgerScope {
   /** The ledger session ID of the session (specs/task-ledger.md#schema). */
   sessionId: () => string | undefined;
   cwd: () => string | undefined;
-  /** For a child session, the row of the dispatch whose child session it is (rule 2). */
   parent?: TaskRow | undefined;
   calls: NestedCalls;
 }
 
-/** The scope of a child session of `parent`'s dispatch (rule 2): same ledger and ledger session ID. */
 export function childScope(scope: LedgerScope, parent: TaskRow, cwd: () => string): LedgerScope {
   const sessionId = scope.sessionId();
   return {
@@ -154,7 +149,6 @@ export class LedgerTap implements TaskObserver {
     const ledger = holder.ledger;
     const sessionId = this.scope.sessionId();
     const cwd = this.scope.cwd();
-    // No ledger yet, or no session to file the row under: the row has no ledger row.
     if (ledger === undefined || sessionId === undefined || cwd === undefined) return;
     const parent = parentRowOf(this.scope, call.toolCallId);
     const values = amendValues(row);
@@ -221,9 +215,7 @@ export function ledgerToolLog(row: TaskRow, path: string): void {
   link.ledger.amendTask(link.ref, link.written);
 }
 
-// ---------------------------------------------------------------------------
-// The ledger session row (specs/task-ledger.md#session-row-writes)
-// ---------------------------------------------------------------------------
+// specs/task-ledger.md#session-row-writes
 
 /** The host's session entries and header, as the ledger session row reads them (specs/task-ledger.md#session-row). */
 export interface HostSessionEntries {
@@ -231,7 +223,6 @@ export interface HostSessionEntries {
   getHeader(): unknown;
 }
 
-/** The host `usage` of an assistant message, when it has every field a usage sum reads. */
 export function usageOf(value: unknown): LedgerSessionEntry["usage"] {
   if (!isPlainObject(value) || !isPlainObject(value.cost)) return;
   const { input, output, cacheRead, cacheWrite } = value;
@@ -303,17 +294,13 @@ export function hostSessionFigures(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Surfaces (specs/task-tool.md#list, specs/session-tool.md#result)
-// ---------------------------------------------------------------------------
+// specs/task-tool.md#list (and specs/session-tool.md#result)
 
-/** The outcome of a surface's read of row figures. */
 export type TaskFiguresRead =
   | { status: "ok"; figures: Map<TaskRow, LedgerRowFigures> }
   | { status: "unavailable" }
   | { status: "busy" };
 
-/** One read of the figures of `rows`' ledger rows; a row without a ledger row is absent. */
 export async function readTaskFigures(
   ledger: TaskLedger | undefined,
   rows: readonly TaskRow[],
@@ -357,10 +344,8 @@ export interface SessionUsageReport {
   usage: { own: UsageSum; tasks: { count: number; usage: UsageSum }; total: UsageSum } | null;
 }
 
-/** Where a session's `Session` tool reads its figures: a child session names its dispatch's row. */
 export interface SessionLedgerSource {
   holder: LedgerHolder;
-  /** For a child session, the row of the dispatch whose child session it is. */
   row?: TaskRow | undefined;
 }
 

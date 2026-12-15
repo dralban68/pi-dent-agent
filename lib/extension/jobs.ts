@@ -24,11 +24,9 @@ const CAUSE_TEXT: Record<CancelCause, string> = {
   end: "its task registry ended",
 };
 
-/** Where a request registers its row: the registering session's live task registry. */
 export interface RowSite {
   registry: TaskRegistry;
   cohort: string;
-  /** The registering tool call, when the session started a tool execution with that ID. */
   toolCallId?: string | undefined;
   /** The registering session's working directory (specs/task-ledger.md#ledger-row). */
   cwd: string;
@@ -36,7 +34,6 @@ export interface RowSite {
   agentDir: string;
 }
 
-/** What the job table needs of its extension instance. */
 export interface JobTableHost extends JobHost {
   /** The bootstrap job workers start from (specs/extension-task-api.md#worker). */
   bootstrap: URL;
@@ -128,7 +125,6 @@ export class JobTable {
     for (const job of this.jobs) this.cancel(job, CAUSE_TEXT.end);
   }
 
-  /** Resolves once the job table holds no job, each job's `onEnd` called. */
   whenEmpty(): Promise<void> {
     if (this.jobs.size === 0) return Promise.resolve();
     return new Promise((resolve) => this.emptied.push(resolve));

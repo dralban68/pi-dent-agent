@@ -3,7 +3,6 @@
  * tools a call binds, and the TypeScript declarations of the bound tools.
  */
 
-/** A callable tool as the host lists it (AgentTool's fields the tool functions read). */
 export interface CallableTool {
   name: string;
   description?: string | undefined;
@@ -12,9 +11,7 @@ export interface CallableTool {
 }
 
 export interface ToolSelection<T extends CallableTool> {
-  /** Bound tools, in ascending order of name. */
   bound: T[];
-  /** Unbindable tools that are not `Script` and match the allow list, in ascending order of name. */
   unbound: T[];
 }
 
@@ -54,7 +51,6 @@ export function selectTools<T extends CallableTool>(
   return { bound: bound.toSorted(byName), unbound: unbound.toSorted(byName) };
 }
 
-/** A type text and whether it is a union or an intersection at its top level. */
 interface Typed {
   text: string;
   kind: "union" | "intersection" | "atom";
@@ -90,10 +86,6 @@ function literal(value: unknown): string {
     : "Json";
 }
 
-/**
- * The members joined with the operator of `kind`: a member of the other operator is parenthesized, and a single
- * member stands alone. Undefined when there are no members.
- */
 function joinMembers(members: readonly Typed[], kind: "union" | "intersection"): Typed | undefined {
   const [only] = members;
   if (only === undefined) return undefined;
@@ -103,7 +95,6 @@ function joinMembers(members: readonly Typed[], kind: "union" | "intersection"):
   return { text: texts.join(kind === "union" ? " | " : " & "), kind };
 }
 
-/** A union of member texts: duplicates dropped, intersections parenthesized; `never` when empty. */
 function union(members: readonly Typed[]): Typed {
   const kept: Typed[] = [];
   for (const member of members) {
@@ -128,7 +119,6 @@ const REF = /^#\/(\$defs|definitions)\/(.+)$/;
 
 interface TypingContext {
   root: unknown;
-  /** Named schemas being typed, against `$ref` cycles. */
   typing: Set<unknown>;
 }
 
@@ -148,7 +138,6 @@ function arrayOf(schema: Record<string, unknown>, key: string): unknown[] | unde
   return Array.isArray(value) ? value : undefined;
 }
 
-/** The type text of a schema without its unsupported-keyword suffix. */
 function baseType(schema: Record<string, unknown>, ctx: TypingContext): Typed {
   if (Object.hasOwn(schema, "$ref")) {
     const target = refTarget(schema.$ref, ctx);
@@ -174,7 +163,6 @@ function baseType(schema: Record<string, unknown>, ctx: TypingContext): Typed {
   }
   const type = schema.type;
   if (Array.isArray(type)) {
-    // Each member is typed without the suffix, which the whole union carries once.
     return union(type.map((entry) => baseType({ ...schema, type: entry }, ctx)));
   }
   if (type === "string" || type === "boolean" || type === "null") return atom(type);

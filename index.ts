@@ -1,7 +1,3 @@
-/**
- * pi-dent - a generic coding agent, built as a pi extension.
- */
-
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -117,11 +113,7 @@ import { wireExtensionTasks } from "./lib/extension/channel.ts";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/**
- * The boot snapshot is cached per process so one boot window (process start
- * or pi /reload) serves many sessions; /reload or shutdown invalidates it.
- * The first reader reports the window's layer diagnostics once.
- */
+// specs/config-file.md#snapshot
 interface BootWindow {
   snapshot: BootSnapshot;
   fleet: FleetCoordinator;
@@ -171,10 +163,6 @@ export function themePaint(theme: { fg(name: string, text: string): string }): T
   };
 }
 
-/**
- * Run one session shutdown step: a step that throws is reported and the shutdown goes on, so no
- * step after it is left undone.
- */
 export function shutdownStep(
   what: string,
   run: () => void,
@@ -262,8 +250,7 @@ export default function (pi: ExtensionAPI) {
   for (const message of footerSettings.diagnostics) {
     reportDiagnostic({ level: "warning", message });
   }
-  // One per extension instance: subscribes to the billing service's change
-  // channel on this instance's own event bus (specs/billing.md#held-billing).
+  // specs/billing.md#held-billing
   const guidanceCtl = new GuidanceController({
     guidance,
     timeZone: zone,
@@ -288,8 +275,7 @@ export default function (pi: ExtensionAPI) {
       window.settingsWarnings,
       projectTrusted,
     );
-  // One per main session: every dispatch, child and Fleet query of it adds to this tally
-  // (specs/agent-tool.md#usage), whose status line follows it while an interactive TUI is open.
+  // specs/agent-tool.md#usage
   const usageTally = new UsageTally();
   // specs/plugin.md#live-catalog: one live plugin catalog per extension instance, shared by
   // the run path, the catalog event, and the Script and Plugin tools of every session it serves.
@@ -360,7 +346,7 @@ export default function (pi: ExtensionAPI) {
       ownedUiTools.set(tool.name, asUiCallableTool(tool));
     }
   };
-  // The Agent tool is registered at load with an empty model catalog; session_start refreshes it.
+  // Why: the Agent tool registers at load with an empty model catalog; session_start refreshes it.
   const agentTool = new AgentToolRegistry(
     {
       boot,
@@ -374,11 +360,9 @@ export default function (pi: ExtensionAPI) {
     (tool) => registerOwnedTool(tool),
   );
   agentTool.refresh("");
-  // Schedules live in the process, keyed by session ID, and survive a reload
-  // (specs/schedule-tool.md#lifecycle).
+  // specs/schedule-tool.md#lifecycle
   const schedules = scheduleRuntime({ zone });
-  // The search tool answers from the shared session index, one call at a time
-  // (specs/search-tool.md#registration and specs/search-tool.md#coverage).
+  // specs/search-tool.md#registration; specs/search-tool.md#coverage
   const search = searchRuntime({ zone });
   // The questions of the main session, one call at a time (specs/ask-user-question-tool.md#asking).
   const questions = askUserRuntime();
@@ -404,7 +388,7 @@ export default function (pi: ExtensionAPI) {
         const active = typeof pi.getActiveTools === "function" ? pi.getActiveTools() : [];
         const excludeTools = active.includes("bash") ? [] : ["bash"];
         const inherited = inheritedExtensions(host);
-        // A warming proxy can start before the host publishes any MCP tools.
+        // Why: a warming proxy can start before the host publishes any MCP tools.
         const sources =
           builtinMcpEnabled() && !inherited.sources.includes("builtin:mcp")
             ? [...inherited.sources, "builtin:mcp"]
@@ -415,8 +399,7 @@ export default function (pi: ExtensionAPI) {
         const pluginMcpPlan = planPluginMcpSession(
           boot.plugins,
           sources,
-          // The session's settings, read with its trust: an untrusted project's own settings must
-          // not decide whether the proxy registers plugin MCP servers (specs/plugin.md#mcp-servers).
+          // specs/plugin.md#mcp-servers
           settingsFor(host.cwd(), currentProjectTrusted).getExtensionPaths(),
           (message) => reportDiagnostic({ level: "warning", message }),
         );
@@ -465,8 +448,7 @@ export default function (pi: ExtensionAPI) {
   // The watched task's details feed (specs/task.md#task-detail-feed), announced sessions only.
   let taskDetail: TaskDetailFeed | undefined;
   let closeTaskBrowser: (() => void) | undefined;
-  // The footer and the usage tally's status line, with the stop state both live on; the session
-  // handlers read and write it (specs/footer.md#activation, specs/agent-tool.md#usage).
+  // specs/footer.md#activation; specs/agent-tool.md#usage
   const footerUi = new FooterTallyUi({
     usageTally,
     pi,
@@ -645,17 +627,13 @@ export default function (pi: ExtensionAPI) {
     } else {
       ctx.ui.notify(`pi-dent: ${ownedElsewhereWarning(sessionId)}`, "warning");
     }
-    // The retention sweep runs once per boot window, after this session's agent
-    // directory exists and its record is written (specs/agent-tool.md#retention-sweep).
+    // specs/agent-tool.md#retention-sweep
     if (!window.swept) {
       window.swept = true;
       retentionSweep(boot.sessionTtlDays, fleet.liveAgentDirs());
-      // The index prune runs after the sweep, whether or not it deleted anything
-      // (specs/agent-tool.md#retention-sweep; specs/session-index.md#index-prune).
+      // specs/session-index.md#index-prune
       // ast-grep-ignore: no-empty-promise-catch -- specs/session-index.md#index-prune
-      void pruneSessionIndex().catch(() => {
-        // A prune that fails reports nothing and deletes no file.
-      });
+      void pruneSessionIndex().catch(() => {});
     }
     // Task tree widget (specs/task.md#task-tree-widget): only with an interactive TUI,
     // placed above the editor; stopping clears it.
@@ -751,9 +729,7 @@ export default function (pi: ExtensionAPI) {
       try {
         stop();
         // ast-grep-ignore: no-empty-catch -- teardown at session shutdown
-      } catch {
-        // Best effort.
-      }
+      } catch {}
     }
     taskWidget = undefined;
     taskFeed = undefined;
@@ -768,9 +744,6 @@ export default function (pi: ExtensionAPI) {
       // The UI may already be gone at shutdown; no failure is reported (specs/agent-tool.md#usage).
     }
     taskDetail = undefined;
-    // Owned tasks live and die with the main session. Each step runs on its own and reports its
-    // failure, so a throwing step cannot leave a task run, a search continuation, or a schedule
-    // behind.
     const reportShutdown = (message: string): void => {
       ctx?.ui?.notify(message, "warning");
     };
@@ -796,8 +769,7 @@ export default function (pi: ExtensionAPI) {
     } catch (error) {
       reportShutdown(`pi-dent: disposing plugin UI tool proxy failed: ${errorMessage(error)}`);
     }
-    // The Search tool's continuations of catch-up end with the boot window
-    // (specs/search-tool.md#coverage).
+    // specs/search-tool.md#coverage
     shutdownStep("stopping Search", () => search.stop(), reportShutdown);
     const sid = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
     if (sid) {
@@ -810,8 +782,7 @@ export default function (pi: ExtensionAPI) {
       // Refresh the directory's age before the record leaves the store (specs/agent-tool.md#retention-sweep).
       closeMainSessionDir(ctx?.sessionManager?.getSessionFile?.(), sid);
       if (event.reason === "reload") {
-        // A reload neither ends the session nor cancels pending messages
-        // (specs/fleet-tool.md#status): release ownership, keep queues.
+        // specs/fleet-tool.md#status
         fleet.releaseEndpointForReload(sid);
       } else {
         fleet.unregisterEndpoint(sid);
@@ -830,7 +801,7 @@ export default function (pi: ExtensionAPI) {
       delete process.env[SESSION_KIND_ENV];
     }
     currentSessionKind = undefined;
-    // The pi ctx behind the host is stale from here on.
+    // Why: the pi ctx behind the host is stale from here on.
     currentHost = undefined;
     // specs/billing.md#diagnostics: the next diagnostic waits for the next session_start.
     sessionUi = undefined;
@@ -839,7 +810,7 @@ export default function (pi: ExtensionAPI) {
   // one job table serves the main session's bus and the bus of every child session.
   wireExtensionTasks(pi, cohorts, engine, reportDiagnostic, usageTally, agentsDirFor);
 
-  // Task browser (task-browser.md): the shortcut opens the overlay; the overlay closes itself on it.
+  // specs/task-browser.md#activation
   const taskBrowserShortcut = parseTaskBrowser(boot.config).shortcut;
   const toggleTaskBrowser = async (ctx: ExtensionContext): Promise<void> => {
     if (closeTaskBrowser) {
@@ -867,7 +838,7 @@ export default function (pi: ExtensionAPI) {
               }
             },
             done: () => done(),
-            // The host may dispose the component without calling `done`.
+            // Why: the host may dispose the component without calling `done`.
             onDispose: () => {
               closeTaskBrowser = undefined;
             },
@@ -909,8 +880,7 @@ export default function (pi: ExtensionAPI) {
     description: "List sibling sessions and query one",
     handler: async (args, ctx) => {
       const sessionId = ctx.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
-      // A session without a live identity has no siblings and no sender
-      // (specs/slash-commands.md#fleet).
+      // specs/slash-commands.md#fleet
       if (!sessionId) return;
       await runFleetCommand(args, {
         fleet,
@@ -938,9 +908,7 @@ export default function (pi: ExtensionAPI) {
       ledger: { holder: ledgerHolder },
     }),
   );
-  // Binds `Skill` and writes the main session's custom prompt sections on every
-  // turn, never a replacement prompt (specs/session-tool.md#prompt-sections;
-  // specs/skill-tool.md#binding; specs/plugin.md#plugin-context).
+  // specs/session-tool.md#prompt-sections; specs/skill-tool.md#binding; specs/plugin.md#plugin-context
   if (boot.skills.length > 0) registerOwnedTool(makeSkillTool(boot));
   pi.on("before_agent_start", async (event, ctx) => {
     if (event.systemPromptOptions?.skills) event.systemPromptOptions.skills.length = 0;
@@ -972,14 +940,11 @@ export default function (pi: ExtensionAPI) {
       settings: (cwd) => bashSettings(cwd, currentProjectTrusted),
     }),
   );
-  // The main session schedules into itself; a child never binds Schedule
-  // (specs/agent-tool.md#tools).
+  // specs/agent-tool.md#tools
   registerOwnedTool(makeScheduleTool(schedules));
-  // The main session asks the user; a child never binds AskUserQuestion
-  // (specs/agent-tool.md#tools).
+  // specs/agent-tool.md#tools
   pi.registerTool(makeAskUserQuestionTool(questions));
-  // `Search` is registered for the main session, which reaches its own session
-  // tree and, on request, its project (specs/search-tool.md#registration).
+  // specs/search-tool.md#registration
   registerOwnedTool(
     makeSearchTool({
       runtime: search,
@@ -990,9 +955,7 @@ export default function (pi: ExtensionAPI) {
       },
     }),
   );
-  // `Markdown` reads and restructures one Markdown file by its headings
-  // (pi-dent-markdown specs/markdown-tool.md Section 1); a child session binds it under the tool cap
-  // (specs/agent-tool.md#tools).
+  // specs/agent-tool.md#tools
   registerOwnedTool(makeMarkdownTool(markdownRuntime()));
 
   // Plugin slash commands (specs/plugin.md#slash-commands): one command per

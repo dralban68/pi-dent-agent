@@ -60,9 +60,7 @@ function recorded(row: TaskRow): boolean {
 
 /** What a `register` call tells the task ledger beyond the row (specs/task-ledger.md#ledger-row and specs/task-ledger.md#parent-row). */
 export interface RegisterCall {
-  /** The tool call that registers the row; absent for a `Fleet` query dispatch. */
   toolCallId?: string | undefined;
-  /** Whether the row is a `Fleet` query dispatch's. */
   fleetQuery?: boolean | undefined;
 }
 
@@ -84,7 +82,6 @@ export interface TaskObserver {
  * that registers it, by its tool call ID.
  */
 export interface TagSource {
-  /** The parent row of a row registered by `toolCallId`, or none. */
   parentRow(toolCallId: string | undefined): TaskRow | undefined;
 }
 
@@ -93,7 +90,6 @@ interface RegisterInput<K extends TaskKind> extends RegisterCall {
   cohort: string;
   label: string;
   background: boolean;
-  /** `agent` rows: the task text of the dispatch. */
   task?: string | undefined;
   /** `bash` rows: the call's `command` text, unchanged (specs/task-registry.md#task-row). */
   command?: string | undefined;
@@ -101,9 +97,7 @@ interface RegisterInput<K extends TaskKind> extends RegisterCall {
   code?: string | undefined;
   /** `extension` rows: the registering extension's name (specs/task-registry.md#task-row). */
   extension?: string | undefined;
-  /** `extension` rows: the job key, when the request gave one. */
   key?: string | undefined;
-  /** `extension` rows: the job's counts, when it has any. */
   counts?: TaskCounts | undefined;
 }
 
@@ -171,7 +165,6 @@ export class TaskRegistry {
     return this.isLive;
   }
 
-  /** Rows in registration order, read-only. */
   get rows(): readonly TaskRow[] {
     return this.owned;
   }
@@ -190,8 +183,7 @@ export class TaskRegistry {
     if (input.background && this.notifiedCohorts.has(input.cohort)) {
       this.notifiedCohorts.delete(input.cohort);
     }
-    // Foreground and pre-start rows are born consumed: the result already
-    // reached (or returns to) the immediate caller.
+    // specs/task-registry.md#cohorts
     const row = createTaskRow(input.kind, {
       taskId: this.uniqueTaskId(),
       cohort: input.cohort,
@@ -286,8 +278,7 @@ export class TaskRegistry {
       return;
     }
     this.notifiedCohorts.add(cohort);
-    // Marked consumed without deleting the record: only `Task` read/kill and resume delete it
-    // (specs/task-record.md#lifecycle).
+    // specs/task-record.md#lifecycle
     for (const row of notification.rows) row.consumed = true;
   }
 
@@ -302,7 +293,6 @@ export class TaskRegistry {
       host.notify(message);
       return { delivered: true };
     } catch (error) {
-      // The host UI may be gone: the message is not delivered, and the rows stay unconsumed.
       return { delivered: false, error };
     }
   }
@@ -528,8 +518,7 @@ export class TaskRegistry {
     const cohortRows = this.owned.filter((row) => row.cohort === cohort);
     if (cohortRows.length === 0 || cohortRows.some((row) => row.status === "running")) return;
     if (this.notifiedCohorts.has(cohort)) return;
-    // Only completed, failed, or cancelled rows qualify; interrupted rows never
-    // fire and are never consumed by the completion notification (specs/task-registry.md#cohorts).
+    // specs/task-registry.md#cohorts
     const unconsumed = cohortRows.filter(
       (row) =>
         row.background &&

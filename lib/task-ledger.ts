@@ -63,11 +63,8 @@ const OWNER_START_TOLERANCE_MS = 1000;
 /** The ledger path: `PI_DENT_TASKS_DB` when set and non-empty, else `~/.pi/pi-dent/tasks-v1.sqlite` (specs/task-ledger.md#location). */
 export const taskLedgerPath: DatabaseLocator = databaseLocator(TASKS_DB_ENV, LEDGER_FILE_NAME);
 
-// ---------------------------------------------------------------------------
-// The process's ledger order (specs/task-ledger.md#concurrent-access)
-// ---------------------------------------------------------------------------
+// specs/task-ledger.md#concurrent-access
 
-/** One queued operation; it never rejects. */
 type OrderItem = () => Promise<void>;
 
 interface LedgerOrder {
@@ -88,7 +85,6 @@ function isLedgerOrder(value: unknown): value is LedgerOrder {
   );
 }
 
-/** The queue every extension instance of the process shares, whichever module copy loaded it. */
 function ledgerOrder(): LedgerOrder {
   const existing: unknown = Reflect.get(globalThis, ORDER_KEY);
   if (isLedgerOrder(existing)) return existing;
@@ -121,7 +117,6 @@ async function drainOrder(order: LedgerOrder): Promise<void> {
       try {
         await item();
       } catch (error) {
-        // Items report their own failures; reaching here is a defect, reported and passed over.
         process.emitWarning(`pi-dent: task ledger operation failed: ${errorMessage(error)}`);
       }
     }
@@ -137,29 +132,19 @@ function delay(milliseconds: number): Promise<void> {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Public types
-// ---------------------------------------------------------------------------
-
 /** The host `notify` API, for the single warning notice of specs/task-ledger.md#failures. */
 export type LedgerNotify = (message: string, level: "warning") => void;
 
 export interface TaskLedgerOptions {
   /** Shows the specs/task-ledger.md#failures warning notice. */
   notify: LedgerNotify;
-  /** The ledger path. Default `taskLedgerPath()`, read at opening. */
   path?: string | undefined;
-  /** The local session store's path. Default `sessionStorePath()`. */
   storePath?: string | undefined;
-  /** The session index's path. Default `searchIndexPath()`. */
   indexPath?: string | undefined;
-  /** The clock. Default `Date.now`. */
   now?: (() => number) | undefined;
-  /** The read deadline. Default `READ_DEADLINE_MS`; tests shorten it. */
   readDeadlineMs?: number | undefined;
 }
 
-/** The outcome of a ledger read. */
 export type LedgerRead<T> =
   | { status: "ok"; value: T }
   /** The ledger is unusable (specs/task-ledger.md#failures), or became so before the read was applied. */
@@ -169,7 +154,6 @@ export type LedgerRead<T> =
 
 /** The columns `register` inserts (specs/task-ledger.md#ledger-row and specs/task-ledger.md#write-rules). */
 export interface LedgerTaskInsert {
-  /** The ledger session ID of the invoking session; for a `Fleet` query, of the target session. */
   sessionId: string;
   taskId: string;
   /** The `row_id` of the parent row (specs/task-ledger.md#parent-row). */
@@ -177,14 +161,12 @@ export interface LedgerTaskInsert {
   fleetQuery: boolean;
   kind: TaskKind;
   background: boolean;
-  /** The invoking session's working directory. */
   cwd: string;
   agent?: string | undefined;
   label: string;
   model?: string | undefined;
   startedAt: number;
   sessionPath?: string | undefined;
-  /** The row's `toolCalls`: present for an `agent` or `script` row, absent for a `bash` row. */
   toolCalls?: number | undefined;
   /** The row's `tags`, one ledger tag row each (specs/task-ledger.md#tag-row). */
   tags?: TaskTags | undefined;
@@ -192,7 +174,6 @@ export interface LedgerTaskInsert {
 
 /** When a ledger row is inserted (specs/task-ledger.md#write-rules). */
 export interface LedgerTaskInsertTime {
-  /** The `row_id` drawn when the task row was registered. */
   rowId: string;
   at: number;
   ownerStarted: number;
@@ -208,7 +189,6 @@ export interface LedgerTaskAmend {
 
 /** The key specs/task-ledger.md#rebuild finds a rebuilt task row's ledger row by. */
 interface LedgerTaskKey {
-  /** The session's ledger session ID. */
   sessionId: string;
   taskId: string;
   startedAt: number;
@@ -219,12 +199,7 @@ export type LedgerRowRef = string | LedgerTaskKey;
 
 /** How a `resume` dispatch names the row it continues (specs/task-ledger.md#write-rules). */
 export type LedgerResume =
-  /** A task ID: the resolved task row's ledger row, undefined when it has none. */
   | { by: "task"; row: LedgerRowRef | undefined }
-  /**
-   * A path: the latest other row whose `session_path` equals `sessionPath`, the text this row's
-   * `session_path` takes; this row's current `session_path` when omitted.
-   */
   | { by: "path"; sessionPath?: string | undefined };
 
 export interface LedgerDispatched {
@@ -240,7 +215,6 @@ export interface LedgerTaskSettle {
 
 /** The task row a rebuild inserted (specs/task-ledger.md#rebuild). */
 export interface LedgerRebuiltRow {
-  /** The session's ledger session ID. */
   sessionId: string;
   taskId: string;
   startedAt: number;
@@ -250,12 +224,9 @@ export interface LedgerRebuiltRow {
 /** The ledger session row's values (specs/task-ledger.md#session-row and specs/task-ledger.md#session-row-writes). */
 export interface LedgerSessionWrite {
   sessionId: string;
-  /** Null without a session file (`--no-session`). */
   sessionFile: string | null;
   cwd: string;
-  /** `sessionRowUsage` of the session's entries and header. */
   usage: UsageSum;
-  /** `sessionRowToolCalls` of the session's entries and header. */
   toolCalls: number;
 }
 
@@ -271,9 +242,7 @@ export interface LedgerRowFigures {
   kind: TaskKind;
   status: TaskStatus;
   own: UsageSum;
-  /** The own tool-call count; undefined for a `bash` row. */
   toolCalls: number | undefined;
-  /** The cumulative usage. */
   total: UsageSum;
   descendants: number;
   wallMs: number;
@@ -283,16 +252,10 @@ export interface LedgerRowFigures {
 
 /** The figures of a ledger session ID whose ledger session row exists (specs/task-ledger.md#derived-figures). */
 export interface LedgerSessionFigures {
-  /** The own usage of the ledger session row. */
   own: UsageSum;
   agents: LedgerAgentFigures;
-  /** The session usage. */
   total: UsageSum;
 }
-
-// ---------------------------------------------------------------------------
-// The ledger of one extension instance
-// ---------------------------------------------------------------------------
 
 /**
  * Open the ledger for one extension instance (specs/task-ledger.md#location). Returns at once; the opening is the
@@ -316,7 +279,6 @@ export class TaskLedger {
   private noticeShown = false;
   private closing = false;
   private queued = 0;
-  /** Resolves every queued read and flush of this instance when the ledger becomes unusable. */
   private readonly drops = new Set<() => void>();
 
   constructor(options: TaskLedgerOptions) {
@@ -334,7 +296,6 @@ export class TaskLedger {
     return this.reason;
   }
 
-  /** Resolves once every operation issued before the call has been applied or dropped. */
   flushed(): Promise<void> {
     return new Promise((resolveFlush) => {
       const done = (): void => resolveFlush();
@@ -342,10 +303,7 @@ export class TaskLedger {
     });
   }
 
-  /**
-   * End the instance's use of the ledger: its connection closes once its queued operations are
-   * applied. An operation issued later is still applied, on a connection opened for it.
-   */
+  // specs/task-ledger.md#concurrent-access
   close(): void {
     this.closing = true;
     if (this.queued === 0) this.closeConnection();
@@ -353,10 +311,6 @@ export class TaskLedger {
 
   // -- Writes (specs/task-ledger.md#write-rules, specs/task-ledger.md#session-row-writes, specs/task-ledger.md#rebuild) ---------------------------------------
 
-  /**
-   * `register`: insert the ledger row. Returns its `row_id`, or undefined when the ledger is
-   * unusable, in which case the task row has no ledger row.
-   */
   insertTask(row: LedgerTaskInsert): string | undefined {
     if (this.reason !== undefined) return;
     const rowId = randomUUID();
@@ -366,7 +320,6 @@ export class TaskLedger {
     return rowId;
   }
 
-  /** An `amend` that changes `label`, `agent`, `model`, or `sessionPath`; a script row's tool log creation. */
   amendTask(rowId: string, values: LedgerTaskAmend): void {
     const at = this.now();
     this.write((db) => {
@@ -410,10 +363,6 @@ export class TaskLedger {
     });
   }
 
-  /**
-   * An assistant message was added to the row's `usage`: write its usage sum and, for an `agent`
-   * row, its `toolCalls`, whatever the status; without `toolCalls`, `tool_calls` is left as it is.
-   */
   setTaskUsage(rowId: string, usage: UsageSum, toolCalls?: number): void {
     const at = this.now();
     const sum = { ...usage };
@@ -435,7 +384,6 @@ export class TaskLedger {
     });
   }
 
-  /** A `script` row's run started a nested call: write its `toolCalls`, whatever the status. */
   setTaskToolCalls(rowId: string, toolCalls: number): void {
     const at = this.now();
     this.write((db) => {
@@ -447,7 +395,6 @@ export class TaskLedger {
     });
   }
 
-  /** `settle`: only a ledger row still `running` changes. */
   settleTask(rowId: string, values: LedgerTaskSettle): void {
     const at = this.now();
     this.write((db) => {
@@ -505,15 +452,10 @@ export class TaskLedger {
 
   // -- Reads (specs/task-ledger.md#derived-figures) -----------------------------------------------------
 
-  /** The agent figures of a ledger session ID, with no deadline: the usage tally's seed read. */
   readAgentFigures(sessionId: string): Promise<LedgerRead<LedgerAgentFigures>> {
     return this.read((db) => agentFiguresOf(sessionRows(db, sessionId)), false);
   }
 
-  /**
-   * The figures of a ledger session ID, for a surface, under the read deadline; undefined value
-   * when the ledger holds no ledger session row for it.
-   */
   readSessionFigures(sessionId: string): Promise<LedgerRead<LedgerSessionFigures | undefined>> {
     return this.read((db): LedgerSessionFigures | undefined => {
       const session = db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(sessionId);
@@ -527,10 +469,6 @@ export class TaskLedger {
     }, true);
   }
 
-  /**
-   * The figures of ledger rows, for a surface, under the read deadline, in one read, keyed by the
-   * refs given; a ref the ledger holds no row of is absent from the map.
-   */
   readRowFigures(
     refs: readonly LedgerRowRef[],
   ): Promise<LedgerRead<Map<LedgerRowRef, LedgerRowFigures>>> {
@@ -597,7 +535,6 @@ export class TaskLedger {
     }
     if (existsSync(this.path) && !(await this.probe())) return;
     if (this.connection() === undefined) return;
-    // Steps 3 to 5: the check and the creation in one `BEGIN IMMEDIATE` transaction.
     const version = await this.transact("write", (db) => {
       const found = userVersion(db);
       if (found !== 0 || tableCount(db) !== 0) return found;
@@ -610,8 +547,7 @@ export class TaskLedger {
       this.fail(`unsupported task ledger version ${version.value}`);
       return;
     }
-    // Step 4: a version 1 database created before `task_tags` gains it before the sweep
-    // (specs/task-ledger.md#location).
+    // specs/task-ledger.md#location
     if (!(await this.createTaskTags())) return;
     if (!(await this.retryBusy((db) => db.exec("PRAGMA journal_mode = WAL;")))) return;
     await this.sweep();
@@ -633,10 +569,9 @@ export class TaskLedger {
   private async probe(): Promise<boolean> {
     for (;;) {
       const outcome = withReadOnlyDatabase(this.path, BUSY_TIMEOUT_MS, (db) => {
-        // One snapshot: another process's schema creation commits between two bare reads.
+        // Why: another process's schema creation can commit between two bare reads; one snapshot avoids that.
         db.exec("BEGIN");
         const version = userVersion(db);
-        // The version when it is not the ledger's and the file is not an empty one, else null.
         return version !== LEDGER_VERSION && (version !== 0 || tableCount(db) !== 0)
           ? version
           : null;
@@ -650,7 +585,6 @@ export class TaskLedger {
         this.fail(failureReason(outcome.error));
         return false;
       }
-      // A file the probe cannot read is reported by the read-write opening that follows.
       if (outcome.kind === "unreadable") return true;
       await delay(BUSY_RETRY_DELAY_MS);
     }
@@ -679,9 +613,6 @@ export class TaskLedger {
     });
   }
 
-  // -- The queue -------------------------------------------------------------
-
-  /** Queue one operation of this instance; false when the ledger is unusable and nothing was queued. */
   private enqueue(step: () => Promise<void>, drop: () => void): boolean {
     if (this.reason !== undefined) return false;
     this.queued += 1;
@@ -724,7 +655,7 @@ export class TaskLedger {
       const drop = (): void => finish(unavailable());
       if (deadline) timer = setTimeout(() => finish({ status: "busy" }), this.readDeadlineMs);
       const queued = this.enqueue(async () => {
-        if (done) return; // Abandoned at the deadline before its turn.
+        if (done) return;
         const outcome = await this.transact("read", body, () => done);
         if (outcome.ok) finish({ status: "ok", value: outcome.value });
         else drop();
@@ -767,7 +698,6 @@ export class TaskLedger {
     }
   }
 
-  /** A statement outside a transaction, attempted again while the file is busy; false when unusable. */
   private async retryBusy(statement: (db: DatabaseSync) => void): Promise<boolean> {
     for (;;) {
       const db = this.connection();
@@ -785,12 +715,10 @@ export class TaskLedger {
     }
   }
 
-  /** The instance's connection, opened when absent; undefined when the ledger became unusable. */
   private connection(): DatabaseSync | undefined {
     if (this.reason !== undefined) return;
     if (this.db !== undefined) return this.db;
     try {
-      // Each attempt waits at most the busy timeout inside SQLite; the queue waits between attempts.
       this.db = new DatabaseSync(this.path, { timeout: BUSY_TIMEOUT_MS });
       return this.db;
     } catch (error) {
@@ -828,10 +756,6 @@ export class TaskLedger {
 }
 
 function noop(): void {}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 /** The owner of a ledger row is gone (specs/task-ledger.md#sweep). */
 function ownerIsGone(

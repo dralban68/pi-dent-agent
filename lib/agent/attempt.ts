@@ -25,7 +25,6 @@ type ExecutionFailureCode = "invalid-turn" | "timeout" | "aborted" | "execution-
 export type FailureCode = PlanFailureCode | StartupFailureCode | ExecutionFailureCode;
 
 const REFUSAL_PATTERN = /cannot assist with that request/i;
-/** Longest trimmed final text still read as a refusal; a longer one merely quotes the phrase. */
 const REFUSAL_MAX_LENGTH = 300;
 
 function isRefusal(text: string): boolean {

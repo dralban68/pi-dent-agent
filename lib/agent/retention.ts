@@ -22,8 +22,7 @@ function isActiveSince(dir: string, cutoff: number, extra: readonly string[] = [
     try {
       return lstatSync(path).mtimeMs >= cutoff;
     } catch (error) {
-      // Absent is old; an unreadable time leaves the directory whole, unreported
-      // (specs/agent-tool.md#retention-sweep).
+      // specs/agent-tool.md#retention-sweep
       return errorCode(error) !== "ENOENT";
     }
   };
@@ -33,8 +32,7 @@ function isActiveSince(dir: string, cutoff: number, extra: readonly string[] = [
     try {
       entries = readdirSync(path, { withFileTypes: true });
     } catch (error) {
-      // A directory removed meanwhile has no newer entry; an unreadable listing leaves the
-      // directory whole, unreported (specs/agent-tool.md#retention-sweep).
+      // specs/agent-tool.md#retention-sweep
       return errorCode(error) !== "ENOENT";
     }
     return entries.some((entry) => {
@@ -69,8 +67,7 @@ export function retentionSweep(ttlDays: number, liveDirs: readonly string[] | un
       }
       // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep
     } catch {
-      // An agent directory the sweep cannot delete is left in place; no failure is reported
-      // (specs/agent-tool.md#retention-sweep).
+      // specs/agent-tool.md#retention-sweep
     }
   };
   const sweepAgentsDirs = (dir: string) => {
@@ -93,21 +90,16 @@ export function retentionSweep(ttlDays: number, liveDirs: readonly string[] | un
       if (entry.isDirectory()) pruneIfOld(join(tmpdir(), "pi-dent-sessions", entry.name));
     }
     // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep: no fallback root to sweep
-  } catch {
-    // No fallback root.
-  }
+  } catch {}
   try {
     const sessionsRoot = join(getAgentDir(), "sessions");
     for (const project of readdirSync(sessionsRoot, { withFileTypes: true })) {
       if (project.isDirectory()) sweepAgentsDirs(join(sessionsRoot, project.name));
     }
     // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep: no sessions root to sweep
-  } catch {
-    // No sessions root.
-  }
+  } catch {}
 }
 
-/** A session's agent directory: `<sessionDir>/<sessionStem>.agents/`, else under `<tmpdir>/pi-dent-sessions/`. */
 export function agentsDirFor(sessionFile: string | undefined, sessionId: string): string {
   if (sessionFile) {
     const stem = basename(sessionFile).replace(/\.jsonl$/, "");
@@ -150,7 +142,5 @@ export function closeMainSessionDir(sessionFile: string | undefined, sessionId: 
     const now = new Date();
     utimesSync(dir, now, now);
     // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#retention-sweep: a failure to set the time is not reported
-  } catch {
-    // Absent or unwritable.
-  }
+  } catch {}
 }
