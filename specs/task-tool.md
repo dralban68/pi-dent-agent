@@ -160,6 +160,8 @@ wait that is not an error MUST carry `details` `{ action: "wait", taskId, status
 
 ## 3. Specification gaps {#gaps}
 
+- A `wait` whose result cannot be built once the task settles answers an uncoded tool error with
+  the thrown message ([wait](#wait)); no input that reaches it is known.
 - Whether the host, when it validates against the schema of [parameter schema](#parameter-schema), first coerces an
   argument to the type the schema names, and so whether a convertible value of the wrong type is
   admitted rather than rejected as a schema rejection, is the host's.

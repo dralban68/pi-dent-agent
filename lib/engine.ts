@@ -939,9 +939,7 @@ export class DispatchEngine {
       // specs/agent-tool.md#result-contract
       return {
         content: [{ type: "text", text: `Agent error: ${errorMessage(error)}` }],
-        details: isRegistryNotLiveError(error)
-          ? { failurePhase: "registration", failureCode: error.code }
-          : {},
+        details: isRegistryNotLiveError(error) ? registrationFailure(error.code) : {},
         isError: true,
       };
     }
@@ -2642,4 +2640,12 @@ export class DispatchEngine {
       ...(isError ? { isError: true } : {}),
     };
   }
+}
+
+// specs/agent-tool.md#result-contract
+function registrationFailure(code: FailureCode): {
+  failurePhase: FailurePhase;
+  failureCode: FailureCode;
+} {
+  return { failurePhase: "registration", failureCode: code };
 }

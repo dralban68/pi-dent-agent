@@ -741,19 +741,20 @@ one record with no attempt (`status: "failed"`, `stopReason: "error"`, empty usa
 
 The `"registration"` phase precedes any row: the registration failure of
 [task-registry.md, ownership](task-registry.md#ownership) registers no task row and accumulates
-no record; the tool error's `details` carries `failurePhase` `"registration"` and `failureCode`
-`registry-not-live`, and no `taskId`.
+no record. Its `failurePhase` and `failureCode` are carried on the tool error's `details` itself,
+not on a record of `details.results`, which is absent, and there is no `taskId`.
 
 Malformed `modelClasses` definitions follow [model-string.md, model classes](model-string.md#model-classes).
 
 | Outcome                                 | `status`    | `stopReason` | `failurePhase` / `failureCode`           |
 | --------------------------------------- | ----------- | ------------ | ---------------------------------------- |
 | Success                                 | `completed` | `stop`       | none                                     |
+| Registry not live                       | none        | none         | `"registration"` / `registry-not-live`   |
 | Cancellation                            | `cancelled` | `aborted`    | `"execution"` / `aborted`                |
 | Liveness expiry                         | `failed`    | `timeout`    | `"execution"` / `timeout`                |
 | Pre-start rejection                     | `failed`    | `error`      | `"plan-resolution"` / the failure's code |
 | Plan-resolution failure during delivery | `failed`    | `error`      | `"plan-resolution"` / its code           |
-| Any other failure                       | `failed`    | `error`      | `"startup"` or `"execution"` / its code  |
+| Any other attempt failure               | `failed`    | `error`      | `"startup"` or `"execution"` / its code  |
 
 Details are immediate-caller-private; ancestors see only the projected content-free events.
 Per-attempt usage is recorded on the attempt record; the task row's usage and the session-wide
