@@ -18,12 +18,14 @@ channel; its string field `action` names the action: `probe` ([`probe`](#probe))
 
 - pi-dent MUST handle a request synchronously during the emission and MUST set the request's
   `result` field before the emission returns, replacing any value it held. A result is an object
-  `{ ok: true, … }` with the fields of the action's section, or `{ ok: false, error }`, `error`
-  being a text this document gives. A request that fails a check changes nothing: no row is
-  registered and no job is created.
+  `{ ok: true, … }` with the fields of the action's section, or `{ ok: false, code, error }`,
+  `error` being a text and `code` the code this document gives for the failure. When that `error`
+  ends in `<cause>`, the result also has `detail`, that `<cause>` text; on any other failure it has
+  no `detail` property. A request that fails a check changes nothing: no row is registered and no
+  job is created.
 - A request that is not an extensible object gets no `result` and changes nothing.
 - A request whose `action` is not one of the four names gets
-  `{ ok: false, error: "action must be \"probe\", \"register\", \"find\" or \"cancel\"" }`.
+  `{ ok: false, code: "unknown-action", error: "action must be \"probe\", \"register\", \"find\" or \"cancel\"" }`.
 - A request field, or a field of a `progress` update ([progress](#progress)), whose value is
   `undefined` is absent.
 - A request field this document does not name is ignored, with no diagnostic; the unknown-key
@@ -94,21 +96,21 @@ A `register` request asks for one task row of kind `extension`
 | `onEnd`      | function? | Called once on the main thread when the job has ended ([job end](#job-end)).                                                                                              |
 
 pi-dent MUST check the request in this order and answer the first failure with
-`{ ok: false, error }`, `error` being the text in the second column:
+`{ ok: false, code, error }`, `error` being the text and `code` the code of its row:
 
-| Failure                                                               | `error`                                                             |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `extension` is not a string of that pattern and length                | `invalid extension name`                                            |
-| `label` is not a string holding a character that is not white space   | `label must be a string with a character that is not white space`   |
-| `key` is present and is not a non-empty string                        | `key must be a non-empty string`                                    |
-| `toolCallId` is present and is not a string                           | `toolCallId must be a string`                                       |
-| `module` is not a string that parses as a URL whose scheme is `file:` | `module must be a file: URL`                                        |
-| The structured clone algorithm refuses `input`                        | `input must be a value that structured clone accepts`               |
-| `output` is present and is neither `"progress"` nor `"discard"`       | `output must be "progress" or "discard"`                            |
-| `onEnd` is present and is not a function                              | `onEnd must be a function`                                          |
-| The registering session's task registry is not live                   | `task registry is not live: <cause>`, `<cause>` per the table below |
-| The worker check has not finished ([job worker](#worker))             | `job workers are not checked yet`                                   |
-| The worker check has failed                                           | `job workers are not available`                                     |
+| Failure                                                               | `error`                                                             | `code`                |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------- |
+| `extension` is not a string of that pattern and length                | `invalid extension name`                                            | `invalid-request`     |
+| `label` is not a string holding a character that is not white space   | `label must be a string with a character that is not white space`   | `invalid-request`     |
+| `key` is present and is not a non-empty string                        | `key must be a non-empty string`                                    | `invalid-request`     |
+| `toolCallId` is present and is not a string                           | `toolCallId must be a string`                                       | `invalid-request`     |
+| `module` is not a string that parses as a URL whose scheme is `file:` | `module must be a file: URL`                                        | `invalid-request`     |
+| The structured clone algorithm refuses `input`                        | `input must be a value that structured clone accepts`               | `invalid-request`     |
+| `output` is present and is neither `"progress"` nor `"discard"`       | `output must be "progress" or "discard"`                            | `invalid-request`     |
+| `onEnd` is present and is not a function                              | `onEnd must be a function`                                          | `invalid-request`     |
+| The registering session's task registry is not live                   | `task registry is not live: <cause>`, `<cause>` per the table below | `registry-not-live`   |
+| The worker check has not finished ([job worker](#worker))             | `job workers are not checked yet`                                   | `workers-pending`     |
+| The worker check has failed                                           | `job workers are not available`                                     | `workers-unavailable` |
 
 When a task registry is created and live is [task-registry.md, ownership](task-registry.md#ownership)'s.
 The first row that applies gives `<cause>`:
@@ -338,10 +340,11 @@ of its own; a failed resolution is the failure of the completion that needed it.
 | `label`  | string | A new row label, holding a character that is not white space.                                                                                                                                                                                                                                                                                |
 
 - The call MUST check `update` in the worker and, on the first failure in this order, throw a
-  `TypeError` and send nothing: an `update` that is not an object or carries none of the three
-  fields, `progress update must carry line, counts or label`; a `line` that is not a string,
-  `line must be a string`; a `counts` that breaks its contract,
-  `counts must map at most 32 names to finite numbers`; a `label` that breaks its contract,
+  `TypeError` with code `invalid-update` and no `detail` property, and send nothing: an `update`
+  that is not an object or carries none of the three fields, message
+  `progress update must carry line, counts or label`; a `line` that is not a string, message
+  `line must be a string`; a `counts` that breaks its contract, message
+  `counts must map at most 32 names to finite numbers`; a `label` that breaks its contract, message
   `label must be a string with a character that is not white space`.
 - A call that passes sends the update to the main thread and returns without waiting for it.
   pi-dent applies the updates of a job in the order of the worker's messages
@@ -458,14 +461,17 @@ the main thread. pi-dent settles every running row of the job with the first out
 arrives, in the order the job's requests registered the rows, whatever registry holds each row by
 then:
 
-| Outcome                                                                                                             | `status`      | `result`                                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------- |
-| The value is an object whose `status` is `"completed"`, `"failed"`, or `"cancelled"` and whose `result` is a string | That `status` | That `result`.                                                                                                    |
-| Any other value                                                                                                     | `failed`      | `Extension task settled with an invalid value: expected { status, result }.`                                      |
-| `run` throws, or the awaited value rejects                                                                          | `failed`      | `Extension task failed: <error>`                                                                                  |
-| The worker cannot be created, the bootstrap cannot load `module`, or `module` exports no function `run`             | `failed`      | `Extension task could not start: <error>`, `<error>` being `the module exports no run function` in the last case. |
-| The worker emits an error before an outcome arrives                                                                 | `failed`      | `Extension task worker failed: <error>`                                                                           |
-| The worker exits before an outcome arrives                                                                          | `failed`      | `Extension task worker exited before it settled (code <code>)`, `<code>` the worker's exit code.                  |
+| Outcome                                                                                                             | `status`      | `result`                                                                                                          | `code`            |
+| ------------------------------------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------- |
+| The value is an object whose `status` is `"completed"`, `"failed"`, or `"cancelled"` and whose `result` is a string | That `status` | That `result`.                                                                                                    | absent            |
+| Any other value                                                                                                     | `failed`      | `Extension task settled with an invalid value: expected { status, result }.`                                      | `invalid-outcome` |
+| `run` throws, or the awaited value rejects                                                                          | `failed`      | `Extension task failed: <error>`                                                                                  | `run-failed`      |
+| The worker cannot be created, the bootstrap cannot load `module`, or `module` exports no function `run`             | `failed`      | `Extension task could not start: <error>`, `<error>` being `the module exports no run function` in the last case. | `start-failed`    |
+| The worker emits an error before an outcome arrives                                                                 | `failed`      | `Extension task worker failed: <error>`                                                                           | `worker-failed`   |
+| The worker exits before an outcome arrives                                                                          | `failed`      | `Extension task worker exited before it settled (code <code>)`, `<code>` the worker's exit code.                  | `worker-exited`   |
+
+Each outcome pi-dent makes carries the `code` the table gives; an outcome the value gives has none.
+`onEnd` receives it ([job end](#job-end)).
 
 `<error>` is the `message` of the error, or the error converted to a string when it carries no
 readable string `message`, or `an error that cannot be read or converted to a string` when that
@@ -517,24 +523,25 @@ for a `cancelAll` ([task-registry.md, operations](task-registry.md#operations)),
 later cancel of the same job changes nothing.
 
 - When the job's worker has been started, pi-dent MUST have the controller's `signal` abort in the
-  worker, with an `Error` made there whose `name` is `AbortError` and whose `message` is the cause
-  text, and MUST abort every completion of the job ([model completion](#complete)). The job is
-  then stopping, and its rows settle when its outcome arrives ([settlement](#settlement)). A
-  worker that does not return to its event loop, one in a synchronous loop for example, never sees
-  the abort.
+  worker, with an `Error` made there whose `name` is `AbortError`, whose `message` is the cause
+  text, and whose `code` is `aborted` and which has no `detail` property, and MUST abort every
+  completion of the job ([model completion](#complete)). The job is then stopping, and its rows
+  settle when its outcome arrives ([settlement](#settlement)). A worker that does not return to
+  its event loop, one in a synchronous loop for example, never sees the abort.
 - The stop grace is 1000 ms. When no outcome of the job has arrived one stop grace after its first
   cancel, pi-dent MUST settle every running row of the job `cancelled` with the result
-  `Extension task did not stop within <grace> ms of cancellation: <reason>`, `<grace>` the stop
-  grace in milliseconds and `<reason>` the cause text, and MUST terminate the worker.
-  Termination ends the worker whatever it runs, a synchronous loop included, and with it the
-  timers and sockets it holds. The job leaves the job table when the worker has exited.
+  `Extension task did not stop within <grace> ms of cancellation: <reason>` and code
+  `stop-timeout`, `<grace>` the stop grace in milliseconds and `<reason>` the cause text, and MUST
+  terminate the worker. Termination ends the worker whatever it runs, a synchronous loop included,
+  and with it the timers and sockets it holds. The job leaves the job table when the worker has
+  exited.
 - The stop grace is all the time a cancelled job has, from its cancel, for its last write and for
   releasing a lock of its own. What a terminated job left undone is the main thread's to clean up,
   from `onEnd` ([job end](#job-end)).
 - A job cancelled before its worker is started, queued or not, leaves the job table at once, and
   pi-dent MUST settle every running row of it `cancelled`, in a microtask queued at the cancel,
-  with the result `Extension task cancelled before it started: <reason>`, `<reason>` the cause
-  text.
+  with the result `Extension task cancelled before it started: <reason>` and code
+  `cancelled-before-start`, `<reason>` the cause text.
 
 ### 4.8 Job end {#job-end}
 
@@ -548,6 +555,7 @@ object:
 | ------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `status`     | string  | The status the job's rows settled with: `completed`, `failed`, or `cancelled`.                                                                                                                                  |
 | `result`     | string  | The result text the job's rows settled with, whole.                                                                                                                                                             |
+| `code`       | string? | The `code` of the outcome when pi-dent made it ([settlement](#settlement), [cancellation and stop grace](#cancellation)); absent when the job's own value gave the status.                                      |
 | `started`    | boolean | `true` when the bootstrap reported that it called `run`; `false` for a job cancelled before its worker was started, for one that could not start, and for one whose worker failed or exited before that report. |
 | `terminated` | boolean | `true` when the stop grace settled the job's rows and pi-dent terminated the worker for it ([cancellation and stop grace](#cancellation)); else `false`.                                                        |
 
@@ -583,7 +591,8 @@ The end of a child session's attempt is not a session end: what it does to the r
 ## 5. `find` {#find}
 
 A `find` request carries `extension` and `key`, checked in that order as in [`register`](#register),
-`key` being required: a request without one gets `{ ok: false, error: "key must be a non-empty string" }`.
+with code `invalid-request`, `key` being required: a request without one gets
+`{ ok: false, code: "invalid-request", error: "key must be a non-empty string" }`.
 Its result is `{ ok: true, live, stopping, input?, taskId? }`:
 
 - `live` is `true` when the job table holds a live job of that `extension` and `key`, stopping and
@@ -612,7 +621,7 @@ A `cancel` request names the jobs to cancel by `key` or by `taskId`:
 | `reason`    | string? | The cause text of the cancel, in place of `cancelled by its extension`.                                                                                                                                      |
 
 pi-dent MUST check the request in this order and answer the first failure with
-`{ ok: false, error }`:
+`{ ok: false, code, error }`, `code` always `invalid-request`:
 
 | Failure                                                                                                                          | `error`                                                            |
 | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -665,10 +674,6 @@ while the cancelled one is still stopping ([joining](#joining)).
 
 ## 8. Specification gaps {#gaps}
 
-- These failures carry no `code` yet ([specs/AGENTS.md](AGENTS.md)): the `{ ok: false, error }`
-  answers of [register](#register), [find](#find) and [cancel](#cancel), and of an unknown
-  action ([channel](#channel)); the `TypeError` that [progress](#progress) throws; and the
-  job's `signal` reason ([cancellation and stop grace](#cancellation)).
 - A job terminated while it writes a file can leave that file partial: pi-dent gives a job no
   way to finish a write, so a job has to write its files atomically, to a temporary file that it
   then renames.
