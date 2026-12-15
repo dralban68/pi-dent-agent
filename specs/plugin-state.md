@@ -60,8 +60,8 @@ or `user`.
 - `watchPluginState(target, listener, onError?)` watches a plugin state store across processes,
   including before `<workspaceRoot>/.pi` exists.
 - An invalid `target` MUST throw `PluginStateError` synchronously, and a non-function `listener`
-  MUST throw `TypeError("onChange listener must be a function")` synchronously, creating no
-  watcher and invoking `onError` for neither.
+  MUST throw a `TypeError` with the message `onChange listener must be a function` and the code
+  `invalid-listener` synchronously, creating no watcher and invoking `onError` for neither.
 - Keys already present in the store when `watchPluginState` starts MUST NOT be reported: the
   watcher snapshots the initial state asynchronously (resolving `watcher.ready` once the initial
   snapshot has been taken) and reports only subsequent changes. In-process writes wait for active
@@ -110,18 +110,18 @@ these exact `code` and `message` values (`<store>` is `<scope>/<namespace>`):
 
 | Condition                         | `code`                   | Error message                                           |
 | --------------------------------- | ------------------------ | ------------------------------------------------------- |
-| Invalid namespace                 | `INVALID_NAMESPACE`      | `Invalid plugin namespace: <JSON.stringify(namespace)>` |
-| Invalid scope                     | `INVALID_SCOPE`          | `Invalid plugin state scope: <JSON.stringify(scope)>`   |
-| Missing/relative workspace        | `INVALID_WORKSPACE_ROOT` | `Workspace root must be an absolute path`               |
-| Key not a non-empty string        | `INVALID_KEY`            | `State key must be a non-empty string`                  |
-| Key length > 256                  | `INVALID_KEY`            | `State key exceeds 256 characters`                      |
-| Key contains `\0`                 | `INVALID_KEY`            | `State key must not contain null characters`            |
-| Value not a JSON-compatible value | `INVALID_VALUE`          | `State value must be a JSON-compatible value`           |
-| Value size > 262,144 bytes        | `VALUE_TOO_LARGE`        | `State value exceeds 262144 bytes`                      |
-| Store size > 5,242,880 bytes      | `STORE_TOO_LARGE`        | `State store exceeds 5242880 bytes`                     |
-| Unreadable store file             | `STORE_UNREADABLE`       | `Plugin state store unreadable (<store>): <cause>`      |
-| Corrupt store file                | `STORE_CORRUPT`          | `Plugin state store is corrupt (<store>): <reason>`     |
-| Lock timeout                      | `LOCK_TIMEOUT`           | `Timed out waiting for plugin state lock (<store>)`     |
+| Invalid namespace                 | `invalid-namespace`      | `Invalid plugin namespace: <JSON.stringify(namespace)>` |
+| Invalid scope                     | `invalid-scope`          | `Invalid plugin state scope: <JSON.stringify(scope)>`   |
+| Missing/relative workspace        | `invalid-workspace-root` | `Workspace root must be an absolute path`               |
+| Key not a non-empty string        | `invalid-key`            | `State key must be a non-empty string`                  |
+| Key length > 256                  | `invalid-key`            | `State key exceeds 256 characters`                      |
+| Key contains `\0`                 | `invalid-key`            | `State key must not contain null characters`            |
+| Value not a JSON-compatible value | `invalid-value`          | `State value must be a JSON-compatible value`           |
+| Value size > 262,144 bytes        | `value-too-large`        | `State value exceeds 262144 bytes`                      |
+| Store size > 5,242,880 bytes      | `store-too-large`        | `State store exceeds 5242880 bytes`                     |
+| Unreadable store file             | `store-unreadable`       | `Plugin state store unreadable (<store>): <cause>`      |
+| Corrupt store file                | `store-corrupt`          | `Plugin state store is corrupt (<store>): <reason>`     |
+| Lock timeout                      | `lock-timeout`           | `Timed out waiting for plugin state lock (<store>)`     |
 
 Operating system failures during write or directory creation (such as `EACCES` or `EROFS`) reject
 or throw the host operating system `Error` with its native `code` rather than `PluginStateError`.
@@ -141,7 +141,7 @@ or throw the host operating system `Error` with its native `code` rather than `P
   - `set(key, value)` -> `Promise<void>`
   - `delete(key)` -> `Promise<void>`
   - `keys()` -> `Promise<string[]>` (lexicographic order)
-  - `onChange(listener)` -> `() => void` (synchronous; throws `TypeError("onChange listener must be a function")` when `listener` is not a function; takes no error callback; its watch failures are reported as the bullet after this list states)
+  - `onChange(listener)` -> `() => void` (synchronous; throws a `TypeError` with the message `onChange listener must be a function` and the code `invalid-listener` when `listener` is not a function; takes no error callback; its watch failures are reported as the bullet after this list states)
   - `dir` (getter returning the absolute path of the scope's `data` directory, creating it lazily
     on first access).
 - Active `onChange` watchers in a script MUST be closed automatically when the script settles and
