@@ -163,6 +163,10 @@ export function themePaint(theme: { fg(name: string, text: string): string }): T
   };
 }
 
+function shutdownFailure(what: string, error: unknown): string {
+  return `pi-dent: session shutdown: ${what} failed: ${errorMessage(error)}`;
+}
+
 export function shutdownStep(
   what: string,
   run: () => void,
@@ -171,7 +175,19 @@ export function shutdownStep(
   try {
     run();
   } catch (error) {
-    report(`pi-dent: session shutdown: ${what} failed: ${errorMessage(error)}`);
+    report(shutdownFailure(what, error));
+  }
+}
+
+export async function shutdownStepAsync(
+  what: string,
+  run: () => void | Promise<void>,
+  report: (message: string) => void,
+): Promise<void> {
+  try {
+    await run();
+  } catch (error) {
+    report(shutdownFailure(what, error));
   }
 }
 
@@ -710,30 +726,27 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", async (event, ctx) => {
-    recap.abort();
-    await pluginMcp.dispose();
+    // specs/package.md#session-shutdown
+    const reportShutdown = (message: string): void => ctx?.ui?.notify(message, "warning");
+    const step = (what: string, run: () => void): void => shutdownStep(what, run, reportShutdown);
+    const stepAsync = (what: string, run: () => Promise<void>): Promise<void> =>
+      shutdownStepAsync(what, run, reportShutdown);
+    step("aborting the session recap", () => recap.abort());
+    await stepAsync("disposing plugin MCP servers", () => pluginMcp.dispose());
     // Every open question ends with the shutdown result (specs/ask-user-question-tool.md#no-answers), whatever fails later in this handler.
     const questionSessionId = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
-    if (questionSessionId) questions.sessionShutdown(questionSessionId);
-    guidanceCtl.shutdown();
+    if (questionSessionId) {
+      step("ending open questions", () => questions.sessionShutdown(questionSessionId));
+    }
+    step("stopping model guidance", () => guidanceCtl.shutdown());
+    step("stopping the fleet feed", () => fleetFeed?.stop());
+    step("stopping the task feed", () => taskFeed?.stop());
+    step("stopping the task detail feed", () => taskDetail?.stop());
+    step("closing the task browser", () => closeTaskBrowser?.());
     // Ending the main session clears the widget (specs/task.md#task-tree-widget); the UI
     // may already be gone at shutdown.
-    // Each stop runs on its own, so a failing one cannot leave the fleet feed's timer running.
-    for (const stop of [
-      () => fleetFeed?.stop(),
-      () => taskFeed?.stop(),
-      () => taskDetail?.stop(),
-      () => closeTaskBrowser?.(),
-      () => taskWidget?.stop(),
-    ]) {
-      try {
-        stop();
-        // ast-grep-ignore: no-empty-catch -- teardown at session shutdown
-      } catch {}
-    }
-    taskWidget = undefined;
-    taskFeed = undefined;
-    fleetFeed = undefined;
+    step("stopping the task tree widget", () => taskWidget?.stop());
+    taskWidget = taskFeed = fleetFeed = undefined;
     // specs/agent-tool.md#usage: the usage status line ends with the session, a reload's too.
     footerUi.stopUsageStatus?.();
     footerUi.stopUsageStatus = undefined;
@@ -744,50 +757,37 @@ export default function (pi: ExtensionAPI) {
       // The UI may already be gone at shutdown; no failure is reported (specs/agent-tool.md#usage).
     }
     taskDetail = undefined;
-    // specs/package.md#gaps. Why: an uncaught throw would skip the later steps and leave a task
-    // run, a Search continuation or a schedule behind.
-    const reportShutdown = (message: string): void => {
-      ctx?.ui?.notify(message, "warning");
-    };
     // specs/footer.md#activation: the built-in footer comes back with the session, a reload's too.
     if (footerUi.stopFooter) {
       const restore = footerUi.stopFooter;
       footerUi.stopFooter = undefined;
-      shutdownStep("restoring the built-in footer", restore, reportShutdown);
+      step("restoring the built-in footer", restore);
     }
-    shutdownStep("ending owned tasks", () => engine.registry.end(), reportShutdown);
-    shutdownStep("cancelling owned task runs", () => engine.cancelAll(), reportShutdown);
+    step("ending owned tasks", () => engine.registry.end());
+    step("cancelling owned task runs", () => engine.cancelAll());
     // specs/task-ledger.md#session-row-writes, then specs/task-ledger.md#concurrent-access: the connection closes once the writes issued so
     // far are applied; a settlement issued later opens it again.
-    shutdownStep("writing the task ledger session row", () => writeSessionRow(ctx), reportShutdown);
-    shutdownStep("closing the task ledger", () => ledgerHolder.ledger?.close(), reportShutdown);
-    shutdownStep(
-      "cancelling plugin UI calls",
-      () => pluginUi.cancelAll("Session ended"),
-      reportShutdown,
-    );
-    try {
-      await pluginUi.disposeProxy();
-    } catch (error) {
-      reportShutdown(`pi-dent: disposing plugin UI tool proxy failed: ${errorMessage(error)}`);
-    }
+    step("writing the task ledger session row", () => writeSessionRow(ctx));
+    step("closing the task ledger", () => ledgerHolder.ledger?.close());
+    step("cancelling plugin UI calls", () => pluginUi.cancelAll("Session ended"));
+    await stepAsync("disposing the plugin UI tool proxy", () => pluginUi.disposeProxy());
     // specs/search-tool.md#coverage
-    shutdownStep("stopping Search", () => search.stop(), reportShutdown);
+    step("stopping Search", () => search.stop());
     const sid = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
     if (sid) {
       window.activeSessions.delete(sid);
-      shutdownStep(
-        "ending the session's schedules",
-        () => schedules.sessionShutdown({ sessionId: sid, reason: event.reason }),
-        reportShutdown,
+      step("ending the session's schedules", () =>
+        schedules.sessionShutdown({ sessionId: sid, reason: event.reason }),
       );
       // Refresh the directory's age before the record leaves the store (specs/agent-tool.md#retention-sweep).
-      closeMainSessionDir(ctx?.sessionManager?.getSessionFile?.(), sid);
+      step("closing the session's agent directory", () =>
+        closeMainSessionDir(ctx?.sessionManager?.getSessionFile?.(), sid),
+      );
       if (event.reason === "reload") {
         // specs/fleet-tool.md#status
-        fleet.releaseEndpointForReload(sid);
+        step("releasing the fleet endpoint", () => fleet.releaseEndpointForReload(sid));
       } else {
-        fleet.unregisterEndpoint(sid);
+        step("unregistering the fleet endpoint", () => fleet.unregisterEndpoint(sid));
       }
     }
     if (event.reason === "reload" || event.reason === "quit") {
@@ -795,7 +795,9 @@ export default function (pi: ExtensionAPI) {
         activeBootWindow = undefined;
       }
       if (window.activeSessions.size === 0) {
-        fleet.close(event.reason === "reload" ? { keepPending: true } : undefined);
+        step("closing the fleet", () =>
+          fleet.close(event.reason === "reload" ? { keepPending: true } : undefined),
+        );
       }
     }
     // specs/session-tool.md#environment-variable: unset PI_DENT_SESSION_KIND when it still holds this session's value.

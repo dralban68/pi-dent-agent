@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shutdownStep } from "../../index.ts";
+import { shutdownStep, shutdownStepAsync } from "../../index.ts";
 
 /**
  * The guarded session shutdown steps of index.ts: a step that throws is reported and the
@@ -66,5 +66,32 @@ test("a failing step leaves the steps after it running, each reporting only its 
   assert.deepEqual(reported, [
     "pi-dent: session shutdown: ending owned tasks failed: tasks broke",
     "pi-dent: session shutdown: stopping Search failed: search broke",
+  ]);
+});
+
+test("an async shutdown step that rejects reports and later steps still run", async () => {
+  const ran: string[] = [];
+  const reported: string[] = [];
+  const report = (message: string): void => {
+    reported.push(message);
+  };
+  await shutdownStepAsync(
+    "disposing plugin MCP servers",
+    async () => {
+      ran.push("mcp");
+      throw new Error("mcp gone");
+    },
+    report,
+  );
+  shutdownStep(
+    "stopping model guidance",
+    () => {
+      ran.push("guidance");
+    },
+    report,
+  );
+  assert.deepEqual(ran, ["mcp", "guidance"]);
+  assert.deepEqual(reported, [
+    "pi-dent: session shutdown: disposing plugin MCP servers failed: mcp gone",
   ]);
 });
