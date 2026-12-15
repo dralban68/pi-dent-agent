@@ -2,46 +2,46 @@ id: comment-cites-spec-or-why-js
 snapshots:
   "/**\n * Reads the file's bytes and loads them.\n */\nexport function load() {}\n":
     labels:
-    - source: |-
-        /**
-         * Reads the file's bytes and loads them.
-         */
-      style: primary
-      start: 0
-      end: 49
+      - source: |-
+          /**
+           * Reads the file's bytes and loads them.
+           */
+        style: primary
+        start: 0
+        end: 49
   "/** The size of each read of a store file. */\nconst READ_SIZE = 65536;\n":
     labels:
-    - source: /** The size of each read of a store file. */
-      style: primary
-      start: 0
-      end: 45
+      - source: /** The size of each read of a store file. */
+        style: primary
+        start: 0
+        end: 45
   "// Keep raw URL when unparseable.\nkeep();\n":
     labels:
-    - source: // Keep raw URL when unparseable.
-      style: primary
-      start: 0
-      end: 33
+      - source: // Keep raw URL when unparseable.
+        style: primary
+        start: 0
+        end: 33
   "// Value helpers shared by the main process and the search worker.\n// No platform import here.\nexport const values = 1;\n":
     labels:
-    - source: // Value helpers shared by the main process and the search worker.
-      style: primary
-      start: 0
-      end: 66
+      - source: // Value helpers shared by the main process and the search worker.
+        style: primary
+        start: 0
+        end: 66
   "// Why: the window fires blur before focus.\n/* a block after it is checked on its own */\nfocus();\n":
     labels:
-    - source: /* a block after it is checked on its own */
-      style: primary
-      start: 44
-      end: 88
+      - source: /* a block after it is checked on its own */
+        style: primary
+        start: 44
+        end: 88
   "// see https://example.com/specs/thing.md\nfetchIt();\n":
     labels:
-    - source: // see https://example.com/specs/thing.md
-      style: primary
-      start: 0
-      end: 41
+      - source: // see https://example.com/specs/thing.md
+        style: primary
+        start: 0
+        end: 41
   "// why: lower case is not the marker\nrun();\n":
     labels:
-    - source: "// why: lower case is not the marker"
-      style: primary
-      start: 0
-      end: 36
+      - source: "// why: lower case is not the marker"
+        style: primary
+        start: 0
+        end: 36
