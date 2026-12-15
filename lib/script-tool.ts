@@ -508,7 +508,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
             declarations: toolDeclarations(selection),
             call: async (name, args, callSignal) => {
               const tool = selection.bound.find((candidate) => candidate.name === name);
-              // Why: the runner rejects any name outside the bound tools before calling back (specs/script-tool.md#calling-tool).
+              // Why: the runner rejects any name outside the bound tools before calling back (specs/script-tool.md#gaps).
               if (tool === undefined) throw new Error(`Script: tool ${name} is not bound`);
               const callId = toolLog.start(name, args);
               // specs/script-tool.md#tool-log: the row's count of the nested calls the run has started.

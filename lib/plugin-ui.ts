@@ -679,18 +679,19 @@ export class PluginUiController {
     };
     this.active.set(id, entry);
 
-    void handle.promise
-      .then((result) => {
+    void handle.promise.then(
+      (result) => {
         this.active.delete(id);
         this.emitSettlementReply(result, entry, emitReplyOkJson, emitReplyError);
-      })
-      .catch((error: unknown) => {
+      },
+      (error: unknown) => {
         this.active.delete(id);
         emitReplyError(
           `Failed to start script: ${errorMessage(error)}`,
           mcpFailureFields(error) ?? { code: "start-failed" },
         );
-      });
+      },
+    );
   }
 
   private emitSettlementReply(
