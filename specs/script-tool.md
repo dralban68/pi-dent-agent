@@ -184,7 +184,7 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   `details.truncated` (`{ stdout: boolean, stderr: boolean }`).
 - `process.exit(code)` inside the worker is intercepted without terminating the host process: it
   settles the run with `exitReason: "exit-called"` and `exitCode: code` (default `0`) and throws an
-  error the script can catch in place of returning. The tool MUST drop the script's timers and
+  error the script can catch in place of returning, whose `code` is `exit-called`. The tool MUST drop the script's timers and
   immediates pending at the call, and MUST NOT run one the script registers after it. The worker
   MUST keep its event loop running while a child of the spawned tree lives ([timeout and delivery](#timeout-delivery)), so the
   children the tool kills at settlement can still be reaped; the script's other pending callbacks —
@@ -400,7 +400,7 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   still receive the script's values ([agent-tool.md, child session](agent-tool.md#child-session);
   [session-tool.md, environment variable](session-tool.md#environment-variable)), when set; likewise each of
   `TMPDIR`, `TMP` and `TEMP` that the worker's `process.env` holds and that `env` option does not
-  name. A call to `spawnSync`, `execSync`, or `execFileSync` MUST throw an error inside the script;
+  name. A call to `spawnSync`, `execSync`, or `execFileSync` MUST throw an error inside the script, whose `code` is `sync-spawn-rejected`;
   uncaught, it settles the run with `exitReason: "threw"`.
 - A child process a script spawns MUST NOT receive the host process's standard streams. When its
   `stdio` option is `"inherit"`, or an element of it is `"inherit"`, a numeric file descriptor
@@ -455,8 +455,12 @@ call made that way is a nested call.
     tool).
 - The `tools` binding holds an own enumerable property `Script` whose value is a function that
   always rejects with an `Error` whose message is exactly
-  `tools.Script is not callable from a script; invoke the Script tool directly`; a plugin UI call
+  `tools.Script is not callable from a script; invoke the Script tool directly`, and whose `code`
+  is `script-not-callable`; a plugin UI call
   binds `tools.Script` as [plugin-ui.md, tool functions](plugin-ui.md#tool-functions) says instead.
+  A name that a plugin UI call leaves unavailable binds a function that rejects with an `Error` whose
+  message is `tool <name> is unavailable in a plugin UI call` and whose `code` is
+  `tool-unavailable`.
 - The tool registration MUST set the host's `reachesTools` field so that every `Script` call is
   reported as reaching all tools.
 
@@ -565,17 +569,24 @@ type-check a script against them, and a script that misuses a tool function fail
 - A tool function settles by the first of these steps that applies, in foreground and
   background delivery alike:
   1. When `args` is not a plain object that is JSON-compatible ([result contract](#result-contract)), it rejects with an
-     `Error` whose message is `tools.<name> args must be a JSON-compatible object`.
+     `Error` whose message is `tools.<name> args must be a JSON-compatible object` and whose `code` is
+     `invalid-args`.
   2. It starts a nested call of the tool with `args`. When the nested call's `isError` is true,
      it rejects with an `Error` whose `name` is `ToolError` and whose message is the result's
-     text, or `tool <name> failed` when that text is empty; a rejection of a plugin UI call also
-     carries the MCP failure fields [plugin-ui.md, tool functions](plugin-ui.md#tool-functions)
-     owns, and its message MAY instead be the one that section defines for an MCP failure (the
-     owning server's `MCP server "<server>" …` text, not the result's text).
+     text, or `tool <name> failed` when that text is empty, and whose `code` is the result's
+     `details.code` when that is a string, else its `details.failureCode` when that is a string
+     (the failure code of [agent-tool.md, result contract](agent-tool.md#result-contract)), else
+     `tool-error`. A rejection of a plugin UI call carries the MCP failure fields
+     [plugin-ui.md, tool functions](plugin-ui.md#tool-functions) owns, and its `code` is that
+     failure's `code` instead; its message MAY instead be the one that section defines for an MCP
+     failure (the owning server's `MCP server "<server>" …` text, not the result's text). A nested
+     call the host fails to run (its call rejects instead of replying) rejects with an `Error` whose
+     message is the host's error message and whose `code` is `host-failed`.
   3. When the tool has an `outputSchema`, and the result has no `structuredContent`, or one that
      does not validate against the `outputSchema`, or the `outputSchema` is one the validator
      cannot evaluate, it rejects with an `Error` whose message is
-     `tool <name> returned structured content that does not match its output schema`.
+     `tool <name> returned structured content that does not match its output schema` and whose `code`
+     is `output-schema-mismatch`.
   4. It resolves to a frozen object of the `ToolResult` shape ([tool declarations](#tool-declarations)).
 - The result's text is the `text` of the text parts of `content`, joined by `\n`. The resolved
   object has:
@@ -593,7 +604,7 @@ type-check a script against them, and a script that misuses a tool function fail
   the signal it gave every nested call still running, MUST NOT wait for them, and MUST drop their
   outcomes.
 - A nested call of a tool that has left the callable tools since they were read fails as the host
-  reports it, by step 2.
+  reports it, by step 2, with code `tool-unavailable`.
 - The host attaches a record of the nested calls to the `Script` call's result only for calls
   made before that result is returned; the nested calls of a background run, made after its
   call has returned, are in the tool log ([tool log](#tool-log)) and in no record of the host's.
