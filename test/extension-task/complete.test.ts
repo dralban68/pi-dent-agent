@@ -3,7 +3,14 @@ import { test } from "node:test";
 import type { CompletionRegistry } from "../../lib/extension/complete.ts";
 import { ExtensionTaskRow } from "../../lib/registry.ts";
 import { must } from "../support/must.ts";
-import { readyHarness, registryWithHost, Remote, until, type Harness } from "./support.ts";
+import {
+  jobModule,
+  readyHarness,
+  registryWithHost,
+  Remote,
+  until,
+  type Harness,
+} from "./support.ts";
 
 /** Model completions of a job per specs/extension-task-api.md#complete. */
 
@@ -57,12 +64,74 @@ const message = (stopReason: string, extra: Record<string, unknown> = {}) => ({
 });
 const request = { provider: "p", id: "m", context: { messages: [] }, options: { maxTokens: 9 } };
 
+/**
+ * A job module that answers each completion's rejection with its `code`, its `detail` when the
+ * Error has one, and its `message`; support.ts's module keeps the message alone.
+ */
+const CODED_SOURCE = `
+export async function run(input, controller) {
+  const channel = new BroadcastChannel(input.channel);
+  const send = (event) => channel.postMessage(event);
+  const aborters = new Map();
+  return new Promise((resolve) => {
+    controller.signal.addEventListener("abort", () => {
+      const reason = controller.signal.reason;
+      send({ event: "aborted", name: reason.name, message: reason.message, isError: reason instanceof Error });
+      if (input.stopOnAbort) resolve({ status: "cancelled", result: "stopped: " + reason.message });
+    });
+    channel.onmessage = (message) => {
+      const command = message.data;
+      if (command.do === "abort") {
+        aborters.get(command.id)?.abort();
+        return;
+      }
+      if (command.do !== "complete") return;
+      const aborter = new AbortController();
+      aborters.set(command.id, aborter);
+      if (command.preAbort) aborter.abort();
+      const options = command.abortable ? { ...command.options, signal: aborter.signal } : command.options;
+      controller.complete(command.request, options).then(
+        (value) => send({ event: "answer", id: command.id, ok: true, value }),
+        (error) => send({
+          event: "answer",
+          id: command.id,
+          ok: false,
+          code: error.code,
+          message: error.message,
+          ...("detail" in error ? { detail: error.detail } : {}),
+          isError: error instanceof Error,
+        }),
+      );
+    };
+    send({ event: "ran", input, keys: Object.keys(controller) });
+  });
+}`;
+const codedModule = jobModule("remote/coded.ts", CODED_SOURCE);
+
 async function started(h: Harness, remote: Remote, fields: Record<string, unknown> = {}) {
-  const result = h.register({ input: remote.input({ stopOnAbort: true }), ...fields });
+  const result = h.register({
+    module: codedModule,
+    input: remote.input({ stopOnAbort: true }),
+    ...fields,
+  });
   await remote.next("ran");
   const row = h.registry.get(String(result.taskId)) ?? h.registry.list().at(-1);
   assert.ok(row instanceof ExtensionTaskRow);
   return row;
+}
+
+/** A rejection's code and message; its detail when given, and none as a property when not (specs/extension-task-api.md#complete). */
+function assertFailure(
+  event: Record<string, unknown>,
+  code: string,
+  text: string,
+  detail?: string,
+) {
+  assert.equal(event.ok, false);
+  assert.equal(event.code, code);
+  assert.equal(event.message, text);
+  if (detail === undefined) assert.equal("detail" in event, false, "no detail property");
+  else assert.equal(event.detail, detail);
 }
 
 async function answer(remote: Remote, id: number): Promise<Record<string, unknown>> {
@@ -80,39 +149,37 @@ test("complete rejects bad arguments with the first failing check's message and 
   await started(h, remote);
   const invalid =
     "invalid request: complete takes { provider, id, context, options? }, all cloneable";
-  const cases: Array<[unknown, unknown, string]> = [
-    [null, undefined, invalid],
-    [{ provider: "p", id: "m" }, undefined, invalid],
-    [{ ...request, options: 3 }, undefined, invalid],
+  const invalidOptions = "invalid options: complete takes { signal?, timeout? }";
+  const cases: Array<[unknown, unknown, string, string]> = [
+    [null, undefined, "invalid-request", invalid],
+    [{ provider: "p", id: "m" }, undefined, "invalid-request", invalid],
+    [{ ...request, options: 3 }, undefined, "invalid-request", invalid],
     [
       { ...request, options: { signal: "s" } },
       1,
+      "invalid-request",
       "invalid request: pass the signal as options.signal",
     ],
-    [
-      { ...request, options: { signal: undefined } },
-      1,
-      "invalid options: complete takes { signal?, timeout? }",
-    ],
-    [request, 1, "invalid options: complete takes { signal?, timeout? }"],
-    [request, { timeout: 0 }, "invalid options: complete takes { signal?, timeout? }"],
-    [request, { timeout: 1.5 }, "invalid options: complete takes { signal?, timeout? }"],
-    [request, { timeout: 2147483648 }, "invalid options: complete takes { signal?, timeout? }"],
-    [request, { signal: {} }, "invalid options: complete takes { signal?, timeout? }"],
+    [{ ...request, options: { signal: undefined } }, 1, "invalid-options", invalidOptions],
+    [request, 1, "invalid-options", invalidOptions],
+    [request, { timeout: 0 }, "invalid-options", invalidOptions],
+    [request, { timeout: 1.5 }, "invalid-options", invalidOptions],
+    [request, { timeout: 2147483648 }, "invalid-options", invalidOptions],
+    [request, { signal: {} }, "invalid-options", invalidOptions],
   ];
   let id = 0;
-  for (const [req, options, error] of cases) {
+  for (const [req, options, code, error] of cases) {
     id += 1;
     remote.send({ do: "complete", id, request: req, options });
     assert.deepEqual(
       await answer(remote, id),
-      { event: "answer", id, ok: false, message: error, isError: true },
+      { event: "answer", id, ok: false, code, message: error, isError: true },
       String(id),
     );
   }
   // An options.signal already aborted rejects with `aborted` and sends nothing.
   remote.send({ do: "complete", id: 99, request, abortable: true, preAbort: true });
-  assert.equal((await answer(remote, 99)).message, "aborted");
+  assertFailure(await answer(remote, 99), "aborted", "aborted");
   assert.equal(calls.length, 0);
   await h.tasks.sessionEnded();
   remote.close();
@@ -167,34 +234,54 @@ test("a completion rejects for a missing model, failed credentials, a provider e
   const remote = new Remote();
   const row = await started(h, remote);
   remote.send({ do: "complete", id: 1, request: { ...request, id: "x" } });
-  assert.equal((await answer(remote, 1)).message, "model not found: p/x");
+  assertFailure(await answer(remote, 1), "model-not-found", "model not found: p/x");
   auth = { ok: false, error: "no key" };
   remote.send({ do: "complete", id: 2, request });
-  assert.equal((await answer(remote, 2)).message, "credentials failed: no key");
+  assertFailure(
+    await answer(remote, 2),
+    "credentials-failed",
+    "credentials failed: no key",
+    "no key",
+  );
   auth = { ok: true };
-  const ends: Array<[(call: StreamCall) => void, string]> = [
-    [(call) => call.fail(new Error("socket")), "provider error: socket"],
+  const ends: Array<[(call: StreamCall) => void, string, string, string?]> = [
+    [
+      (call) => call.fail(new Error("socket")),
+      "provider-error",
+      "provider error: socket",
+      "socket",
+    ],
     [
       (call) => call.end(message("error", { errorMessage: "overloaded" })),
+      "provider-error",
       "provider error: overloaded",
+      "overloaded",
     ],
-    [(call) => call.end(message("error", { errorMessage: "" })), "provider error: unknown error"],
-    [(call) => call.end(message("aborted")), "aborted"],
+    [
+      (call) => call.end(message("error", { errorMessage: "" })),
+      "provider-error",
+      "provider error: unknown error",
+      "unknown error",
+    ],
+    [(call) => call.end(message("aborted")), "aborted", "aborted"],
   ];
   let id = 2;
-  for (const [end, error] of ends) {
+  for (const [end, code, error, detail] of ends) {
     id += 1;
     remote.send({ do: "complete", id, request });
     await until(() => calls.length === id - 2, "the stream call");
     end(must(calls.at(-1)));
-    assert.equal((await answer(remote, id)).message, error);
+    assertFailure(await answer(remote, id), code, error, detail);
   }
   // Why: the structured clone refuses a function field of the final message, the answer's failure.
   id += 1;
   remote.send({ do: "complete", id, request });
   await until(() => calls.length === id - 2, "the stream call");
   must(calls.at(-1)).end(message("stop", { extra: () => 1 }));
-  assert.match(String((await answer(remote, id)).message), /^unsendable message: ./);
+  const unsendable = await answer(remote, id);
+  assert.equal(unsendable.code, "unsendable-message");
+  assert.match(String(unsendable.message), /^unsendable message: ./);
+  assert.equal(unsendable.detail, String(unsendable.message).slice("unsendable message: ".length));
   assert.equal(row.usage?.turns, 4, "each final message counts, whatever its answer");
   await h.tasks.sessionEnded();
   remote.close();
@@ -208,7 +295,7 @@ test("a completion times out, aborts through options.signal, and aborts with its
   const remote = new Remote();
   const row = await started(h, remote);
   remote.send({ do: "complete", id: 1, request, options: { timeout: 30 } });
-  assert.equal((await answer(remote, 1)).message, "timed out after 30 ms");
+  assertFailure(await answer(remote, 1), "timed-out", "timed out after 30 ms");
   const timed = must(calls[0]);
   assert.equal((timed.options.signal as AbortSignal).aborted, true);
   timed.end(message("aborted"));
@@ -216,14 +303,14 @@ test("a completion times out, aborts through options.signal, and aborts with its
   remote.send({ do: "complete", id: 2, request, abortable: true });
   await until(() => calls.length === 2, "the second stream call");
   remote.send({ do: "abort", id: 2 });
-  assert.equal((await answer(remote, 2)).message, "aborted");
+  assertFailure(await answer(remote, 2), "aborted", "aborted");
   const aborted = must(calls[1]);
   await until(() => (aborted.options.signal as AbortSignal).aborted, "the stream's abort");
 
   remote.send({ do: "complete", id: 3, request });
   await until(() => calls.length === 3, "the third stream call");
   h.registry.cancel(row);
-  assert.equal((await answer(remote, 3)).message, "aborted");
+  assertFailure(await answer(remote, 3), "aborted", "aborted");
   assert.equal((must(calls[2]).options.signal as AbortSignal).aborted, true);
   await h.tasks.sessionEnded();
   remote.close();

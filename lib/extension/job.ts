@@ -8,7 +8,7 @@ import type { ExtensionTaskRow, SettleStatus, TaskCounts, TaskRow } from "../tas
 import { addMessage, type MessageUsage } from "../usage.ts";
 import { safeName } from "../util.ts";
 import type { JobOutput, OnEnd, ProgressUpdate, RegisterFields } from "./checks.ts";
-import type { CompletionAnswer, CompletionJob } from "./complete.ts";
+import { type CompletionAnswer, completionFailure, type CompletionJob } from "./complete.ts";
 import { StreamLines } from "./output.ts";
 import { errorText } from "./thread.ts";
 
@@ -104,8 +104,7 @@ export class Job implements CompletionJob {
       worker.postMessage({
         type: "answer",
         id,
-        ok: false,
-        error: `unsendable message: ${errorText(error)}`,
+        ...completionFailure("unsendable-message", errorText(error)),
       });
     }
   }
