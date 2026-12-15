@@ -34,10 +34,6 @@ function extractEntryText(content: unknown): string | undefined {
   return undefined;
 }
 
-/**
- * The texts of the guidance messages after the latest compaction entry (the whole
- * branch without one), newest first.
- */
 function guidanceTexts(branch: Branch): string[] {
   const texts: string[] = [];
   for (let i = branch.length - 1; i >= 0; i--) {
@@ -51,11 +47,7 @@ function guidanceTexts(branch: Branch): string[] {
   return texts;
 }
 
-/**
- * The text whose rules are in effect (specs/model-guidance.md#guidance-message): the newest guidance
- * message that is not the billing text alone, or undefined when the branch carries none. A text
- * that ends with the billing note carries no rules and supersedes none.
- */
+/** The text whose rules are in effect (specs/model-guidance.md#guidance-message). */
 function rulesCarrier(texts: readonly string[], note: string | undefined): string | undefined {
   for (const text of texts) {
     if (note === undefined || !text.endsWith(note)) {
@@ -65,11 +57,7 @@ function rulesCarrier(texts: readonly string[], note: string | undefined): strin
   return undefined;
 }
 
-/**
- * Whether a content's rules are those in effect (specs/model-guidance.md#guidance-message): the
- * newest message that is not the billing text alone carries exactly them, either on their own or
- * after a billing text, which ends at the first billing note followed by a blank line.
- */
+/** Whether a content's rules are those in effect (specs/model-guidance.md#guidance-message). */
 function rulesInEffect(carrier: string | undefined, rules: string, note: string): boolean {
   if (carrier === undefined) return false;
   if (carrier === rules) return true;
@@ -77,22 +65,12 @@ function rulesInEffect(carrier: string | undefined, rules: string, note: string)
   return end !== -1 && carrier.slice(end + note.length + 2) === rules;
 }
 
-/**
- * The text that tells a model with no rules of its own that those in effect do not apply
- * (specs/model-guidance.md#guidance-message).
- */
+/** The no-rules text (specs/model-guidance.md#guidance-message). */
 function noRulesText(model: string): string {
   return `No guidance rules apply to ${model}.`;
 }
 
-/**
- * Determine the guidance message content to inject into the main session, or
- * undefined if no content is produced (guidanceContent is empty) or the branch
- * already holds it: as its latest guidance message, as the guidance billing text
- * the latest message begins with, as the billing text the rules in effect leave
- * to send, or as the text telling a model with no rules of its own that those in
- * effect do not apply (specs/model-guidance.md#guidance-message).
- */
+/** The guidance message content to inject into the main session (specs/model-guidance.md#guidance-message). */
 export function guidanceToInject(
   guidance: ModelGuidance,
   available: readonly InventoryModel[],
@@ -107,9 +85,7 @@ export function guidanceToInject(
   const note = billing ? billingNote(billing) : undefined;
   const carrier = rulesCarrier(texts, note);
 
-  // A model with no rules of its own is told that another model's rules, the ones in effect, no
-  // longer apply, even when the latest message is the content itself; without it the last rules it
-  // saw would keep applying to it.
+  // specs/model-guidance.md#guidance-message
   if (rules === "" && carrier !== undefined && model !== undefined && guidance.rules.length > 0) {
     const text = noRulesText(model);
     if (latest !== undefined && latest.endsWith(text) && latest.startsWith(content)) {
@@ -133,30 +109,25 @@ export function guidanceToInject(
     return content;
   }
   const billingOnBranch = latest.startsWith(billingText);
-  // Without rules the content is the guidance billing text alone.
+  // specs/model-guidance.md#guidance-message
   if (rules === "") {
     return billingOnBranch ? undefined : content;
   }
   if (note === undefined || !rulesInEffect(carrier, rules, note)) {
     return content;
   }
-  // The rules are on the branch already: the billing text it lacks goes out on its own.
+  // specs/model-guidance.md#guidance-message
   return billingOnBranch ? undefined : billingText;
 }
 
-/**
- * Determine the guidance billing text of the deferred `session_start` injection,
- * or undefined when it is empty or the latest guidance message already begins
- * with it (specs/model-guidance.md#guidance-message).
- */
+/** The deferred `session_start` injection's text (specs/model-guidance.md#guidance-message). */
 export function billingTextToInject(
   guidance: ModelGuidance,
   available: readonly InventoryModel[],
   branch: Branch,
   billing?: BillingView,
 ): string | undefined {
-  // The billing sections a session without rules receives: items 1 and 2 of the
-  // guidance message content.
+  // specs/model-guidance.md#guidance-message: items 1 and 2.
   const text = childGuidance(guidance, available, billing);
   if (text === "") {
     return undefined;

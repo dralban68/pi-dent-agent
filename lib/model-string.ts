@@ -1,11 +1,7 @@
 import { attributeKey, mergedObject, unknownKeysMessage, type BootConfig } from "./config.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
 
-/**
- * Model string parsing and resolution per specs/model-string.md (as revised:
- * one `:<thinking-level>` suffix, exact `provider/id` inventory
- * matching only, no literal or bare-id fallback, wrong strings error).
- */
+// specs/model-string.md
 
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
@@ -32,7 +28,6 @@ export interface Descriptor {
   thinking?: ThinkingLevel | undefined;
 }
 
-/** Inventory model shape (pi Model subset used for resolution). */
 export interface InventoryModel {
   provider: string;
   id: string;
@@ -75,7 +70,7 @@ function validateModelId(id: string): void {
   }
 }
 
-/** Parse the grammar of specs/model-string.md#grammar. Throws ModelStringError with code invalid-plan. */
+/** specs/model-string.md#grammar */
 export function parseModelString(raw: unknown): {
   selector: Parsed;
   thinking?: ThinkingLevel | undefined;
@@ -120,11 +115,9 @@ export function parseModelString(raw: unknown): {
 }
 
 export interface ResolveContext<TModel extends InventoryModel = InventoryModel> {
-  /** Active modelClasses mapping (raw merged config values). */
   classes: Record<string, unknown> | undefined;
-  /** Host pi runtime's registered model list; always an array, possibly empty (specs/model-string.md#resolution). */
+  /** specs/model-string.md#resolution */
   inventory: readonly TModel[];
-  /** File path to attribute modelClasses diagnostics to. */
   attributeClassPath(name: string): string;
 }
 
@@ -214,13 +207,7 @@ function mappingToDescriptor(name: string, value: unknown): Descriptor {
   );
 }
 
-/**
- * Boot-time validation of the `modelClasses` mapping (specs/model-string.md#model-classes): keys must be
- * well-formed class names and values well-formed concrete mappings. Problems
- * are reported; entries are kept so reference-time resolution is unchanged.
- * Unknown descriptor fields are reported by `modelClassDiagnostics`, which can
- * attribute each field to its owning layer.
- */
+/** specs/model-string.md#model-classes */
 export function validateModelClasses(classes: Record<string, unknown> | undefined): string[] {
   if (!classes) return [];
   const problems: string[] = [];
@@ -238,7 +225,6 @@ export function validateModelClasses(classes: Record<string, unknown> | undefine
   return problems;
 }
 
-/** Own keys of a model class descriptor outside the fields a class mapping defines. */
 function unknownDescriptorFields(value: unknown): string[] {
   if (!isPlainObject(value)) return [];
   return Object.keys(value).filter(
@@ -281,8 +267,7 @@ function applyFallback<TModel extends InventoryModel>(
   if (fallbackValue === undefined) {
     throw new ModelStringError(noMatch.code, noMatch.message);
   }
-  // The fallback mapping resolves once as a concrete selector; its own
-  // resolution never chains further.
+  // specs/model-string.md#fallback
   const resolved = resolveMapping("fallback", fallbackValue, ctx, explicitThinking);
   if ("code" in resolved) {
     throw new ModelStringError(resolved.code, resolved.message);
@@ -295,11 +280,7 @@ export interface ResolvedModel<TModel extends InventoryModel = InventoryModel> {
   model: TModel;
 }
 
-/**
- * Resolve a model string per specs/model-string.md#resolution. Grammar and ambiguity violations fail
- * without fallback; no-match outcomes fall back through the `fallback` class
- * when it is defined.
- */
+/** specs/model-string.md#resolution */
 export function resolveModelString<TModel extends InventoryModel>(
   raw: unknown,
   ctx: ResolveContext<TModel>,
@@ -346,11 +327,6 @@ export function serializeDescriptor(descriptor: Descriptor): string {
   return descriptor.thinking === undefined ? base : `${base}:${descriptor.thinking}`;
 }
 
-/**
- * The `modelClasses` mapping with each value in canonical serialization,
- * keyed in ascending ASCII order of class name. Invalid entries are skipped
- * (boot validation already reports them).
- */
 export function serializeModelClasses(
   classes: Record<string, unknown> | undefined,
 ): Record<string, string> {
@@ -360,14 +336,11 @@ export function serializeModelClasses(
     try {
       result[name] = serializeDescriptor(mappingToDescriptor(name, classes[name]));
       // ast-grep-ignore: no-empty-catch -- reported by boot validation
-    } catch {
-      // Skipped: reported at boot.
-    }
+    } catch {}
   }
   return result;
 }
 
-/** Resolve context over the boot configuration's modelClasses mapping. */
 export function resolveContextFromConfig<TModel extends InventoryModel>(
   config: BootConfig,
   inventory: readonly TModel[],
@@ -381,7 +354,7 @@ export function resolveContextFromConfig<TModel extends InventoryModel>(
   };
 }
 
-/** Boot validation of modelClasses (specs/model-string.md#model-classes), each problem attributed to its owning layer. */
+/** specs/model-string.md#model-classes */
 export function modelClassDiagnostics(config: BootConfig): string[] {
   const raw = config.merged.modelClasses;
   if (raw === undefined) return [];
@@ -392,7 +365,7 @@ export function modelClassDiagnostics(config: BootConfig): string[] {
   }
   const diagnostics: string[] = [];
   for (const [name, value] of Object.entries(raw)) {
-    // Unknown descriptor fields are ignored and the class still resolves (specs/config-file.md#format).
+    // specs/config-file.md#format
     const unknownFields = unknownDescriptorFields(value);
     if (unknownFields.length > 0) {
       diagnostics.push(

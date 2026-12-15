@@ -46,8 +46,8 @@ export async function waitForMcpTool<T>(
     const onAbort = (): void => settle(() => reject(signal.reason));
     const check = (expired: boolean): void => {
       try {
-        // A tool that registers between two polls beats a stale status
-        // (specs/plugin-ui.md#tool-functions).
+        // specs/plugin-ui.md#tool-functions: a tool registered between two polls beats a status read
+        // that is already stale.
         const tool = find(expired);
         if (tool !== undefined) {
           settle(() => resolve(tool));

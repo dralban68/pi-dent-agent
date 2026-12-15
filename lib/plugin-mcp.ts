@@ -6,38 +6,25 @@ import type {
 import type { PluginEntry } from "./plugins.ts";
 import { type Diagnostic, errorMessage } from "./util.ts";
 
-/**
- * Plugin-declared HTTPS MCP server registration (specs/plugin.md#mcp-servers).
- * Registers admitted plugins' valid `mcpServers` with the host's MCP support
- * (`registerMcpServer`) at session start and unregisters them on session shutdown.
- */
+// specs/plugin.md#mcp-servers
 
-/** The host surface the registrar needs, so tests can fake it. */
 export type PluginMcpHost = Pick<ExtensionAPI, "registerMcpServer" | "unregisterMcpServer">;
 
 export interface PluginMcpHandle {
-  /** Register all admitted plugins' MCP servers once per active session. */
   register(): void;
-  /** Unregister every registration made in this session so a later one registers cleanly. */
   dispose(): Promise<void>;
 }
 
 export interface PluginMcpSessionPlan {
-  /** Loader extension paths: the inherited sources plus `builtin:mcp` when required. */
   sources: readonly string[];
-  /** Whether the session must register plugin MCP servers. */
   register: boolean;
 }
 
-/** The settings entry that disables pi's built-in MCP support. */
 const MCP_DISABLED_ENTRY = "-builtin:mcp";
 
-/**
- * What a session that would register plugin MCP servers must load
- * (specs/plugin.md#mcp-servers): the built-in MCP extension registers tools only once a server
- * connects, so the inherited sources may not name it yet. When settings disable it, the servers
- * MUST NOT register and the reason is reported once.
- */
+// specs/plugin.md#mcp-servers
+// Why: the built-in MCP extension registers tools only once a server connects, so the inherited
+// sources may not name it yet.
 export function planPluginMcpSession(
   plugins: readonly PluginEntry[],
   inheritedSources: readonly string[],
@@ -128,12 +115,8 @@ export function createPluginMcpRegistrar(
   };
 }
 
-/**
- * Inline extension factory that registers admitted plugins' `mcpServers` into
- * an isolated `AgentSession` (child session or plugin UI tool proxy) that loads
- * the host's MCP extension without loading `pi-dent-agent` itself
- * (specs/plugin.md#mcp-servers).
- */
+// specs/plugin.md#mcp-servers: the factory loads the host's MCP extension without loading
+// pi-dent-agent itself.
 export function pluginMcpExtensionFactory(
   plugins: readonly PluginEntry[],
   reportDiagnostic: (diagnostic: Diagnostic) => void,

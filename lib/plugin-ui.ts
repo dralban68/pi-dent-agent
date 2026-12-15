@@ -48,12 +48,7 @@ export type {
   PluginUiToolsEventPayload,
 } from "./plugin-ui/supplied-tools.ts";
 
-/**
- * Plugin UI protocol controller (specs/plugin-ui.md): handles `/dent-ui run`
- * and `/dent-ui cancel`, executes plugin scripts with `dent.ui.send`, pi-dent's
- * own tools, and no time limit, and emits `message` and `reply` records on the
- * `pi-dent-ui` widget feed.
- */
+// specs/plugin-ui.md
 
 export const PLUGIN_UI_WIDGET_KEY = "pi-dent-ui";
 export const PLUGIN_UI_PROTOCOL = "ui/1";
@@ -85,15 +80,10 @@ export interface PluginUiEventEmitter {
 }
 
 export interface PluginUiToolDeps {
-  /** pi-dent's own registered tools eligible for direct execution in UI calls. */
   ownedTools: () => readonly UiCallableTool[];
-  /** All tools configured in the session (from `pi.getAllTools()`). */
   allTools?: () => readonly SessionToolInfo[];
-  /** Whether the host loaded pi's built-in MCP extension. */
   builtinMcpEnabled?: () => boolean;
-  /** Active tool names in the session (from `pi.getActiveTools()`). */
   activeToolNames?: () => readonly string[];
-  /** Fallback list of session tool names when `allTools` is omitted (used by unit tests). */
   allToolNames?: () => readonly string[];
   /** `script.tools.allow` (specs/script-tool.md#configuration); absent gives the default. */
   toolsAllow?: () => readonly string[];
@@ -102,7 +92,6 @@ export interface PluginUiToolDeps {
    * fails to start.
    */
   reportWarning: (message: string) => void;
-  /** Lazily creates the parent session's long-lived tool proxy on the first proxied call. */
   createProxy?: () => PluginUiToolProxy | undefined;
   /**
    * Emit `pi-dent:plugin-ui-tools:v1` so a listener may supply in-process definitions for proxied
@@ -152,8 +141,8 @@ export class PluginUiController {
     events?: PluginUiEventEmitter,
     live?: LivePluginCatalog,
   ) {
-    // A controller its instance wired to no live catalog answers from the boot catalog alone; its
-    // diagnostics go to stderr, so none is dropped (specs/config-file.md#diagnostics).
+    // specs/config-file.md#diagnostics: a controller wired to no live catalog answers from the
+    // boot catalog alone; its diagnostics go to stderr, so none is dropped.
     this.live =
       live ??
       new LivePluginCatalog({
@@ -167,7 +156,6 @@ export class PluginUiController {
     this.events = events;
   }
 
-  /** Number of UI calls currently executing. */
   activeCount(): number {
     return this.active.size;
   }
@@ -224,8 +212,8 @@ export class PluginUiController {
 
   /** A proxy failure this session's user can act on (specs/plugin-ui.md#tool-proxy). */
   private reportWarning(message: string): void {
-    // A controller with no session deps creates no proxy, so no proxy failure reaches here
-    // (specs/plugin-ui.md#tool-proxy).
+    // specs/plugin-ui.md#tool-proxy: a controller with no session deps creates no proxy, so no proxy
+    // failure reaches here.
     this.toolDeps?.reportWarning(message);
   }
 
@@ -320,8 +308,8 @@ export class PluginUiController {
           args,
           async (_toolName, toolArgs, options) => {
             try {
-              // A task this tool call registers carries the host tags of the call, by its tool
-              // call ID and only while it executes (specs/plugin-ui.md#tool-functions).
+              // specs/plugin-ui.md#tool-functions: the host tags go by tool call ID, only while it
+              // executes.
               return await withHostTagCall(id, hostTags, (toolCallId) =>
                 directTool.execute(toolCallId, toolArgs, options.signal, ctx.toolContext),
               );
@@ -337,8 +325,8 @@ export class PluginUiController {
       }
 
       let proxiedTool = proxiedMap.get(name);
-      // Another extension's tool can carry an MCP-shaped name, and a shortened MCP name need not
-      // match the shape, so either signal makes the call wait (specs/plugin-ui.md#tool-proxy).
+      // specs/plugin-ui.md#tool-proxy: another extension's tool can carry an MCP-shaped name, and a
+      // shortened MCP name need not match the shape, so either signal makes the call wait.
       const registeredSource = proxiedTool?.sourceInfo?.path;
       const isMcpCall = registeredSource === "builtin:mcp" || isMcpServerToolName(name);
       const deadline = isMcpCall ? mcpRegistrationDeadline() : undefined;
@@ -352,8 +340,8 @@ export class PluginUiController {
         let probe: (() => McpStatusProbe) | undefined;
         const proxy = this.getOrCreateProxy();
         if (proxy !== undefined) {
-          // The proxy starts for this read too, and the wait keeps running until the probe
-          // answers (specs/plugin-ui.md#tool-functions).
+          // specs/plugin-ui.md#tool-functions: the proxy starts for this read too; the wait runs until
+          // the probe answers.
           void proxy.mcpStatus().then(
             (status) => {
               probe = status.probeOwner(
@@ -437,7 +425,7 @@ export class PluginUiController {
               };
             }
             if (!outcome.isError) return outcome;
-            // The owning server's status names the failure, not the tool's own error text.
+            // specs/plugin-ui.md#tool-functions
             const rejection = await proxy.mcpRejection(name, owner);
             if (rejection === undefined) return outcome;
             return {
@@ -517,7 +505,7 @@ export class PluginUiController {
         ctx.setWidget(PLUGIN_UI_WIDGET_KEY, [line]);
         // ast-grep-ignore: no-empty-catch -- specs/plugin-ui.md#ui-feed
       } catch {
-        // Widget update failures are unreported per specs/AGENTS.md.
+        // specs/plugin-ui.md#ui-feed
       }
     };
     const emitMessageJson = (dataJson: string): void => {
@@ -562,8 +550,8 @@ export class PluginUiController {
     }
     const plugin = admission.plugin;
     if (typeof parsed.root !== "string" || parsed.root !== plugin.root) {
-      // A late entry is forgotten on a mismatch, so a corrected path is read again
-      // (specs/plugin-ui.md#plugin-admission).
+      // specs/plugin-ui.md#plugin-admission: a late entry is forgotten on a mismatch, so a corrected
+      // path is read again.
       this.live.forget(parsed.namespace);
       emitReplyError(`Plugin "${parsed.namespace}" root mismatch`);
       return;
