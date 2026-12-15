@@ -253,6 +253,9 @@ checked in this order, the first failure reported:
   ([task-registry.md, task row](task-registry.md#task-row)); task lifetime, cohort, and completion
   notification follow [task-registry.md](task-registry.md). The row's cancellation handler is
   set before the shell is spawned.
+- Registering into a task registry that is not live fails the call with the tool error of
+  [task-registry.md, ownership](task-registry.md#ownership); the error's `details` carries
+  `code` `registry-not-live`.
 - A call failing [validation](#validation) is a pre-start rejection: its row is consumed
   ([task-registry.md, cohorts and completion notification](task-registry.md#cohorts)) and settles `failed`
   with the error text as its result, no file is created, and the call returns the tool error

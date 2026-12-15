@@ -20,6 +20,7 @@ import {
   type SessionLedgerSource,
   type SessionUsageReport,
 } from "./task-ledger-wiring.ts";
+import { taskError } from "./tool-common.ts";
 import { type SkillEntry, catalogLine } from "./catalogs.ts";
 import { errorCode, errorMessage, firstLine, isPlainObject, shortenSessionDir } from "./util.ts";
 import {
@@ -506,7 +507,11 @@ function taskRead(registry: TaskRegistry, row: TaskRow): ToolResult {
     const spill = spillText(row, row.resultPath);
     // specs/task-tool.md#read
     if ("error" in spill) {
-      return textError(`cannot read the result file ${row.resultPath}: ${spill.error}`);
+      return taskError(
+        "result-unreadable",
+        `cannot read the result file ${row.resultPath}: ${spill.error}`,
+        spill.error,
+      );
     }
     text = previewSpill(spill.text, row.kind, row.resultPath, row.taskId);
   } else {
@@ -572,7 +577,7 @@ function taskWait(
       }
     };
     const onDeadline = (): void =>
-      finish(() => textError(`Task ${row.taskId} still running after ${timeout}ms`));
+      finish(() => taskError("timed-out", `Task ${row.taskId} still running after ${timeout}ms`));
     // Above 2147483647 there is no deadline: setTimeout would overflow (specs/task-tool.md#parameter-schema).
     const deadline = timeout <= MAX_SETTIMEOUT_DELAY ? setTimeout(onDeadline, timeout) : undefined;
     const onAbort = (): void => finish(abortResult);
@@ -670,23 +675,23 @@ export function makeTaskTool(view: TaskToolView) {
       // The checks of specs/task-tool.md#registration, in this order, the first failure reported.
       if (action === "list") {
         if (params.taskId !== undefined) {
-          return textError('taskId must be omitted when action is "list"');
+          return taskError("invalid-arguments", 'taskId must be omitted when action is "list"');
         }
         if (params.timeout !== undefined) {
-          return textError(TIMEOUT_ONLY_WITH_WAIT);
+          return taskError("invalid-arguments", TIMEOUT_ONLY_WITH_WAIT);
         }
         return taskList(registry, view.ledger?.());
       }
       const taskId = params.taskId;
       if (taskId === undefined) {
-        return textError(`taskId is required when action is "${action}"`);
+        return taskError("invalid-arguments", `taskId is required when action is "${action}"`);
       }
       if (action !== "wait" && params.timeout !== undefined) {
-        return textError(TIMEOUT_ONLY_WITH_WAIT);
+        return taskError("invalid-arguments", TIMEOUT_ONLY_WITH_WAIT);
       }
       const row = registry.get(taskId);
       if (!row) {
-        return textError(`no task "${taskId}" is owned by this session`);
+        return taskError("task-not-found", `no task "${taskId}" is owned by this session`);
       }
       if (action === "wait") {
         return taskWait(registry, row, params.timeout ?? WAIT_DEFAULT_TIMEOUT, signal);

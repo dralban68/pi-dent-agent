@@ -44,10 +44,17 @@ export const PROGRESS_CAP = 1000;
 
 /** Registering into a task registry that is not live must fail the invocation (specs/task-registry.md#ownership). */
 class RegistryNotLiveError extends Error {
+  readonly code = "registry-not-live" as const;
+
   constructor() {
     super("task registry is not live: the owning session has ended");
     this.name = "RegistryNotLiveError";
   }
+}
+
+/** Whether a caught failure is the registry-not-live failure (specs/task-registry.md#ownership). */
+export function isRegistryNotLiveError(error: unknown): error is RegistryNotLiveError {
+  return error instanceof RegistryNotLiveError;
 }
 
 /**

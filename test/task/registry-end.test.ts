@@ -252,6 +252,7 @@ test("a tool call into a registry that is not live is a tool error naming it (sp
     result.content[0]?.type === "text" ? result.content[0].text : "",
     "Script error: task registry is not live: the owning session has ended",
   );
+  assert.deepEqual(result.details, { code: "registry-not-live" });
   assert.deepEqual(root.list(), [], "no row is registered");
 });
 
