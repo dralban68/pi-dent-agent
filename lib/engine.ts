@@ -2643,9 +2643,9 @@ export class DispatchEngine {
 }
 
 // specs/agent-tool.md#result-contract
-function registrationFailure(code: FailureCode): {
-  failurePhase: FailurePhase;
-  failureCode: FailureCode;
+function registrationFailure(code: "registry-not-live"): {
+  failurePhase: "registration";
+  failureCode: "registry-not-live";
 } {
   return { failurePhase: "registration", failureCode: code };
 }
