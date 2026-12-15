@@ -14,23 +14,8 @@ import {
   shortUuid,
 } from "./util.ts";
 
-/**
- * Local fleet coordination per specs/fleet-tool.md over the local session store
- * (specs/session-store.md): repo/machine discovery (`list`), unicast/fan-out `send` with `steer` and
- * `followUp` delivery modes, isolated background `query` with `followUp`
- * reply, waited `query` from a child session (specs/fleet-tool.md#waited-query), and
- * boot-window-scoped transport `status`.
- *
- * The store is shared by every pi-dent process on the machine (SQLite, WAL).
- * Sessions are owned by the boot window that registered them: liveness is
- * owner-process liveness (never a quiet-time TTL), a session is drained by at
- * most one live boot window, and a session that ends removes its record and
- * dead-letters its pending inbound messages as `rejected`. A child session is
- * not a fleet member: its child session record gives it an address, makes it
- * reachable by its parent only, and its boot window delivers into its own
- * conversation; a hidden record gives a child session without one an address
- * for a waited-query reply and nothing else (specs/session-store.md#membership-lifecycle).
- */
+// specs/fleet-tool.md#waited-query
+// specs/session-store.md#membership-lifecycle
 
 export type FleetScope = "repo" | "machine" | "children";
 export type FleetListFormat = "compact" | "full" | "json";
@@ -39,27 +24,18 @@ export type FleetSessionState = "running" | "idle";
 export type FleetTargetState = "running" | "idle";
 export type FleetMessageStatus = "pending" | "delivered" | "rejected" | "unknown";
 
-/**
- * The identity of a `Fleet` caller or `/fleet` invoker in this boot window
- * (specs/session-store.md#membership-lifecycle, specs/fleet-tool.md#parameter-schema).
- */
+// specs/session-store.md#membership-lifecycle, specs/fleet-tool.md#parameter-schema
 export type FleetCallerIdentity = "endpoint" | "child" | "foreign";
 
-/**
- * What a child registration did: `refused` when a live boot window owns the record,
- * `own` when the session ID is this boot window's own session or endpoint, `closed`
- * when this boot window's store is gone (specs/session-store.md#membership-lifecycle).
- */
+// specs/session-store.md#membership-lifecycle
 export type ChildRegistration = "registered" | "refused" | "own" | "closed";
 
-/**
- * The warning of a session record another live boot window owns (specs/session-store.md#membership-lifecycle), without the `pi-dent: ` prefix its channel adds.
- */
+// specs/session-store.md#membership-lifecycle, without the `pi-dent: ` prefix its channel adds
 export function ownedElsewhereWarning(sessionId: string): string {
   return `session ${sessionId} is already owned by another live boot window; Fleet delivery to this session is disabled`;
 }
 
-/** The warning of a child session ID that is this boot window's own session (specs/session-store.md#membership-lifecycle). */
+// specs/session-store.md#membership-lifecycle
 export function ownSessionWarning(sessionId: string): string {
   return `session ${sessionId} is this boot window's own session; Fleet delivery to this session is disabled`;
 }
@@ -82,26 +58,23 @@ export interface FleetSessionRecord {
   ownerBoot?: string | undefined;
   ownerStarted: number;
   agentsDir?: string | undefined;
-  /** A hidden record: an address for a waited-query reply, never a fleet session. */
+  // specs/session-store.md#membership-lifecycle
   hidden: boolean;
-  /** The dispatching session's ID: a child session record (specs/session-store.md#membership-lifecycle). */
+  // specs/session-store.md#membership-lifecycle
   parentSessionId?: string | undefined;
 }
 
 export interface FleetEndpoint {
   sessionId: string;
-  /** The session's agent directory (specs/agent-tool.md#child-session), recorded for the retention sweep. */
+  // specs/agent-tool.md#child-session
   agentsDir?: string | undefined;
   cwd(): string;
   isIdle(): boolean;
   abortTurn(): void;
-  /** May return a promise; a rejection or throw fails the delivery. */
+  // specs/session-store.md#delivery
   deliverTurn(text: string, mode: FleetDeliverMode): void | Promise<void>;
   runBuiltinCommand?: ((name: string, args: string) => boolean) | undefined;
-  /**
-   * Report a Fleet failure this session's user can act on, as a user-visible
-   * message (specs/fleet-tool.md#query). A throwing report never fails delivery.
-   */
+  // specs/fleet-tool.md#query
   notify?: ((message: string) => void) | undefined;
   runQuery?:
     | ((query: {
@@ -113,11 +86,11 @@ export interface FleetEndpoint {
     | undefined;
 }
 
-/** The store's file name under `~/.pi/pi-dent/` (specs/session-store.md#location). */
+// specs/session-store.md#location
 const STORE_FILE_NAME = "fleet-v2.sqlite";
-/** The format version recorded in `user_version` (specs/session-store.md#location). */
+// specs/session-store.md#location
 const STORE_FORMAT_VERSION = 2;
-/** The store's tables (specs/session-store.md#session-records and specs/session-store.md#messages). */
+// specs/session-store.md#session-records, specs/session-store.md#messages
 const STORE_SCHEMA = `
 	CREATE TABLE fleet_sessions (
 		session_id TEXT PRIMARY KEY,
@@ -154,7 +127,6 @@ const STORE_SCHEMA = `
 	);
 `;
 
-/** A required integer column of a stored row; any other value is a store that is not this format's. */
 function integerColumn(row: Record<string, SQLOutputValue>, column: string): number {
   const value = row[column];
   if (typeof value === "number") return value;
@@ -163,26 +135,22 @@ function integerColumn(row: Record<string, SQLOutputValue>, column: string): num
 
 const BUILTIN_COMMANDS = new Set(["compact", "abort"]);
 const MAX_TURNS = 5;
-/** Message rows older than this are purged at construction (crashed boot windows never clear themselves). */
+// specs/session-store.md#membership-lifecycle
 const RETENTION_MS = 7 * 24 * 60 * 60_000;
 const SWEEP_INTERVAL_MS = 2000;
 const POLL_INTERVAL_MS = 250;
-/** A waited-query reply quotes its correlation ID on its first line (specs/fleet-tool.md#waited-query). */
+// specs/fleet-tool.md#waited-query
 const QUERY_REPLY_PREFIX = /^\[Fleet query reply correlationId=([^\]]+)\]\n/;
 
-/** Approximate start time of this process, to detect pid reuse. */
+// Why: a recycled pid must not pass as this process's owner, so owners are compared by start time.
 const PROCESS_STARTED_MS = Date.now() - Math.round(process.uptime() * 1000);
 
-/** The rejection reason of a host refusal (specs/session-store.md#delivery). */
+// specs/session-store.md#delivery
 function deliveryFailedReason(error: unknown): string {
   return `delivery failed: ${errorMessage(error)}`;
 }
 
-/**
- * Boot windows alive in this thread (reference counts, by boot ID), and those
- * closed in it. Module state is per thread: a boot window of another thread is
- * in neither, and only its boot lock tells (specs/session-store.md#membership-lifecycle).
- */
+// specs/session-store.md#membership-lifecycle
 const liveBootWindows = new Map<string, number>();
 const closedBootWindows = new Set<string>();
 
@@ -201,17 +169,12 @@ function untrackBootWindow(bootId: string): void {
   liveBootWindows.set(bootId, live);
 }
 
-/** The process-wide lock a boot window holds while open (specs/session-store.md#membership-lifecycle). */
+// specs/session-store.md#membership-lifecycle
 function bootLockName(bootId: string): string {
   return `pi-dent-fleet-boot:${bootId}`;
 }
 
-/**
- * Hold the boot lock until the returned release is called. The lock manager
- * grants an uncontended request before `request` returns, so the lock is held
- * before the caller writes any record; it releases the lock itself when the
- * thread ends. A failed request goes to `onFailure`.
- */
+// Why: the lock manager grants an uncontended request before `request` returns, so the lock is held before any record is written.
 function holdBootLock(bootId: string, onFailure: (error: unknown) => void): () => void {
   let release = (): void => {};
   const held = new Promise<void>((done) => {
@@ -225,7 +188,6 @@ function holdBootLock(bootId: string, onFailure: (error: unknown) => void): () =
   return release;
 }
 
-/** True when no boot window holds the boot lock: a non-waiting exclusive request is granted. */
 function bootLockIsFree(bootId: string): Promise<boolean> {
   return navigator.locks.request(
     bootLockName(bootId),
@@ -234,12 +196,12 @@ function bootLockIsFree(bootId: string): Promise<boolean> {
   );
 }
 
-/** The warning of a boot lock its boot window could not hold (specs/session-store.md#membership-lifecycle). */
+// specs/session-store.md#membership-lifecycle
 function bootLockHeldWarning(bootId: string, error: unknown): string {
   return `pi-dent: Fleet boot lock ${bootLockName(bootId)} could not be held: ${errorMessage(error)}; this session may vanish from the fleet`;
 }
 
-/** The warning of a boot lock check that failed (specs/session-store.md#membership-lifecycle). */
+// specs/session-store.md#membership-lifecycle
 function bootLockCheckWarning(bootId: string, error: unknown): string {
   return `pi-dent: Fleet boot lock ${bootLockName(bootId)} could not be checked: ${errorMessage(error)}; records of other threads' boot windows are kept until a check succeeds`;
 }
@@ -249,17 +211,12 @@ function isPidAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    // EPERM: the process exists but is not ours. Anything else means it is gone.
+    // Why: EPERM means the process exists but is not ours; any other error means it is gone.
     return errorCode(error) === "EPERM";
   }
 }
 
-/**
- * Resolve the canonical Git repository root for `cwd` so linked worktrees of
- * the same repository share one identity (specs/session-store.md#session-records).
- * Not cached: the root is derived when a record is written, so a `git init`
- * after an earlier write is picked up.
- */
+// specs/session-store.md#session-records. Not cached: a `git init` after an earlier write is picked up.
 export function resolveRepoRoot(cwd: string): string | undefined {
   let current = resolve(cwd);
   while (true) {
@@ -281,13 +238,11 @@ export function resolveRepoRoot(cwd: string): string | undefined {
             return realpathSync(dirname(commonGitDir));
           }
         }
-        // Any other `.git` file marks this ancestor as the root (specs/fleet-tool.md#list).
+        // specs/fleet-tool.md#list
         return realpathSync(current);
       }
       // ast-grep-ignore: no-empty-catch -- probe: an unreadable ancestor is not the root
-    } catch {
-      // Continue walking upward.
-    }
+    } catch {}
     const parent = dirname(current);
     if (parent === current) return undefined;
     current = parent;
@@ -309,7 +264,6 @@ interface StoredMessageRow {
   rejection_reason: string | null;
   created_at: number;
   delivered_at: number | null;
-  /** Precomputed text to inject, when present; NULL rows are classified and rendered at delivery. */
   deliver_text: string | null;
 }
 
@@ -337,16 +291,14 @@ function toMessageRow(row: Record<string, SQLOutputValue>): StoredMessageRow {
 const SESSION_COLUMNS =
   "session_id, cwd, repo_root, state, updated_at, turns_json, owner_pid, owner_boot, owner_started, agents_dir, hidden, parent_session_id";
 
-/** What a send row delivers: injected turn text, a built-in command, or a terminal rejection. */
 type PreparedDelivery =
   | { kind: "turn"; text: string }
   | { kind: "builtin"; name: string; args: string }
   | { kind: "rejected"; reason: string };
 
-/** One outstanding waited query (specs/fleet-tool.md#waited-query). */
+// specs/fleet-tool.md#waited-query
 interface QueryWaiter {
   correlationId: string;
-  /** `fleet_messages.message_id` of the query row, once enqueued. */
   queryMessageId: number;
   targetSessionId: string;
   settled: boolean;
@@ -356,10 +308,8 @@ interface QueryWaiter {
   onAbort: (() => void) | undefined;
 }
 
-/** How a wait ends: the reply text, or the failure reason the tool reports. */
 type QueryWaiterOutcome = { reply: string } | { reason: string };
 
-/** What enqueueing a query reports: the row, its correlation ID, and the target's state. */
 interface QueuedQuery {
   messageId: number;
   correlationId: string;
@@ -373,35 +323,17 @@ export class FleetCoordinator {
   private readonly boot: BootSnapshot;
   private readonly db: DatabaseSync;
   private readonly endpoints = new Map<string, FleetEndpoint>();
-  /**
-   * The child sessions this boot window runs, by session ID — the dispatches it
-   * started. Kept apart from `endpoints`, whose sessions are fleet members with a
-   * live session identity: a child session stays a `child` caller even while its
-   * child session record gives it an address (specs/session-store.md#membership-lifecycle).
-   */
+  // specs/session-store.md#membership-lifecycle
   private readonly childEndpoints = new Map<string, FleetEndpoint>();
-  /**
-   * Child sessions whose registration another live boot window refused. They are
-   * child sessions all the same: their `Fleet` calls are never refused
-   * (specs/fleet-tool.md#parameter-schema).
-   */
+  // specs/fleet-tool.md#parameter-schema
   private readonly refusedChildren = new Set<string>();
-  /**
-   * Sessions whose hidden record this boot window wrote as a waited-query
-   * address: only such a record is deleted with the session's last wait, never a
-   * child session record (specs/fleet-tool.md#waited-query).
-   */
+  // specs/fleet-tool.md#waited-query
   private readonly hiddenOwned = new Set<string>();
-  /**
-   * Session IDs this boot window tried to register as main sessions through
-   * `registerEndpoint`, whether or not that succeeded (specs/session-store.md#membership-lifecycle).
-   * Forgotten when the session ends.
-   */
+  // specs/session-store.md#membership-lifecycle
   private readonly mainSessionIds = new Set<string>();
   private readonly deliveringFollowUp = new Set<string>();
   private readonly turnStarted = new Set<string>();
   private readonly inFlightMessages = new Set<number>();
-  /** Send rows whose steer abort was already requested; delivery retries on the poll loop. */
   private readonly abortRequested = new Set<number>();
   private readonly inFlightQueries = new Map<
     string,
@@ -412,25 +344,18 @@ export class FleetCoordinator {
       replied: boolean;
     }>
   >();
-  /**
-   * Outstanding waited queries, by waiting session ID then correlation ID
-   * (specs/fleet-tool.md#waited-query). A session with an entry here has a hidden
-   * record; the entry goes when its last wait ends.
-   */
+  // specs/fleet-tool.md#waited-query
   private readonly queryWaiters = new Map<string, Map<string, QueryWaiter>>();
   private pollTimer: NodeJS.Timeout | undefined;
   private lastSweep = 0;
   private closed = false;
   private releaseBootLock: () => void = () => {};
-  /** Shown to every session this boot window registers: its boot lock is not held. */
   private bootLockWarning: string | undefined;
-  /** A failed boot lock check, reported once per boot window (specs/session-store.md#membership-lifecycle). */
+  // specs/session-store.md#membership-lifecycle
   private checkFailureReported = false;
-  /** Endpoint idle reads, with the read-failure report of specs/session-store.md#session-records. */
+  // specs/session-store.md#session-records
   private readonly idleReads = new EndpointIdleReads();
-  /** Warnings for the next session to register, raised while none is registered. */
   private heldWarnings: string[] = [];
-  /** The deletion pass in progress, so periodic passes never overlap. */
   private reaping: Promise<void> | undefined;
 
   constructor(
@@ -448,7 +373,7 @@ export class FleetCoordinator {
     try {
       this.db.exec("PRAGMA busy_timeout = 5000;");
       this.openFormat();
-      // After the version check: a file of another format is left unchanged (specs/fleet-tool.md#parameter-schema).
+      // specs/fleet-tool.md#parameter-schema
       this.db.exec("PRAGMA journal_mode = WAL;");
     } catch (error) {
       this.db.close();
@@ -464,11 +389,7 @@ export class FleetCoordinator {
     this.sweepDeadOwners();
   }
 
-  /**
-   * Create the tables of an empty file, use a file of this format version, and
-   * refuse any other, the check and the creation in one transaction
-   * (specs/session-store.md#location).
-   */
+  // specs/session-store.md#location
   private openFormat(): void {
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -495,11 +416,7 @@ export class FleetCoordinator {
     this.db.prepare("DELETE FROM fleet_messages WHERE created_at < ?").run(cutoff);
   }
 
-  /**
-   * Register or update a live session endpoint in this boot window. Returns
-   * false when a live boot window already owns the session — the caller must
-   * not deliver to it (specs/session-store.md#membership-lifecycle: one live owner).
-   */
+  // specs/session-store.md#membership-lifecycle
   registerEndpoint(endpoint: FleetEndpoint, initialState: FleetSessionState = "idle"): boolean {
     this.markMainSession(endpoint.sessionId);
     if (this.closed) return false;
@@ -529,10 +446,7 @@ export class FleetCoordinator {
     return true;
   }
 
-  /**
-   * Run one ownership claim in an immediate write transaction (specs/session-store.md#membership-lifecycle). The claim returns false to roll back and give up; true commits. A
-   * rollback that fails throws an aggregate of the claim's error and the rollback's.
-   */
+  // specs/session-store.md#membership-lifecycle
   private claimRecord(claim: () => boolean): boolean {
     this.db.exec("BEGIN IMMEDIATE");
     let claimed = false;
@@ -553,7 +467,6 @@ export class FleetCoordinator {
     return claimed;
   }
 
-  /** Run `write` in one immediate write transaction and return what it returns; a failure rolls it back and is rethrown. */
   private writeTransaction<T>(write: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -564,17 +477,12 @@ export class FleetCoordinator {
       try {
         this.db.exec("ROLLBACK");
         // ast-grep-ignore: no-empty-catch -- rollback of a failed transaction whose error is rethrown
-      } catch {
-        // Transaction already gone.
-      }
+      } catch {}
       throw error;
     }
   }
 
-  /**
-   * True when a boot window other than this live one claims the session record and is
-   * still there (specs/session-store.md#membership-lifecycle: one live owner).
-   */
+  // specs/session-store.md#membership-lifecycle
   private ownedElsewhere(existing: FleetSessionRecord | undefined): boolean {
     return (
       existing !== undefined &&
@@ -584,20 +492,10 @@ export class FleetCoordinator {
     );
   }
 
-  /**
-   * Register a child session this boot window runs — one `Agent` dispatch —
-   * before its first prompt, and report `refused` when the record belongs to
-   * another live boot window, `closed` when this window's store is gone
-   * (specs/session-store.md#membership-lifecycle). The record carries the dispatch's task
-   * as its one turn, keeps `running` for its life, gives the child an address and
-   * makes it reachable by `parentSessionId` only. Its endpoint is kept apart from
-   * `endpoints`: the session has no live session identity
-   * (specs/session-store.md#membership-lifecycle).
-   */
+  // specs/session-store.md#membership-lifecycle
   registerChild(parentSessionId: string, endpoint: FleetEndpoint, task: string): ChildRegistration {
     if (this.closed) return "closed";
-    // A main session or a registered endpoint of this window is no child session: its
-    // record stays the session's own (specs/session-store.md#membership-lifecycle).
+    // specs/session-store.md#membership-lifecycle
     if (this.mainSessionIds.has(endpoint.sessionId) || this.endpoints.has(endpoint.sessionId)) {
       return "own";
     }
@@ -606,9 +504,7 @@ export class FleetCoordinator {
       if (this.ownedElsewhere(existing)) {
         return false;
       }
-      // One turn record, always this dispatch's task — a recovery attempt
-      // continues the same child session and rewrites the same one turn
-      // (specs/session-store.md#membership-lifecycle).
+      // specs/session-store.md#membership-lifecycle
       this.upsertSessionRow({
         sessionId: endpoint.sessionId,
         cwd: endpoint.cwd(),
@@ -620,33 +516,26 @@ export class FleetCoordinator {
       return true;
     });
     if (!claimed) {
-      // Refused, but still a child session: the session itself is never refused send
-      // or query (specs/fleet-tool.md#parameter-schema).
+      // specs/fleet-tool.md#parameter-schema
       this.refusedChildren.add(endpoint.sessionId);
       return "refused";
     }
-    // Only a committed record has a runnable child behind it (specs/fleet-tool.md#query).
+    // specs/fleet-tool.md#query
     this.childEndpoints.set(endpoint.sessionId, endpoint);
     this.refusedChildren.delete(endpoint.sessionId);
-    // Its child session record is the session's address now: it is not a hidden
-    // record this boot window deletes with a wait (specs/fleet-tool.md#waited-query).
+    // specs/fleet-tool.md#waited-query
     this.hiddenOwned.delete(endpoint.sessionId);
     this.ensurePollLoop();
     this.drainForTarget(endpoint.sessionId);
     return "registered";
   }
 
-  /**
-   * Delete a child session's record when its dispatch settles, in either
-   * delivery mode, and reject every message still queued for it
-   * (specs/session-store.md#membership-lifecycle).
-   */
+  // specs/session-store.md#membership-lifecycle
   unregisterChild(sessionId: string): void {
     this.refusedChildren.delete(sessionId);
     if (!this.childEndpoints.delete(sessionId)) return;
     this.deliveringFollowUp.delete(sessionId);
     this.turnStarted.delete(sessionId);
-    // No reply can reach a wait of the child when its address goes.
     this.failSessionWaiters(sessionId, "cancelled");
     this.cancelInFlightQueries(sessionId);
     if (this.closed) return;
@@ -669,15 +558,13 @@ export class FleetCoordinator {
           "Query cancelled: the target session ended or reloaded.",
         );
       } catch (error) {
-        // A failed reply is spent, never retried (specs/fleet-tool.md#query).
+        // specs/fleet-tool.md#query
         this.reportReplyFailure(query.endpoint, query.row, error);
       }
     }
   }
 
-  /**
-   * Report a reply the store refused to the target's user (specs/fleet-tool.md#query). The reply itself is spent: it is never resent.
-   */
+  // specs/fleet-tool.md#query
   private reportReplyFailure(endpoint: FleetEndpoint, row: StoredMessageRow, error: unknown): void {
     try {
       endpoint.notify?.(
@@ -685,24 +572,16 @@ export class FleetCoordinator {
       );
       // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed host notify
     } catch {
-      // A host that cannot notify reports nothing; the reply is still not resent.
+      // specs/fleet-tool.md#query
     }
   }
 
-  /**
-   * Record a session as this boot window's main session, before anything in its start can
-   * fail: a main session is never a child, registered or not (specs/session-store.md#membership-lifecycle).
-   */
+  // specs/session-store.md#membership-lifecycle
   markMainSession(sessionId: string): void {
     this.mainSessionIds.add(sessionId);
   }
 
-  /**
-   * Take a session's endpoint out of this boot window, with its follow-up and turn state:
-   * false when it holds no endpoint, or when the window is already closed. A refused
-   * registration holds no endpoint, so only the owning boot window goes on to release or
-   * delete the record (specs/session-store.md#membership-lifecycle).
-   */
+  // specs/session-store.md#membership-lifecycle
   private detachEndpoint(sessionId: string): boolean {
     this.cancelInFlightQueries(sessionId);
     if (!this.endpoints.delete(sessionId)) return false;
@@ -711,7 +590,6 @@ export class FleetCoordinator {
     return !this.closed;
   }
 
-  /** Unregister a session endpoint on shutdown; pending inbound messages are dead-lettered. */
   unregisterEndpoint(sessionId: string): void {
     this.mainSessionIds.delete(sessionId);
     if (!this.detachEndpoint(sessionId)) return;
@@ -719,11 +597,7 @@ export class FleetCoordinator {
     this.stopPollLoopIfIdle();
   }
 
-  /**
-   * Release a session for a `/reload` (specs/session-store.md#membership-lifecycle): ownership
-   * is dropped so a new boot window can re-register the session ID, but the
-   * session stays a live fleet member and its pending queues are untouched.
-   */
+  // specs/session-store.md#membership-lifecycle
   releaseEndpointForReload(sessionId: string): void {
     if (!this.detachEndpoint(sessionId)) return;
     this.db
@@ -734,15 +608,10 @@ export class FleetCoordinator {
     this.stopPollLoopIfIdle();
   }
 
-  /**
-   * Clear sent-message rows from this boot window (specs/session-store.md#membership-lifecycle).
-   * With `keepPending`, rows still `pending` survive the boundary: a `/reload`
-   * neither ends a session nor cancels a pending message.
-   */
+  // specs/session-store.md#membership-lifecycle
   clearBootWindow(opts: { keepPending?: boolean } = {}): void {
     if (this.closed) return;
-    // A child session record goes with the boot window that ran its dispatch
-    // (specs/session-store.md#membership-lifecycle): the dispatch cannot outlive it.
+    // specs/session-store.md#membership-lifecycle
     this.releaseChildSessions();
     const sql = opts.keepPending
       ? "DELETE FROM fleet_messages WHERE boot_id = ? AND status != 'pending'"
@@ -754,17 +623,12 @@ export class FleetCoordinator {
     }
   }
 
-  /**
-   * Delete the child session records this boot window wrote, in the same way a
-   * settled dispatch does: each with its queued messages dead-lettered.
-   */
   private releaseChildSessions(): void {
     for (const sessionId of this.childEndpoints.keys()) {
       this.unregisterChild(sessionId);
     }
   }
 
-  /** Close the underlying SQLite connection at boot-window teardown. */
   close(opts: { keepPending?: boolean } = {}): void {
     for (const sessionId of this.inFlightQueries.keys()) {
       this.cancelInFlightQueries(sessionId);
@@ -779,13 +643,10 @@ export class FleetCoordinator {
     try {
       this.db.close();
       // ast-grep-ignore: no-empty-catch -- teardown: database close at shutdown
-    } catch {
-      // Best effort.
-    }
+    } catch {}
     this.releaseBootLock();
   }
 
-  /** Upsert a session record in the local store. */
   upsertSession(input: {
     sessionId: string;
     cwd: string;
@@ -809,9 +670,9 @@ export class FleetCoordinator {
     state: FleetSessionState;
     turns?: FleetTurnRecord[] | undefined;
     agentsDir?: string | undefined;
-    /** Write a hidden record: a child session's address for a waited query (fleet-tool.md 4.1). */
+    // specs/fleet-tool.md#waited-query
     hidden?: boolean | undefined;
-    /** Written for a child session record (specs/session-store.md#membership-lifecycle). */
+    // specs/session-store.md#membership-lifecycle
     parentSessionId?: string | undefined;
   }): void {
     const existing = this.getSessionIncludingHidden(input.sessionId);
@@ -849,20 +710,12 @@ export class FleetCoordinator {
         PROCESS_STARTED_MS,
         agentsDir ?? null,
         input.hidden === true ? 1 : 0,
-        // Each writer states the column: a later upsert without a parent keeps none,
-        // never another record's (specs/session-store.md#session-records).
+        // specs/session-store.md#session-records
         input.parentSessionId ?? null,
       );
   }
 
-  /**
-   * Record a user message on `sessionId`: it starts a turn unless one is in
-   * progress, which it joins (specs/session-store.md#session-records). A turn is
-   * tracked apart from `state`: the host already reports a run when the user
-   * message that starts the turn arrives. Only a session this boot window holds
-   * an endpoint for is recorded: a refused session's record belongs to its live
-   * owner and MUST be left unchanged (specs/session-store.md#membership-lifecycle).
-   */
+  // specs/session-store.md#session-records, specs/session-store.md#membership-lifecycle
   recordTurnStart(sessionId: string, cwd: string, command: string, goal = ""): void {
     if (!this.endpoints.has(sessionId)) return;
     const existing = this.getSession(sessionId);
@@ -879,27 +732,18 @@ export class FleetCoordinator {
           },
         ].slice(-MAX_TURNS);
     this.turnStarted.add(sessionId);
-    // The delivered followUp turn has started, so it is no longer awaiting its
-    // turn start and stops gating later deliveries (specs/session-store.md#delivery).
+    // specs/session-store.md#delivery
     this.deliveringFollowUp.delete(sessionId);
     this.upsertSession({ sessionId, cwd, state: "running", turns });
   }
 
-  /**
-   * A turn of a child session this boot window runs has started: a delivered
-   * `followUp` no longer awaits its turn start and stops gating later deliveries
-   * (specs/session-store.md#delivery). Its record keeps its one turn.
-   */
+  // specs/session-store.md#delivery
   recordChildTurnStart(sessionId: string): void {
     if (!this.childEndpoints.has(sessionId)) return;
     this.deliveringFollowUp.delete(sessionId);
   }
 
-  /**
-   * A registered session's record with the copy of its turns a caller rewrites, and its latest
-   * turn (specs/session-store.md#session-records): undefined when the session is not this
-   * window's, or has no turn.
-   */
+  // specs/session-store.md#session-records
   private latestTurn(
     sessionId: string,
   ): { record: FleetSessionRecord; turns: FleetTurnRecord[]; last: FleetTurnRecord } | undefined {
@@ -912,7 +756,6 @@ export class FleetCoordinator {
     return { record, turns, last };
   }
 
-  /** Update the stated goal of the latest turn on `sessionId`. */
   recordTurnGoal(sessionId: string, goal: string): void {
     const current = this.latestTurn(sessionId);
     if (current === undefined) return;
@@ -928,7 +771,6 @@ export class FleetCoordinator {
     }
   }
 
-  /** Record a changed file path on the latest turn of `sessionId`. */
   recordTurnFile(sessionId: string, filePath: string): void {
     const current = this.latestTurn(sessionId);
     if (current === undefined) return;
@@ -944,7 +786,6 @@ export class FleetCoordinator {
     }
   }
 
-  /** Mark a session as idle and drain any queued followUp messages. */
   recordTurnEnd(sessionId: string): void {
     if (this.childEndpoints.has(sessionId)) {
       this.deliveringFollowUp.delete(sessionId);
@@ -962,24 +803,10 @@ export class FleetCoordinator {
     });
   }
 
-  /**
-   * Classify the caller of a `Fleet` call or the `/fleet` command
-   * (specs/session-store.md#membership-lifecycle, specs/fleet-tool.md#parameter-schema):
-   * `endpoint` when this boot window registered the session and was not
-   * refused, `child` when it runs the session's dispatch, when the store holds no
-   * visible record of it, or when its record is hidden (whose session is a child
-   * session), and it is not one of this boot window's main sessions, and
-   * `foreign` when a visible record exists that this boot window does not own —
-   * or when a main session this boot window tried to register has no record, so
-   * it has no live session identity here.
-   */
+  // specs/session-store.md#membership-lifecycle, specs/fleet-tool.md#parameter-schema
   classifyCaller(sessionId: string): FleetCallerIdentity {
     if (this.endpoints.has(sessionId)) return "endpoint";
-    // A child session record gives the session an address, not a live session
-    // identity: the boot window that runs its dispatch still sees it as a child
-    // (specs/session-store.md#membership-lifecycle). A child whose record another live boot
-    // window refused is a child session too, never a foreign session
-    // (specs/fleet-tool.md#parameter-schema).
+    // specs/session-store.md#membership-lifecycle, specs/fleet-tool.md#parameter-schema
     if (this.childEndpoints.has(sessionId) || this.refusedChildren.has(sessionId)) return "child";
     if (this.getSession(sessionId) === undefined) {
       return this.mainSessionIds.has(sessionId) ? "foreign" : "child";
@@ -987,15 +814,11 @@ export class FleetCoordinator {
     return "foreign";
   }
 
-  /** A fleet session by ID. A hidden record is not a session (specs/session-store.md#membership-lifecycle). */
+  // specs/session-store.md#membership-lifecycle
   getSession(sessionId: string): FleetSessionRecord | undefined {
     return this.selectSession(sessionId, { includeHidden: false });
   }
 
-  /**
-   * Internal lookup that also sees hidden records: only the query-reply path
-   * needs one, so a reply can be addressed to a waiting child session.
-   */
   private getSessionIncludingHidden(sessionId: string): FleetSessionRecord | undefined {
     return this.selectSession(sessionId, { includeHidden: true });
   }
@@ -1012,13 +835,7 @@ export class FleetCoordinator {
     return row ? this.hydrateSession(row) : undefined;
   }
 
-  /**
-   * List sessions in the store, grouped with `running` sessions first (specs/fleet-tool.md#list). Read-only.
-   *
-   * `machine` and `repo` list fleet sessions only — never a child session record
-   * — while `children` lists the live child sessions of `callerSessionId`, with
-   * no repository filter (specs/fleet-tool.md#list).
-   */
+  // specs/fleet-tool.md#list
   listSessions(
     scope: FleetScope,
     callerCwd: string,
@@ -1026,21 +843,18 @@ export class FleetCoordinator {
   ): FleetSessionRecord[] {
     if (this.closed) return [];
     const rows = this.db.prepare(`SELECT ${SESSION_COLUMNS} FROM fleet_sessions`).all();
-    // A record whose owner process is gone is omitted, never deleted here, and a
-    // hidden record is not a session at all (specs/session-store.md#membership-lifecycle).
+    // specs/session-store.md#membership-lifecycle
     let sessions = rows
       .map((row) => this.hydrateSession(row))
       .filter((s) => !s.hidden && !this.isGone(s));
     if (scope === "children") {
-      // Grandchildren are not in it: a child session's parent is the session that
-      // dispatched it (specs/fleet-tool.md#list).
+      // specs/fleet-tool.md#list
       sessions = sessions.filter(
         (session) =>
           session.parentSessionId !== undefined && this.isTargetCandidate(session, callerSessionId),
       );
     } else {
-      // Scope `machine` and `repo` list fleet sessions only, so no `broadcast` of
-      // either reaches a child session (specs/fleet-tool.md#list and specs/fleet-tool.md#result).
+      // specs/fleet-tool.md#list and specs/fleet-tool.md#result
       sessions = sessions.filter((session) => session.parentSessionId === undefined);
       if (scope === "repo") {
         const callerRepo = resolveRepoRoot(callerCwd);
@@ -1059,10 +873,7 @@ export class FleetCoordinator {
     return sessions;
   }
 
-  /**
-   * A child session is a target only for the session that spawned it, so it is an
-   * unknown target for every other caller (specs/fleet-tool.md#parameter-schema).
-   */
+  // specs/fleet-tool.md#parameter-schema
   private isTargetCandidate(
     session: FleetSessionRecord,
     callerSessionId: string | undefined,
@@ -1071,22 +882,14 @@ export class FleetCoordinator {
     return callerSessionId !== undefined && session.parentSessionId === callerSessionId;
   }
 
-  /**
-   * Resolve a recipient token among live sessions: exact session ID first,
-   * then unique session-ID prefix (specs/fleet-tool.md#parameter-schema). A session
-   * that has ended is an unknown target, and so is one whose owner process is
-   * gone: its record is deleted here (specs/session-store.md#membership-lifecycle). A child
-   * session of another session's is filtered out before ambiguity is decided, so
-   * it neither resolves nor makes a prefix ambiguous.
-   */
+  // specs/fleet-tool.md#parameter-schema, specs/session-store.md#membership-lifecycle
   resolveRecipient(
     rawTarget: string,
     callerSessionId?: string,
   ): { session: FleetSessionRecord } | { error: string } {
     if (this.closed) return { error: "fleet store is closed" };
     const target = rawTarget.trim();
-    // A caller checks emptiness first, so this is the spec's own error for a
-    // target no session ID extends (specs/fleet-tool.md#parameter-schema).
+    // specs/fleet-tool.md#parameter-schema
     if (target === "") return { error: 'unknown target session ""' };
     const exact = this.getSession(target);
     if (exact && !this.reapIfGone(exact) && this.isTargetCandidate(exact, callerSessionId)) {
@@ -1112,8 +915,7 @@ export class FleetCoordinator {
       return { session };
     }
     if (matches.length > 1) {
-      // The host's default locale-sensitive comparison, as the listing order of
-      // specs/fleet-tool.md#list states; code-unit order would differ.
+      // specs/fleet-tool.md#list
       const ids = matches.map((m) => m.sessionId);
       ids.sort((a, b) => a.localeCompare(b));
       return {
@@ -1123,12 +925,7 @@ export class FleetCoordinator {
     return { error: `unknown target session "${target}"` };
   }
 
-  /**
-   * Enqueue a `send` message to one resolved recipient session. Plain-text
-   * bodies are enveloped once here; slash-command bodies are stored raw and
-   * classified and rendered by the target at delivery time, against the
-   * delivering coordinator's plugin catalog (specs/fleet-tool.md#delivery-modes).
-   */
+  // specs/fleet-tool.md#delivery-modes
   enqueueSend(input: {
     senderSessionId: string;
     target: FleetSessionRecord;
@@ -1136,7 +933,7 @@ export class FleetCoordinator {
     body: string;
     deliver: FleetDeliverMode;
     abort: boolean;
-    /** A query reply carries its query's boot id (specs/session-store.md#messages). */
+    // specs/session-store.md#messages
     bootId?: string | undefined;
   }): {
     messageId: number;
@@ -1149,9 +946,7 @@ export class FleetCoordinator {
     const deliverText = input.body.startsWith("/")
       ? null
       : this.formatEnvelope(input.senderSessionId, input.subject, input.body);
-    // The target's record can be deleted between resolution and this write
-    // (specs/session-store.md#membership-lifecycle): read and insert in one immediate
-    // transaction, so the row never waits for a session that is gone.
+    // specs/session-store.md#membership-lifecycle
     const { messageId, pending } = this.writeTransaction(() => {
       const stillThere = this.hasSessionRecord(input.target.sessionId);
       const result = this.db
@@ -1186,19 +981,18 @@ export class FleetCoordinator {
     };
   }
 
-  /** Enqueue a `query` request to one resolved recipient session (specs/fleet-tool.md#query). */
+  // specs/fleet-tool.md#query
   enqueueQuery(input: {
     senderSessionId: string;
     target: FleetSessionRecord;
     subject?: string | undefined;
     body: string;
-    /** Pre-issued by `queryAndWait`, which must know it before the row exists. */
+    // Why: queryAndWait must know the correlation ID before the row exists.
     correlationId?: string | undefined;
   }): QueuedQuery {
     const state = this.targetStateOf(input.target);
     const correlationId = input.correlationId ?? `q-${shortUuid()}`;
-    // As for a send: a target whose record is gone cannot run the query
-    // (specs/session-store.md#membership-lifecycle).
+    // specs/session-store.md#membership-lifecycle
     const { messageId, pending } = this.writeTransaction(() => {
       const stillThere = this.hasSessionRecord(input.target.sessionId);
       const result = this.db
@@ -1229,15 +1023,7 @@ export class FleetCoordinator {
     };
   }
 
-  /**
-   * Enqueue a `query` for a invoking session this boot window holds no endpoint
-   * for — a child session — and block until its reply arrives
-   * (specs/fleet-tool.md#waited-query). The address written first gives the reply
-   * somewhere to go: its child session record when it has one, else a hidden
-   * record this boot window owns. This boot window consumes the reply itself and
-   * deletes a hidden record when the session's last wait ends
-   * (specs/session-store.md#membership-lifecycle).
-   */
+  // specs/fleet-tool.md#waited-query, specs/session-store.md#membership-lifecycle
   queryAndWait(input: {
     senderSessionId: string;
     cwd: string;
@@ -1246,9 +1032,7 @@ export class FleetCoordinator {
     body: string;
     signal?: AbortSignal | undefined;
   }): QueuedQuery & { reply: Promise<string> } {
-    // A child session whose record another live boot window owns takes no wait of
-    // this one: the reply would arrive in that window's conversation, and this wait
-    // could never end (specs/fleet-tool.md#waited-query).
+    // specs/fleet-tool.md#waited-query
     if (this.refusedChildren.has(input.senderSessionId)) {
       throw new Error(`session ${input.senderSessionId} is owned by another live boot window`);
     }
@@ -1287,13 +1071,11 @@ export class FleetCoordinator {
         correlationId,
       });
     } catch (error) {
-      // No row, so no reply can end this wait: undo the registration instead of leaving it.
       this.abandonWaiter(input.senderSessionId, waiter);
       throw error;
     }
     waiter.queryMessageId = queued.messageId;
-    // A target that ended before its row was written leaves nothing to wait for
-    // (specs/session-store.md#membership-lifecycle): the wait ends now, not on the next poll.
+    // specs/session-store.md#membership-lifecycle
     const enqueued = this.getMessageById(waiter.queryMessageId);
     if (enqueued?.status === "rejected") {
       this.settleWaiter(input.senderSessionId, waiter, {
@@ -1319,30 +1101,17 @@ export class FleetCoordinator {
     };
   }
 
-  /**
-   * Give a waiting child session an address before its query is enqueued: its
-   * own child session record when it has one, else a hidden record this boot
-   * window writes and therefore owns (specs/fleet-tool.md#waited-query). A record that
-   * is not hidden belongs to the session and is left to it.
-   */
+  // specs/fleet-tool.md#waited-query
   private ensureWaitAddress(sessionId: string, cwd: string): void {
     if (this.childEndpoints.has(sessionId)) return;
     const existing = this.getSessionIncludingHidden(sessionId);
-    // The session's own record — a fleet session's, or its child session record —
-    // is left to it; a hidden record another boot window wrote is rewritten as
-    // this boot window's, which then deletes it with the session's last wait
-    // (specs/fleet-tool.md#waited-query).
+    // specs/fleet-tool.md#waited-query
     if (existing !== undefined && !existing.hidden) return;
     this.upsertSessionRow({ sessionId, cwd, state: "running", hidden: true });
     this.hiddenOwned.add(sessionId);
   }
 
-  /**
-   * Settle one waited query. A hidden record exists only while the session has a
-   * wait, so the last settlement deletes that record — which also dead-letters
-   * any row still queued for the address (specs/session-store.md#membership-lifecycle). A child
-   * session record is not the wait's to delete: it goes with its dispatch.
-   */
+  // specs/session-store.md#membership-lifecycle
   private settleWaiter(sessionId: string, waiter: QueryWaiter, outcome: QueryWaiterOutcome): void {
     if (waiter.settled) return;
     waiter.settled = true;
@@ -1358,11 +1127,7 @@ export class FleetCoordinator {
     waiter.reject(new Error(outcome.reason));
   }
 
-  /**
-   * Drop one wait's registration; a hidden record this boot window wrote goes
-   * with the session's last wait, and an idle coordinator stops polling
-   * (specs/fleet-tool.md#waited-query).
-   */
+  // specs/fleet-tool.md#waited-query
   private releaseWaiter(sessionId: string, waiter: QueryWaiter): void {
     const byCorrelation = this.queryWaiters.get(sessionId);
     byCorrelation?.delete(waiter.correlationId);
@@ -1374,35 +1139,28 @@ export class FleetCoordinator {
     this.stopPollLoopIfIdle();
   }
 
-  /** Drop a wait whose query row was never written: nothing to settle, nothing to reply to. */
   private abandonWaiter(sessionId: string, waiter: QueryWaiter): void {
     waiter.settled = true;
     this.releaseWaiter(sessionId, waiter);
   }
 
-  /** A cancelled query must never run, so reject its row unless the target already took it. */
+  // specs/fleet-tool.md#waited-query
   private cancelPendingQueryRow(waiter: QueryWaiter): void {
     if (waiter.queryMessageId === 0) return;
     this.markRejected(waiter.queryMessageId, "cancelled");
   }
 
-  /** Fail every wait of one session with `reason` (boot-window close, specs/fleet-tool.md#waited-query). */
+  // specs/fleet-tool.md#waited-query
   private failSessionWaiters(sessionId: string, reason: string): void {
     const byCorrelation = this.queryWaiters.get(sessionId);
     if (!byCorrelation) return;
-    // Deleting the current entry while iterating a Map is well defined.
+    // Why: deleting the current entry while iterating a Map is well defined.
     for (const waiter of byCorrelation.values()) {
       this.settleWaiter(sessionId, waiter, { reason });
     }
   }
 
-  /**
-   * Consume pending rows addressed to a session with a waited query
-   * (specs/fleet-tool.md#waited-query): a query reply settles its wait. Any other message is rejected
-   * when the address is a hidden record — that exists only for replies — and is
-   * left to the endpoint's delivery when the session has a child session record,
-   * which takes its messages as a session does.
-   */
+  // specs/fleet-tool.md#waited-query
   private consumePendingReplies(sessionId: string): void {
     if (!this.queryWaiters.has(sessionId)) return;
     const rows = this.db
@@ -1423,20 +1181,14 @@ export class FleetCoordinator {
         }
         continue;
       }
-      // A child session that has its own record takes this message into its
-      // conversation; only the query reply settles the wait (fleet-tool.md 4.1).
+      // specs/fleet-tool.md#waited-query
       if (this.childEndpoints.has(sessionId)) continue;
       this.markRejected(row.message_id, "session takes query replies only");
     }
   }
 
-  /**
-   * Fail waits no reply can end (specs/fleet-tool.md#waited-query): the query row is `rejected`, or
-   * the target's record is gone. The target's existence is read before pending
-   * replies are consumed, so a reply that arrived — even one written together
-   * with the deletion of the target's record — always wins over the failure, and
-   * a waiter a reply settled is never failed.
-   */
+  // specs/fleet-tool.md#waited-query
+  // Why: the target's existence is read before replies are consumed, so a reply that arrived wins over the failure.
   private checkWaiterFailures(): void {
     if (this.queryWaiters.size === 0) return;
     for (const sessionId of this.queryWaiters.keys()) {
@@ -1465,7 +1217,6 @@ export class FleetCoordinator {
     }
   }
 
-  /** True when any record — hidden or not — exists for the session ID. */
   private hasSessionRecord(sessionId: string): boolean {
     const row = this.db
       .prepare("SELECT 1 AS present FROM fleet_sessions WHERE session_id = ?")
@@ -1473,7 +1224,7 @@ export class FleetCoordinator {
     return row !== undefined;
   }
 
-  /** Read transport status of a message sent by `callerSessionId` in this boot window (specs/fleet-tool.md#status). */
+  // specs/fleet-tool.md#status
   getMessageStatus(
     callerSessionId: string,
     messageId: number,
@@ -1497,19 +1248,12 @@ export class FleetCoordinator {
     };
   }
 
-  /**
-   * The endpoint this boot window delivers to for `sessionId`: a session it
-   * registered, or a child session whose dispatch it runs (specs/session-store.md#delivery).
-   */
+  // specs/session-store.md#delivery
   private endpointFor(sessionId: string): FleetEndpoint | undefined {
     return this.endpoints.get(sessionId) ?? this.childEndpoints.get(sessionId);
   }
 
-  /**
-   * Deliver any pending messages for `targetSessionId` if its endpoint is
-   * registered here. A waited query is consumed first: its reply settles the
-   * call rather than becoming a turn (specs/fleet-tool.md#waited-query).
-   */
+  // specs/fleet-tool.md#waited-query
   drainForTarget(targetSessionId: string): void {
     if (this.closed) return;
     if (this.queryWaiters.has(targetSessionId)) this.consumePendingReplies(targetSessionId);
@@ -1524,7 +1268,6 @@ export class FleetCoordinator {
     this.processPendingRows(endpoint, pending);
   }
 
-  /** Drain every locally-owned target or hidden record with pending rows (one query per tick). */
   private drainPending(): void {
     const rows = this.db
       .prepare("SELECT DISTINCT target_session_id FROM fleet_messages WHERE status = 'pending'")
@@ -1536,20 +1279,18 @@ export class FleetCoordinator {
         this.drainForTarget(targetId);
         // ast-grep-ignore: no-empty-catch -- specs/session-store.md#delivery
       } catch {
-        // One failing target never stops the others; a periodic pass reports no
-        // failure (specs/session-store.md#delivery).
+        // specs/session-store.md#delivery
       }
     }
   }
 
   private processPendingRows(endpoint: FleetEndpoint, rows: StoredMessageRow[]): void {
-    // A followUp host command ends the pass for its session: later followUp
-    // rows wait for the next pass (specs/session-store.md#delivery).
+    // specs/session-store.md#delivery
     let followUpHostApplied = false;
     for (const row of rows) {
       if (this.endpointFor(row.target_session_id) !== endpoint) return;
       if (this.inFlightMessages.has(row.message_id)) continue;
-      // `rows` is a snapshot: a re-entrant drain may have settled this row already.
+      // Why: rows is a snapshot, and a re-entrant drain may have settled this row already.
       if (this.getMessageById(row.message_id)?.status !== "pending") continue;
       if (row.kind === "query") {
         this.deliverQueryRow(endpoint, row);
@@ -1557,16 +1298,13 @@ export class FleetCoordinator {
       }
       if (row.deliver === "steer") {
         if (row.abort === 1 && !this.idleReads.read(endpoint)) {
-          // Abort the active turn first; the message stays pending and starts
-          // a new turn once the aborted turn has settled (spec 3.2). The poll
-          // loop retries; the abort is requested once per message.
+          // specs/fleet-tool.md#delivery-modes. The poll loop retries; the abort is requested once per message.
           if (!this.abortRequested.has(row.message_id)) {
             this.abortRequested.add(row.message_id);
             try {
               endpoint.abortTurn();
             } catch (error) {
-              // A stale host context cannot abort: the row is refused
-              // (specs/session-store.md#delivery) and its request is dropped.
+              // specs/session-store.md#delivery
               this.abortRequested.delete(row.message_id);
               this.failDelivery(endpoint.sessionId, row, "steer", error);
             }
@@ -1574,8 +1312,7 @@ export class FleetCoordinator {
           continue;
         }
         this.abortRequested.delete(row.message_id);
-        // A slash body is classified once, for both modes: a rejection carries the bare
-        // reason and a built-in applies directly (specs/fleet-tool.md#delivery-modes).
+        // specs/fleet-tool.md#delivery-modes
         const steerPrepared = this.prepareDelivery(row);
         if (steerPrepared.kind !== "turn") {
           this.applyTerminal(endpoint, row, steerPrepared);
@@ -1584,7 +1321,6 @@ export class FleetCoordinator {
         this.injectTurn(endpoint, row, "steer", steerPrepared.text);
         continue;
       }
-      // followUp: waits until the target is idle, then delivers one turn at a time.
       if (followUpHostApplied) continue;
       const prepared = this.prepareDelivery(row);
       if (prepared.kind === "rejected") {
@@ -1594,8 +1330,7 @@ export class FleetCoordinator {
       const busy =
         !this.idleReads.read(endpoint) || this.deliveringFollowUp.has(endpoint.sessionId);
       if (prepared.kind === "builtin") {
-        // Built-ins apply directly and never start a turn, but followUp still
-        // waits for idle (spec 3.2: idle-gated followUp built-ins).
+        // specs/fleet-tool.md#delivery-modes
         if (busy) continue;
         followUpHostApplied = this.applyTerminal(endpoint, row, prepared);
         continue;
@@ -1607,10 +1342,7 @@ export class FleetCoordinator {
     }
   }
 
-  /**
-   * Apply a prepared outcome that starts no turn: a rejection with its bare
-   * reason (specs/fleet-tool.md#delivery-modes), or a host command. Shared by both modes.
-   */
+  // specs/fleet-tool.md#delivery-modes
   private applyTerminal(
     endpoint: FleetEndpoint,
     row: StoredMessageRow,
@@ -1624,7 +1356,6 @@ export class FleetCoordinator {
     try {
       handled = endpoint.runBuiltinCommand?.(prepared.name, prepared.args) === true;
     } catch (error) {
-      // A stale host context refuses the command: reject this row only.
       this.markRejected(row.message_id, deliveryFailedReason(error));
       return false;
     }
@@ -1636,13 +1367,7 @@ export class FleetCoordinator {
     return handled;
   }
 
-  /**
-   * Resolve what a send row delivers: an injectable turn text, a built-in
-   * command for the caller to apply, or a terminal rejection. Pure — built-ins
-   * are applied by the caller at the right point of the delivery flow (spec 3.2
-   * idle gating). Plugin commands render here, at delivery, against this
-   * coordinator's plugin catalog (the target's, per specs/fleet-tool.md#delivery-modes).
-   */
+  // specs/fleet-tool.md#delivery-modes
   private prepareDelivery(row: StoredMessageRow): PreparedDelivery {
     if (row.deliver_text !== null) return { kind: "turn", text: row.deliver_text };
     const check = this.validateBodyCommand(row.body);
@@ -1651,15 +1376,14 @@ export class FleetCoordinator {
     return { kind: "turn", text: check.rendered };
   }
 
-  /** Inject one turn text; sync throws and promise rejections fail the message. */
+  // specs/session-store.md#delivery
   private injectTurn(
     endpoint: FleetEndpoint,
     row: StoredMessageRow,
     mode: FleetDeliverMode,
     text: string,
   ): void {
-    // A re-entrant drain (the host pumping its own queue from inside `deliverTurn`)
-    // must not inject the same row twice (specs/session-store.md#delivery).
+    // specs/session-store.md#delivery
     if (this.inFlightMessages.has(row.message_id)) return;
     let outcome: void | Promise<void>;
     try {
@@ -1687,7 +1411,6 @@ export class FleetCoordinator {
     }
   }
 
-  /** A delivery attempt failed: release the followUp lock and reject the message terminally. */
   private failDelivery(
     targetSessionId: string,
     row: StoredMessageRow,
@@ -1701,10 +1424,7 @@ export class FleetCoordinator {
     this.markRejected(row.message_id, deliveryFailedReason(error));
   }
 
-  /**
-   * Write a session's `state`. A child session record's stays `running` for its
-   * life (specs/session-store.md#membership-lifecycle).
-   */
+  // specs/session-store.md#membership-lifecycle
   private writeState(sessionId: string, state: FleetSessionState): void {
     if (this.childEndpoints.has(sessionId)) return;
     this.db
@@ -1732,10 +1452,7 @@ export class FleetCoordinator {
     };
     inFlight.add(queryHandle);
 
-    // Exactly one reply (specs/fleet-tool.md#query): settle the dispatch through
-    // the two-argument `then` so a failure is never routed into both reply
-    // paths, and swallow any throw from the reply itself — a failed reply is
-    // spent, never retried as a second reply.
+    // specs/fleet-tool.md#query
     const reply = (text: string): void => {
       if (queryHandle.replied) return;
       queryHandle.replied = true;
@@ -1746,8 +1463,7 @@ export class FleetCoordinator {
       try {
         this.replyToSender(endpoint, correlationId, row, text);
       } catch (error) {
-        // The reply itself failed; never rethrow into the failure reply, and
-        // never retry it: the target's user learns instead (specs/fleet-tool.md#query).
+        // specs/fleet-tool.md#query
         this.reportReplyFailure(endpoint, row, error);
       }
     };
@@ -1761,8 +1477,7 @@ export class FleetCoordinator {
         body: row.body,
       });
     } catch (error) {
-      // A stale host context throws instead of rejecting: the querier still
-      // gets its one reply, with the same text (specs/fleet-tool.md#query).
+      // specs/fleet-tool.md#query
       reply(`Query error: ${errorMessage(error)}`);
       return;
     }
@@ -1779,7 +1494,6 @@ export class FleetCoordinator {
     text: string,
   ): void {
     if (this.closed) return;
-    // A waiting child session has no endpoint, only a hidden record.
     const senderRecord = this.getSessionIncludingHidden(row.sender_session_id);
     if (!senderRecord) return;
     this.enqueueSend({
@@ -1799,7 +1513,7 @@ export class FleetCoordinator {
     | { kind: "plugin"; rendered: string }
     | { kind: "builtin"; name: string; args: string }
     | { kind: "rejected"; reason: string } {
-    // The command token ends at the first U+0020 space (specs/slash-commands.md#registration).
+    // specs/slash-commands.md#registration
     const firstSpace = body.indexOf(" ");
     const token = (firstSpace === -1 ? body.slice(1) : body.slice(1, firstSpace)).trim();
     const args = firstSpace === -1 ? "" : body.slice(firstSpace + 1).trim();
@@ -1857,18 +1571,13 @@ export class FleetCoordinator {
     return Number(res.changes) > 0;
   }
 
-  /** Delete a session record and reject every message still queued for it (specs/session-store.md#membership-lifecycle). */
+  // specs/session-store.md#membership-lifecycle
   private deleteSession(sessionId: string, reason: string): void {
     this.db.prepare("DELETE FROM fleet_sessions WHERE session_id = ?").run(sessionId);
     this.deadLetterPending(sessionId, reason);
   }
 
-  /**
-   * Delete only the record a read found, and reject its pending messages with it,
-   * in one immediate transaction (specs/session-store.md#membership-lifecycle). A record another
-   * boot window registered as its own after that read matches neither condition,
-   * so it and its messages are left alone; true when the row was deleted.
-   */
+  // specs/session-store.md#membership-lifecycle
   private deleteIfUnchanged(
     sql: string,
     params: (string | number | null)[],
@@ -1882,7 +1591,6 @@ export class FleetCoordinator {
     });
   }
 
-  /** Terminally reject every message still queued for a session that can no longer consume them. */
   private deadLetterPending(sessionId: string, reason: string): void {
     this.db
       .prepare(
@@ -1899,27 +1607,24 @@ export class FleetCoordinator {
   private targetStateOf(session: FleetSessionRecord): FleetTargetState {
     const endpoint = this.endpoints.get(session.sessionId);
     if (endpoint) {
-      // A delivered followUp still awaiting its turn start makes the session
-      // running, as its record and the listing read it (specs/session-store.md#session-records).
+      // specs/session-store.md#session-records
       return !this.idleReads.read(endpoint) || this.deliveringFollowUp.has(session.sessionId)
         ? "running"
         : "idle";
     }
-    // No local endpoint: report the record's own state (specs/fleet-tool.md#result).
+    // specs/fleet-tool.md#result
     return session.state;
   }
 
-  /** True when the session's owning boot window verifiably no longer exists. */
+  // specs/session-store.md#membership-lifecycle
   private ownerIsGone(session: {
     ownerPid: number;
     ownerBoot?: string | undefined;
     ownerStarted: number;
   }): boolean {
-    if (session.ownerBoot === this.bootId) return false; // owned by this live coordinator
+    if (session.ownerBoot === this.bootId) return false;
     if (session.ownerPid === process.pid) {
-      // Same pid: a recycled pid from before this process started, or a boot
-      // window of this process. One of another thread is gone only once its
-      // boot lock is found free (reapGoneOwners).
+      // Why: a same pid may be a recycled pid from before this process started, or another thread's boot window, gone only once its boot lock is found free.
       if (session.ownerStarted < PROCESS_STARTED_MS - 1000) return true;
       return (
         session.ownerBoot !== undefined &&
@@ -1930,20 +1635,13 @@ export class FleetCoordinator {
     return !isPidAlive(session.ownerPid);
   }
 
-  /** True when the record is not this boot window's and its owner process is gone. */
   private isGone(session: FleetSessionRecord): boolean {
     return this.endpointFor(session.sessionId) === undefined && this.ownerIsGone(session);
   }
 
-  /**
-   * Delete a record whose owner process is gone, rejecting its pending messages.
-   * True when the row was deleted: false when it was not gone, or when a later
-   * registration replaced it, whose session the caller may then treat as live.
-   */
   private reapIfGone(session: FleetSessionRecord): boolean {
     if (!this.isGone(session)) return false;
-    // Only the record that was read: a session that re-registered since the
-    // sweep's snapshot keeps its record and its queued messages (specs/session-store.md#membership-lifecycle).
+    // specs/session-store.md#membership-lifecycle
     return this.deleteIfUnchanged(
       "DELETE FROM fleet_sessions WHERE session_id = ? AND owner_pid IS ? AND owner_boot IS ? AND owner_started IS ?",
       [session.sessionId, session.ownerPid, session.ownerBoot ?? null, session.ownerStarted],
@@ -1951,11 +1649,7 @@ export class FleetCoordinator {
     );
   }
 
-  /**
-   * Delete sessions whose owner is verifiably gone (dead process, recycled pid,
-   * or our own previous boot window) and dead-letter their queues. Liveness is
-   * owner liveness, never a quiet-time TTL.
-   */
+  // specs/session-store.md#membership-lifecycle
   private sweepDeadOwners(): void {
     if (this.closed) return;
     const rows = this.db.prepare(`SELECT ${SESSION_COLUMNS} FROM fleet_sessions`).all();
@@ -1964,13 +1658,7 @@ export class FleetCoordinator {
     }
   }
 
-  /**
-   * Delete every record whose owner process is gone, boot windows of other
-   * threads of this process included: each such record is read first, then its
-   * boot lock checked, so a boot window that opened after the read is never
-   * taken for gone (specs/session-store.md#membership-lifecycle). Joins a pass
-   * already in progress.
-   */
+  // specs/session-store.md#membership-lifecycle
   reapGoneOwners(): Promise<void> {
     this.reaping ??= this.reapGoneOwnersOnce().finally(() => {
       this.reaping = undefined;
@@ -1978,7 +1666,6 @@ export class FleetCoordinator {
     return this.reaping;
   }
 
-  /** Report the first failed boot lock check, to the registered sessions or else the next one. */
   private reportCheckFailure(warning: string): void {
     if (this.checkFailureReported) return;
     this.checkFailureReported = true;
@@ -2010,7 +1697,7 @@ export class FleetCoordinator {
       try {
         free = await bootLockIsFree(boot);
       } catch (error) {
-        // A failed check finds the lock not free: the record is kept.
+        // specs/session-store.md#membership-lifecycle
         this.reportCheckFailure(bootLockCheckWarning(boot, error));
         continue;
       }
@@ -2026,19 +1713,14 @@ export class FleetCoordinator {
     }
   }
 
-  /**
-   * The agent directories of live sessions: records whose owner process is not
-   * gone (specs/agent-tool.md#retention-sweep). Undefined when the store cannot be read or
-   * a live record has no recorded directory — the caller must then delete nothing.
-   */
+  // specs/agent-tool.md#retention-sweep
   liveAgentDirs(): string[] | undefined {
     if (this.closed) return undefined;
     try {
       const dirs: string[] = [];
       for (const row of this.db.prepare(`SELECT ${SESSION_COLUMNS} FROM fleet_sessions`).all()) {
         const session = this.hydrateSession(row);
-        // A hidden record has no agent directory and is not a live session; it
-        // must not disable the sweep (specs/session-store.md#membership-lifecycle).
+        // specs/session-store.md#membership-lifecycle
         if (session.hidden) continue;
         if (this.isGone(session)) continue;
         if (!session.agentsDir) return undefined;
@@ -2083,8 +1765,7 @@ export class FleetCoordinator {
     const endpoint = this.endpoints.get(sessionId);
     const parentSessionId =
       typeof row.parent_session_id === "string" ? row.parent_session_id : undefined;
-    // A hidden record and a child session record stay `running` for their life
-    // (specs/session-store.md#membership-lifecycle).
+    // specs/session-store.md#membership-lifecycle
     const state: FleetSessionState =
       row.hidden === 1 || parentSessionId !== undefined
         ? "running"
@@ -2111,11 +1792,7 @@ export class FleetCoordinator {
     };
   }
 
-  /**
-   * Record each owned session's condition as its `state`, so other boot windows
-   * see a run no user message started and a compaction outside a turn
-   * (specs/session-store.md#session-records).
-   */
+  // specs/session-store.md#session-records
   private syncStates(): void {
     for (const [sessionId, endpoint] of this.endpoints) {
       const state: FleetSessionState =
@@ -2140,10 +1817,7 @@ export class FleetCoordinator {
     this.pollTimer.unref?.();
   }
 
-  /**
-   * One poll tick. A tick never throws, and a failing step or endpoint never
-   * stops the rest of the tick (specs/session-store.md#delivery).
-   */
+  // specs/session-store.md#delivery
   private runPollTick(): void {
     if (this.closed) return;
     this.pollStep(() => {
@@ -2160,8 +1834,7 @@ export class FleetCoordinator {
     this.lastSweep = now;
     // ast-grep-ignore: no-empty-promise-catch -- specs/session-store.md#delivery
     void this.reapGoneOwners().catch(() => {
-      // The next pass retries it; a periodic pass reports no failure
-      // (specs/session-store.md#delivery).
+      // specs/session-store.md#delivery
     });
   }
 
@@ -2170,16 +1843,11 @@ export class FleetCoordinator {
       run();
       // ast-grep-ignore: no-empty-catch -- specs/session-store.md#delivery
     } catch {
-      // The next tick retries it; a periodic pass reports no failure
-      // (specs/session-store.md#delivery).
+      // specs/session-store.md#delivery
     }
   }
 
-  /**
-   * Stop the poll loop only when this boot window has nothing left to poll for:
-   * no registered session, no child session and no outstanding waited query
-   * (specs/fleet-tool.md#waited-query).
-   */
+  // specs/fleet-tool.md#waited-query
   private stopPollLoopIfIdle(): void {
     if (this.endpoints.size > 0 || this.childEndpoints.size > 0 || this.queryWaiters.size > 0)
       return;
@@ -2189,15 +1857,12 @@ export class FleetCoordinator {
   }
 }
 
-/**
- * A listed session's kind, relative to the listing process: `instance` when
- * this process owns it, else `machine` (specs/fleet-tool.md#list).
- */
+// specs/fleet-tool.md#list
 function fleetSessionKind(session: FleetSessionRecord): "instance" | "machine" {
   return session.ownerPid === process.pid ? "instance" : "machine";
 }
 
-/** The `json` list's `<session>` object of one session (specs/fleet-tool.md#list). */
+// specs/fleet-tool.md#list
 export function fleetListSession(s: FleetSessionRecord): {
   sessionId: string;
   kind: "instance" | "machine";
@@ -2213,7 +1878,7 @@ export function fleetListSession(s: FleetSessionRecord): {
     state: s.state,
     cwd: s.cwd,
     ...(s.repoRoot === undefined ? {} : { repoRoot: s.repoRoot }),
-    // A child session names the session that spawned it (specs/fleet-tool.md#list).
+    // specs/fleet-tool.md#list
     ...(s.parentSessionId === undefined ? {} : { parent: s.parentSessionId }),
     turns: s.turns,
   };
@@ -2251,19 +1916,15 @@ export function formatFleetList(
     });
     return [...blocks, caveat].join("\n\n");
   }
-  // Default format: compact (specs/fleet-tool.md#list).
+  // specs/fleet-tool.md#list
   const lines = sessions.map(formatFleetCompactLine);
   return [...lines, caveat].join("\n");
 }
 
-/** The one reply text of a query whose boot window holds no live host (specs/fleet-tool.md#query). */
+// specs/fleet-tool.md#query
 const NO_LIVE_SESSION_QUERY_TEXT = "no live session to answer the query";
 
-/**
- * The query answer of one boot window (specs/fleet-tool.md#query): the query runs as a dispatch on
- * the live host the window holds for the target session; with none, the dispatch fails without
- * starting and the reply is an error carrying `NO_LIVE_SESSION_QUERY_TEXT`.
- */
+// specs/fleet-tool.md#query
 export function runFleetQuery<Host>(
   host: Host | undefined,
   run: (host: Host) => Promise<{ text: string; isError: boolean }>,
@@ -2274,7 +1935,7 @@ export function runFleetQuery<Host>(
   return run(host);
 }
 
-/** The `compact` line of one session (specs/fleet-tool.md#list). */
+// specs/fleet-tool.md#list
 export function formatFleetCompactLine(session: FleetSessionRecord): string {
   const last = session.turns[session.turns.length - 1];
   const summary = last?.goal || last?.command || "(no turns yet)";
