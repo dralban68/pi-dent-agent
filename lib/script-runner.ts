@@ -70,7 +70,7 @@ type ScriptExitReason = "ok" | "exit-called" | "timeout" | "threw" | "killed" | 
 
 export interface ScriptRunRequest {
   code: string;
-  // Why: a synthetic filename anchors module resolution and error reporting.
+  /** specs/script-tool.md#execution-model */
   filename: string;
   cwd: string;
   input: unknown;

@@ -1,7 +1,8 @@
 // Why: the scan sees only git-tracked files of index.ts, lib/**, scripts/**, specs/**, docs/**,
 // README.md and AGENTS.md with .ts .mts .mjs .js .md extensions; files outside, other file types,
 // and glyph sequences whose parts are not \p{Extended_Pictographic} themselves (ZWJ, variation
-// selectors, skin-tone modifiers) are not found, and a NUL-bearing file is skipped as binary.
+// selectors, skin-tone modifiers) are not found, and a NUL-bearing file is skipped as binary; a
+// sequence is checked part by part, so each of its pictographic parts needs its own ALLOWED entry.
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
