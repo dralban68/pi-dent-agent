@@ -410,6 +410,7 @@ ignored:
 | The model registry holds no model of that provider and ID                                                                    | `model not found: <provider>/<id>`                                                                                                                                |
 | The model's request credentials do not resolve                                                                               | `credentials failed: <error>`, `<error>` the registry's error text                                                                                                |
 | The stream call throws, or its final assistant message's `stopReason` is `error`                                             | `provider error: <error>`, `<error>` the `message` of what was thrown, or the assistant message's `errorMessage`, or `unknown error` when that is absent or empty |
+| The structured clone algorithm refuses the final assistant message that would resolve the promise                            | `unsendable message: <error>`, `<error>` the `message` of the clone failure                                                                                       |
 
 On the main thread:
 
@@ -662,9 +663,6 @@ while the cancelled one is still stopping ([joining](#joining)).
 
 ## 8. Specification gaps {#gaps}
 
-- An answer whose final assistant message the structured clone algorithm refuses has no row in
-  the [complete](#complete) answer table; pi-dent answers `provider error: <error>`, `<error>` the
-  message of the clone failure.
 - A job terminated while it writes a file can leave that file partial: pi-dent gives a job no
   way to finish a write, so a job has to write its files atomically, to a temporary file that it
   then renames.

@@ -132,13 +132,44 @@ a link.
 > Note (non-normative): a package manager command can reset a link to the installed version
 > without running `prepare`, so the load-time check is what tells the user.
 
-## 6. Specification gaps {#gaps}
+## 6. Session shutdown {#session-shutdown}
 
-What pi-dent's `session_shutdown` handler does when one of its steps fails is not specified. The
-guarded steps each report a failure as a `warning` notification
-`pi-dent: session shutdown: <what> failed: <error>`, and the handler goes on to the next step.
-Disposing the plugin UI tool proxy reports `pi-dent: disposing plugin UI tool proxy failed:
-<error>`, and the UI teardown before them reports nothing.
+At the `session_shutdown` event, pi-dent MUST run the steps of this table in table order, each
+only when its condition holds, awaiting a step that returns a promise before the next starts:
+
+| Step                                    | Runs when                                                                                          |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `aborting the session recap`            | always                                                                                             |
+| `disposing plugin MCP servers`          | always                                                                                             |
+| `ending open questions`                 | the session has an ID                                                                              |
+| `stopping model guidance`               | always                                                                                             |
+| `stopping the fleet feed`               | always                                                                                             |
+| `stopping the task feed`                | always                                                                                             |
+| `stopping the task detail feed`         | always                                                                                             |
+| `closing the task browser`              | always                                                                                             |
+| `stopping the task tree widget`         | always                                                                                             |
+| `restoring the built-in footer`         | pi-dent's footer replaced the built-in one ([footer.md, activation](footer.md#activation))         |
+| `ending owned tasks`                    | always                                                                                             |
+| `cancelling owned task runs`            | always                                                                                             |
+| `writing the task ledger session row`   | always                                                                                             |
+| `closing the task ledger`               | always                                                                                             |
+| `cancelling plugin UI calls`            | always                                                                                             |
+| `disposing the plugin UI tool proxy`    | always                                                                                             |
+| `stopping Search`                       | always                                                                                             |
+| `ending the session's schedules`        | the session has an ID                                                                              |
+| `closing the session's agent directory` | the session has an ID                                                                              |
+| `releasing the fleet endpoint`          | the session has an ID and the event's reason is `reload`                                           |
+| `unregistering the fleet endpoint`      | the session has an ID and the event's reason is not `reload`                                       |
+| `closing the fleet`                     | the event's reason is `reload` or `quit`, and no other session of the extension instance is active |
+
+What each step does is owned by the spec of its subject. A step fails when it throws or its
+promise rejects. pi-dent MUST then report the failure through the host's `notify` with level
+`warning`, as `pi-dent: session shutdown: <step> failed: <error>`, `<step>` the step's name from
+the table and `<error>` the thrown value's `message` when it is an `Error`, else the value as a
+string, and MUST go on to the next step. A failed step reports once; a step that does not fail
+reports nothing. The handler MUST NOT throw or reject for a failed step.
+
+## 7. Specification gaps {#gaps}
 
 The behavior of `pi update --extensions` on the package's dependencies is not specified, and
 neither is the effect of a bundled extension failing to load on the remaining entries.
