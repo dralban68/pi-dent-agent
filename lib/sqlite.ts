@@ -1,24 +1,13 @@
-/**
- * Helpers shared by the SQLite stores of the session index and the task ledger: the location of a
- * database file, value guards, error classification, single-value reads, and a read-only probe of a
- * database file.
- */
-
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { errorMessage, isPlainObject } from "./util.ts";
 
-/** Resolves a database file's path from an environment and a home directory. */
 export type DatabaseLocator = (
   env?: Readonly<Record<string, string | undefined>>,
   home?: string,
 ) => string;
 
-/**
- * The locator of a database file: the value of `variable` when set and non-empty, else `fileName`
- * under `<home>/.pi/pi-dent/`. The environment and home default to the process's, read at each call.
- */
 export function databaseLocator(variable: string, fileName: string): DatabaseLocator {
   return (env = process.env, home = homedir()) => {
     const configured = env[variable];
@@ -35,7 +24,6 @@ export function stringOf(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** The number in `column` of the one row `sql` returns; 0 when it returns no row or no number. */
 export function singleNumber(db: DatabaseSync, sql: string, column: string): number {
   const row = db.prepare(sql).get();
   return isPlainObject(row) ? (numberOf(row[column]) ?? 0) : 0;
@@ -102,8 +90,8 @@ export function withReadOnlyDatabase<T>(
       timeout === undefined ? { readOnly: true } : { readOnly: true, timeout },
     );
   } catch (error) {
-    // A connection that cannot be opened is never one to attempt again: the read-write opening that
-    // follows reports it, so only a corrupt file is named here.
+    // Why: a connection that cannot be opened is never one to attempt again; the read-write opening
+    // that follows reports it, so only a corrupt file is named here.
     return isCorruptError(error) ? { kind: "corrupt", error } : { kind: "unreadable" };
   }
   try {
@@ -115,12 +103,11 @@ export function withReadOnlyDatabase<T>(
       db.close();
       // ast-grep-ignore: no-empty-catch -- handle already unusable
     } catch {
-      // A handle that cannot be closed is already unusable.
+      // Why: a handle that cannot be closed is already unusable.
     }
   }
 }
 
-/** The outcome of a `read` that threw: a busy database is attempted again, a corrupt one is named. */
 function probeFailure(error: unknown): DatabaseProbe<never> {
   if (isBusyError(error)) return { kind: "busy" };
   if (isCorruptError(error)) return { kind: "corrupt", error };

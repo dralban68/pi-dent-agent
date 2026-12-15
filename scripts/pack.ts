@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-/** Optional dependencies left out: recheck falls back to its JavaScript build without them. */
+// Why: recheck falls back to its JavaScript build without these optional dependencies.
 const DROPPED_OPTIONAL = new Set(["recheck"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -42,7 +42,6 @@ async function sh(cwd: string, file: string, args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-/** Every package directory under `modules`, scoped ones included. */
 function packageDirs(modules: string): string[] {
   if (!existsSync(modules)) return [];
   const dirs: string[] = [];
@@ -74,7 +73,7 @@ try {
     if (match?.[1] !== undefined) bundled.push(match[1]);
   }
   delete manifest.devDependencies;
-  // `prepare` runs scripts/link-local.ts, which is not packed: `npm pack` below would fail on it.
+  // Why: `prepare` runs scripts/link-local.ts, which is not packed, so `npm pack` below would fail on it.
   if (isRecord(manifest.scripts)) delete manifest.scripts.prepare;
   manifest.bundleDependencies = bundled;
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
@@ -89,12 +88,12 @@ try {
     "--no-fund",
   ]);
 
-  // npm installs only this platform's optional builds; the published package runs on every platform.
+  // Why: npm installs only this platform's optional builds; the published package runs on every platform.
   const modules = join(stage, "node_modules");
   const fetchDir = join(work, "optional");
   mkdirSync(fetchDir);
   for (const dir of packageDirs(modules)) {
-    // An optional dependency removed below is still in this list.
+    // Why: packageDirs is computed before the loop, so an optional dependency removed below is still in this list.
     if (!existsSync(join(dir, "package.json"))) continue;
     const pkg = readJson(join(dir, "package.json"));
     const optional = stringRecord(pkg.optionalDependencies);

@@ -23,7 +23,6 @@ export interface LedgerSessionEntry {
         role: string;
         toolName?: string | undefined;
         usage?: LedgerEntryUsage | undefined;
-        /** The host `content`, read for its tool calls. */
         content?: unknown;
       }
     | undefined;
@@ -90,7 +89,6 @@ function isAssistantMessage(entry: LedgerSessionEntry): boolean {
   return entry.type === "message" && entry.message?.role === "assistant";
 }
 
-/** The entries of the session less, in a fork, those copied from the parent session. */
 function* notForkCopied(
   entries: readonly LedgerSessionEntry[],
   header: LedgerSessionHeader | undefined,
@@ -108,7 +106,7 @@ function* notForkCopied(
   }
 }
 
-/** The usage an entry adds to the footer's session totals, less an `Agent` tool result's. */
+/** specs/task-ledger.md#session-row */
 function countedUsage(entry: LedgerSessionEntry): LedgerEntryUsage | undefined {
   if (entry.type === "usage" || entry.type === "compaction" || entry.type === "branch_summary") {
     return entry.usage;
@@ -120,7 +118,6 @@ function countedUsage(entry: LedgerSessionEntry): LedgerEntryUsage | undefined {
   return;
 }
 
-/** An RFC 3339 date-time as milliseconds since the epoch, or undefined when it is not one. */
 function instant(text: string | undefined): number | undefined {
   if (text === undefined) return;
   const at = Date.parse(text);

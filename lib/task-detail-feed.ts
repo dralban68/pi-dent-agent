@@ -71,7 +71,6 @@ export interface TaskDetailPayload {
   events?: TaskDetailEvent[];
 }
 
-/** What one payload is built from: the watched row, when found, and the session's state. */
 interface TaskDetailSource {
   taskId: string;
   row: TaskRow | undefined;
@@ -146,7 +145,6 @@ function taskDetailPayload(source: TaskDetailSource): TaskDetailPayload {
   };
 }
 
-/** Starts a timer that calls `tick` every interval; returns the stop. */
 interface DetailTicker {
   start(tick: () => void): () => void;
 }
@@ -156,7 +154,6 @@ export interface TaskDetailFeedOptions {
   host: FeedWidgetHost;
   /** The local zone of specs/billing.md#billing-text, for the `started` and `settled` fields. */
   zone: string;
-  /** The session file's text, or `undefined` when it cannot be read. */
   readSession: (path: string) => string | undefined;
   ticker: DetailTicker;
 }
@@ -176,7 +173,7 @@ export class TaskDetailFeed {
   private readonly reader = new SessionEventReader();
   private readonly unsubscribe: () => void;
   private watched: string | undefined;
-  /** The watched row as the task tree last held it: it stays found after leaving the tree. */
+  /** specs/task.md#task-detail-feed */
   private held: TaskRow | undefined;
   private events: SessionEvent[] = [];
   private settledRead = false;
@@ -237,7 +234,6 @@ export class TaskDetailFeed {
     this.clear();
   }
 
-  /** `refresh(true)` is the 1000 ms tick: the one read a running agent row gets per tick. */
   private refresh(tick: boolean): void {
     if (this.stopped || this.watched === undefined) return;
     try {
@@ -254,11 +250,10 @@ export class TaskDetailFeed {
       this.syncTicker(row);
       // ast-grep-ignore: no-empty-catch -- specs/task.md#task-detail-feed
     } catch {
-      // Diagnostics only; execution never depends on the feed.
+      // Why: the feed is diagnostics only; execution never depends on it.
     }
   }
 
-  /** Sets the widget when the payload text changes; never with an unchanged text. */
   private publish(row: TaskRow | undefined): void {
     const taskId = this.watched ?? "";
     const payload = taskDetailPayload({
@@ -281,11 +276,10 @@ export class TaskDetailFeed {
       this.options.host.setWidget(TASK_DETAIL_WIDGET_ID, undefined);
       // ast-grep-ignore: no-empty-catch -- teardown: widget clear at session shutdown
     } catch {
-      // The UI may already be gone at shutdown.
+      // Why: the UI may already be gone at shutdown.
     }
   }
 
-  /** The watched row: the one in the task tree, else the one the feed last saw there. */
   private find(): TaskRow | undefined {
     if (this.watched === undefined) return undefined;
     const inTree = findTaskRow(this.options.registry, this.watched);
@@ -306,7 +300,6 @@ export class TaskDetailFeed {
     this.events = [...(step.restarted ? [] : this.events), ...step.added];
   }
 
-  /** The 1000 ms timer runs only while the watched row is a running agent row. */
   private syncTicker(row: TaskRow | undefined): void {
     const running = row instanceof AgentTaskRow && row.status === "running";
     if (running && this.stopTick === undefined) {
@@ -360,9 +353,7 @@ export function parseTasksVerb(args: string): TasksVerb {
 }
 
 export interface TasksVerbHost {
-  /** The feed of the announcing session; undefined elsewhere, where the verbs are no-ops. */
   feed: TaskDetailFeed | undefined;
-  /** Shows an `error` notification with `message`. */
   error(message: string): void;
 }
 
