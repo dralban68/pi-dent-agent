@@ -665,6 +665,10 @@ while the cancelled one is still stopping ([joining](#joining)).
 
 ## 8. Specification gaps {#gaps}
 
+- These failures carry no `code` yet ([specs/AGENTS.md](AGENTS.md)): the `{ ok: false, error }`
+  answers of [register](#register), [find](#find) and [cancel](#cancel), and of an unknown
+  action ([channel](#channel)); the `TypeError` that [progress](#progress) throws; and the
+  job's `signal` reason ([cancellation and stop grace](#cancellation)).
 - A job terminated while it writes a file can leave that file partial: pi-dent gives a job no
   way to finish a write, so a job has to write its files atomically, to a temporary file that it
   then renames.

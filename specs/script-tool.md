@@ -678,6 +678,7 @@ Keep `Bash` for running existing programs (builds, tests, git, CLIs); run JavaSc
 
 ## 11. Specification gaps {#gaps}
 
+- The failures a script receives from `tools.*` ([calling a tool](#calling-tool), [bound tools](#bound-tools)) and from the worker ([execution model](#execution-model), [timeout delivery](#timeout-delivery)) carry no `code` yet, MCP codes aside ([specs/AGENTS.md](AGENTS.md)).
 - The size of a tool log is unbounded: results, image data included, are written as the host
   returned them.
 - Whether the host can open a tool log as a session of its own, beyond what `Search` reads

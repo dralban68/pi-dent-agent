@@ -161,6 +161,7 @@ or throw the host operating system `Error` with its native `code` rather than `P
 
 ## 7. Specification gaps {#gaps}
 
+- The codes of this spec are upper case, not the lowercase kebab-case of [specs/AGENTS.md](AGENTS.md), and the `onChange` listener check carries none yet.
 - Rapid cross-process writes faster than file-system watch delivery may coalesce intermediate
   values into the latest state on disk.
 - No encryption or secret storage is provided; `state.json` is plain JSON on disk.
