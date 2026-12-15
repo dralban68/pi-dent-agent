@@ -8,6 +8,12 @@ valid:
     function codedError(code, message) {
       return Object.assign(new Error(message), { code });
     }
+  - |
+    function codedError(code, message, detail, Kind = Error) {
+      const error = Object.assign(new Kind(message), { code });
+      if (detail !== undefined) error.detail = detail;
+      return error;
+    }
 invalid:
   - |
     reject(new Error("aborted"));

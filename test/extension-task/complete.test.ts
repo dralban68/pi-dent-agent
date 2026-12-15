@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CompletionRegistry } from "../../lib/extension/complete.ts";
+import type { CompletionCode, CompletionRegistry } from "../../lib/extension/complete.ts";
 import { ExtensionTaskRow } from "../../lib/registry.ts";
 import { must } from "../support/must.ts";
 import {
@@ -79,7 +79,7 @@ async function started(h: Harness, remote: Remote, fields: Record<string, unknow
 /** A rejection's code and message; its detail when given, and none as a property when not (specs/extension-task-api.md#complete). */
 function assertFailure(
   event: Record<string, unknown>,
-  code: string,
+  code: CompletionCode,
   text: string,
   detail?: string,
 ) {
@@ -106,7 +106,7 @@ test("complete rejects bad arguments with the first failing check's message and 
   const invalid =
     "invalid request: complete takes { provider, id, context, options? }, all cloneable";
   const invalidOptions = "invalid options: complete takes { signal?, timeout? }";
-  const cases: Array<[unknown, unknown, string, string]> = [
+  const cases: Array<[unknown, unknown, CompletionCode, string]> = [
     [null, undefined, "invalid-request", invalid],
     [{ provider: "p", id: "m" }, undefined, "invalid-request", invalid],
     [{ ...request, options: 3 }, undefined, "invalid-request", invalid],
@@ -200,7 +200,7 @@ test("a completion rejects for a missing model, failed credentials, a provider e
     "no key",
   );
   auth = { ok: true };
-  const ends: Array<[(call: StreamCall) => void, string, string, string?]> = [
+  const ends: Array<[(call: StreamCall) => void, CompletionCode, string, string?]> = [
     [
       (call) => call.fail(new Error("socket")),
       "provider-error",

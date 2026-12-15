@@ -49,8 +49,15 @@ export async function run(input: { channel: string; stopOnAbort?: boolean; compl
   const aborters = new Map<number, AbortController>();
   return new Promise((resolve, reject) => {
     controller.signal.addEventListener("abort", () => {
-      const reason = controller.signal.reason as Error;
-      send({ event: "aborted", name: reason.name, message: reason.message, isError: reason instanceof Error });
+      const reason = controller.signal.reason as Error & { code?: unknown };
+      send({
+        event: "aborted",
+        name: reason.name,
+        message: reason.message,
+        code: reason.code,
+        hasDetail: "detail" in reason,
+        isError: reason instanceof Error,
+      });
       if (input.completeOnAbort !== undefined) {
         controller.complete(input.completeOnAbort).then(
           (value) => send({ event: "answer", id: "after-abort", ok: true, value }),
@@ -66,7 +73,16 @@ export async function run(input: { channel: string; stopOnAbort?: boolean; compl
         case "reject": reject(new Error(command.message)); break;
         case "progress":
           try { controller.progress(command.update); send({ event: "progressed" }); }
-          catch (error) { send({ event: "progress-error", name: (error as Error).name, message: (error as Error).message }); }
+          catch (error) {
+            const failure = error as Error & { code?: unknown };
+            send({
+              event: "progress-error",
+              name: failure.name,
+              message: failure.message,
+              code: failure.code,
+              hasDetail: "detail" in failure,
+            });
+          }
           break;
         case "write":
           for (const chunk of command.chunks) {

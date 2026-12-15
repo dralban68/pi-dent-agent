@@ -174,7 +174,9 @@ test("pi-dent answers on its bus from load, registers once the session started, 
     };
     assert.deepEqual(stub.emit({ ...register }), {
       ok: false,
+      code: "registry-not-live",
       error: "task registry is not live: the session has not started",
+      detail: "the session has not started",
     });
 
     await fire(stub, "session_start", { reason: "startup" }, ctx);
@@ -206,7 +208,9 @@ test("pi-dent answers on its bus from load, registers once the session started, 
     );
     assert.deepEqual(stub.emit({ ...register }), {
       ok: false,
+      code: "registry-not-live",
       error: "task registry is not live: the session has ended",
+      detail: "the session has ended",
     });
   } finally {
     if (!shutDown) await fire(stub, "session_shutdown", { reason: "quit" }, ctx);

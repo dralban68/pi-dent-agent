@@ -20,6 +20,33 @@ export const EXTENSION_TASK_CHANNEL = "pi-dent:extension-task:v2";
 const ACTION_ERROR = 'action must be "probe", "register", "find" or "cancel"';
 const UNKNOWN_TOOL_CALL = "toolCallId names no tool execution of the session";
 
+/** The codes a failed answer carries (specs/extension-task-api.md#channel). */
+type AnswerCode =
+  | "unknown-action"
+  | "invalid-request"
+  | "registry-not-live"
+  | "workers-pending"
+  | "workers-unavailable";
+
+/** The message each code gives, from its subject (specs/extension-task-api.md#channel). */
+const ANSWER_MESSAGE: Record<AnswerCode, (subject: string) => string> = {
+  "unknown-action": () => ACTION_ERROR,
+  "invalid-request": (error) => error,
+  "registry-not-live": (cause) => `task registry is not live: ${cause}`,
+  "workers-pending": () => "job workers are not checked yet",
+  "workers-unavailable": () => "job workers are not available",
+};
+
+/** The codes whose message ends in `<cause>` (specs/extension-task-api.md#channel): their answer carries it as `detail`. */
+const WITH_DETAIL = new Set<AnswerCode>(["registry-not-live"]);
+
+/** The failed answer of a code, its message built here from the subject (specs/extension-task-api.md#channel). Why: the subject is the detail too, for the codes that carry one. */
+function answerFailure(code: AnswerCode, subject = ""): Result {
+  const answer: Result = { ok: false, code, error: ANSWER_MESSAGE[code](subject) };
+  if (WITH_DETAIL.has(code)) answer.detail = subject;
+  return answer;
+}
+
 interface LiveSession {
   registry: () => TaskRegistry;
   cwd: () => string;
@@ -218,7 +245,7 @@ export class ExtensionTasks implements ChildBuses {
       case "cancel":
         return this.cancel(request);
       default:
-        return { ok: false, error: ACTION_ERROR };
+        return answerFailure("unknown-action");
     }
   }
 
@@ -234,12 +261,11 @@ export class ExtensionTasks implements ChildBuses {
 
   private register(session: RegisteringSession, request: Record<string, unknown>): Result {
     const fields = registerFields(request);
-    if (typeof fields === "string") return { ok: false, error: fields };
+    if ("error" in fields) return answerFailure(fields.code, fields.error);
     const live = session.liveRegistry();
-    if (typeof live === "string") return { ok: false, error: `task registry is not live: ${live}` };
-    if (this.check.state === "pending")
-      return { ok: false, error: "job workers are not checked yet" };
-    if (!this.check.state) return { ok: false, error: "job workers are not available" };
+    if (typeof live === "string") return answerFailure("registry-not-live", live);
+    if (this.check.state === "pending") return answerFailure("workers-pending");
+    if (!this.check.state) return answerFailure("workers-unavailable");
     const { toolCallId } = fields;
     const started = toolCallId !== undefined && session.started(toolCallId);
     const { taskId, joined } = this.jobs.register(fields, {
@@ -254,14 +280,14 @@ export class ExtensionTasks implements ChildBuses {
 
   private find(session: RegisteringSession, request: Record<string, unknown>): Result {
     const fields = findFields(request);
-    if (typeof fields === "string") return { ok: false, error: fields };
+    if ("error" in fields) return answerFailure(fields.code, fields.error);
     const { extension, key } = fields;
     return { ok: true, ...this.jobs.find(extension, key, session.findRegistry()) };
   }
 
   private cancel(request: Record<string, unknown>): Result {
     const fields = cancelFields(request);
-    if (typeof fields === "string") return { ok: false, error: fields };
+    if ("error" in fields) return answerFailure(fields.code, fields.error);
     return { ok: true, cancelled: this.jobs.cancelRequest(fields) };
   }
 }

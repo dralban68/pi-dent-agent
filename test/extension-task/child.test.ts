@@ -333,7 +333,12 @@ test("a child with no running attempt answers register with no attempt of the se
   const w = await readyWorld();
   const result = await w.dispatch();
   assert.equal(text(result), "plain");
-  const refused = { ok: false, error: "task registry is not live: no attempt of the session runs" };
+  const refused = {
+    ok: false,
+    code: "registry-not-live",
+    error: "task registry is not live: no attempt of the session runs",
+    detail: "no attempt of the session runs",
+  };
   // At the factory, then at the child's session start, both before its first attempt.
   const [probe, ...registers] = w.probe.early;
   assert.equal(must(probe).api, 2);
@@ -386,6 +391,8 @@ test("the main session's end cancels a job registered in a child", async () => {
   await w.tasks.sessionEnded();
   const aborted = await w.probe.remote.next("aborted");
   assert.equal(aborted.message, "its task registry ended");
+  assert.equal(aborted.code, "aborted");
+  assert.equal(aborted.hasDetail, false);
   assert.equal(row.status, "cancelled");
   assert.equal(row.result, "stopped: its task registry ended");
   w.probe.remote.close();
@@ -442,7 +449,12 @@ test("a child's register after the main session ended is refused while its attem
   const pending = w.dispatch();
   await until(() => w.probe.registered.length > 0, "the child's register");
   const child = childRegistry(w.engine);
-  const refused = { ok: false, error: "task registry is not live: the session has ended" };
+  const refused = {
+    ok: false,
+    code: "registry-not-live",
+    error: "task registry is not live: the session has ended",
+    detail: "the session has ended",
+  };
   // pi-dent's main session_shutdown ends the main registry before the API's handler runs.
   w.engine.registry.end();
   if (child.live) assert.deepEqual(emit(must(w.probe.bus), register(w.probe)), refused);
@@ -482,7 +494,12 @@ test("a child whose attempt has ended answers register with no attempt of the se
   assert.equal(text(result), "plain");
   // From the child extension's session_shutdown, which runs after its last attempt ended.
   assert.deepEqual(w.probe.late, [
-    { ok: false, error: "task registry is not live: no attempt of the session runs" },
+    {
+      ok: false,
+      code: "registry-not-live",
+      error: "task registry is not live: no attempt of the session runs",
+      detail: "no attempt of the session runs",
+    },
   ]);
   w.probe.remote.close();
 });

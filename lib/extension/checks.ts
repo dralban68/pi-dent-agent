@@ -12,6 +12,41 @@ const LABEL_ERROR = "label must be a string with a character that is not white s
 const KEY_ERROR = "key must be a non-empty string";
 const EXTENSION_ERROR = "invalid extension name";
 
+/** The failed check of a request's fields (specs/extension-task-api.md#channel). */
+export interface RequestFailure {
+  code: "invalid-request";
+  error: string;
+}
+
+/** The codes of outcomes pi-dent makes (specs/extension-task-api.md#settlement, specs/extension-task-api.md#cancellation). */
+export type OutcomeCode =
+  | "invalid-outcome"
+  | "run-failed"
+  | "start-failed"
+  | "worker-failed"
+  | "worker-exited"
+  | "stop-timeout"
+  | "cancelled-before-start";
+
+const OUTCOME_CODES: readonly OutcomeCode[] = [
+  "invalid-outcome",
+  "run-failed",
+  "start-failed",
+  "worker-failed",
+  "worker-exited",
+  "stop-timeout",
+  "cancelled-before-start",
+];
+
+/** Whether `value` is the code of an outcome pi-dent makes (specs/extension-task-api.md#job-end). */
+export function isOutcomeCode(value: unknown): value is OutcomeCode {
+  return typeof value === "string" && OUTCOME_CODES.some((code) => code === value);
+}
+
+function failure(error: string): RequestFailure {
+  return { code: "invalid-request", error };
+}
+
 /** specs/extension-task-api.md#register */
 export type JobOutput = "progress" | "discard";
 
@@ -19,6 +54,7 @@ export type JobOutput = "progress" | "discard";
 export type OnEnd = (end: {
   status: string;
   result: string;
+  code?: OutcomeCode | undefined;
   started: boolean;
   terminated: boolean;
 }) => unknown;
@@ -69,21 +105,21 @@ function cloneInput(input: unknown): { value: unknown } | undefined {
 }
 
 /** specs/extension-task-api.md#register */
-export function registerFields(request: Record<string, unknown>): RegisterFields | string {
+export function registerFields(request: Record<string, unknown>): RegisterFields | RequestFailure {
   const { extension, label, key, toolCallId, module, input, output, onEnd } = request;
-  if (!isExtensionName(extension)) return EXTENSION_ERROR;
-  if (!isLabel(label)) return LABEL_ERROR;
-  if (key !== undefined && !isKey(key)) return KEY_ERROR;
+  if (!isExtensionName(extension)) return failure(EXTENSION_ERROR);
+  if (!isLabel(label)) return failure(LABEL_ERROR);
+  if (key !== undefined && !isKey(key)) return failure(KEY_ERROR);
   if (toolCallId !== undefined && typeof toolCallId !== "string") {
-    return "toolCallId must be a string";
+    return failure("toolCallId must be a string");
   }
-  if (!isFileUrl(module)) return "module must be a file: URL";
+  if (!isFileUrl(module)) return failure("module must be a file: URL");
   const clone = cloneInput(input);
-  if (clone === undefined) return "input must be a value that structured clone accepts";
+  if (clone === undefined) return failure("input must be a value that structured clone accepts");
   if (output !== undefined && output !== "progress" && output !== "discard") {
-    return 'output must be "progress" or "discard"';
+    return failure('output must be "progress" or "discard"');
   }
-  if (onEnd !== undefined && !isOnEnd(onEnd)) return "onEnd must be a function";
+  if (onEnd !== undefined && !isOnEnd(onEnd)) return failure("onEnd must be a function");
   return {
     extension,
     label,
@@ -99,10 +135,10 @@ export function registerFields(request: Record<string, unknown>): RegisterFields
 /** specs/extension-task-api.md#find */
 export function findFields(
   request: Record<string, unknown>,
-): { extension: string; key: string } | string {
+): { extension: string; key: string } | RequestFailure {
   const { extension, key } = request;
-  if (!isExtensionName(extension)) return EXTENSION_ERROR;
-  if (!isKey(key)) return KEY_ERROR;
+  if (!isExtensionName(extension)) return failure(EXTENSION_ERROR);
+  if (!isKey(key)) return failure(KEY_ERROR);
   return { extension, key };
 }
 
@@ -113,17 +149,17 @@ export interface CancelFields {
 }
 
 /** specs/extension-task-api.md#cancel */
-export function cancelFields(request: Record<string, unknown>): CancelFields | string {
+export function cancelFields(request: Record<string, unknown>): CancelFields | RequestFailure {
   const { extension, key, taskId, reason } = request;
-  if (!isExtensionName(extension)) return EXTENSION_ERROR;
+  if (!isExtensionName(extension)) return failure(EXTENSION_ERROR);
   if ((key === undefined) === (taskId === undefined)) {
-    return "cancel takes exactly one of key and taskId";
+    return failure("cancel takes exactly one of key and taskId");
   }
-  if (key !== undefined && !isKey(key)) return KEY_ERROR;
-  if (taskId !== undefined && !isKey(taskId)) return "taskId must be a non-empty string";
+  if (key !== undefined && !isKey(key)) return failure(KEY_ERROR);
+  if (taskId !== undefined && !isKey(taskId)) return failure("taskId must be a non-empty string");
   const cause = typeof reason === "string" ? reason.replace(CONTROL, "") : undefined;
   if (reason !== undefined && (cause === undefined || !/\S/.test(cause))) {
-    return "reason must be a string with a character that is not white space";
+    return failure("reason must be a string with a character that is not white space");
   }
   return {
     extension,

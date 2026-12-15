@@ -60,7 +60,11 @@ parentPort.postMessage({ type: "check", error: "the check fixture did not export
     assert.equal(h.reports.length, 1, h.reports.join("\n"));
     if (typeof report === "string") assert.equal(h.reports[0], report);
     else assert.match(String(h.reports[0]), report);
-    assert.deepEqual(h.register({}), { ok: false, error: "job workers are not available" });
+    assert.deepEqual(h.register({}), {
+      ok: false,
+      code: "workers-unavailable",
+      error: "job workers are not available",
+    });
   }
 });
 
@@ -205,7 +209,13 @@ test("a job whose worker cannot be created fails with the creation's error, and 
     /^Extension task could not start: The URL must be of scheme file/,
   );
   assert.deepEqual(ends, [
-    { status: "failed", result: row?.result, started: false, terminated: false },
+    {
+      status: "failed",
+      result: row?.result,
+      code: "start-failed",
+      started: false,
+      terminated: false,
+    },
   ]);
   assert.deepEqual(h.emit({ action: "find", extension: "web-fetch", key: "k" }), {
     ok: true,

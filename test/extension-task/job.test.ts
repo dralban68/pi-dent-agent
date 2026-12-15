@@ -49,27 +49,38 @@ test("run is called once with a clone of the input and a controller of exactly s
 // specs/extension-task-api.md#settlement
 test("the value settles every running row with its outcome, and an invalid value fails", async () => {
   const h = await readyHarness();
-  for (const [value, status, result] of [
-    [{ status: "completed", result: "ok", extra: 1 }, "completed", "ok"],
-    [{ status: "cancelled", result: "" }, "cancelled", ""],
+  for (const [value, status, result, code] of [
+    [{ status: "completed", result: "ok", extra: 1 }, "completed", "ok", undefined],
+    [{ status: "cancelled", result: "" }, "cancelled", "", undefined],
     [
       { status: "done", result: "x" },
       "failed",
       "Extension task settled with an invalid value: expected { status, result }.",
+      "invalid-outcome",
     ],
     [
       "text",
       "failed",
       "Extension task settled with an invalid value: expected { status, result }.",
+      "invalid-outcome",
     ],
   ] as const) {
     const remote = new Remote();
-    const { taskId } = h.register({ input: remote.input() });
+    const ends: Array<Record<string, unknown>> = [];
+    const { taskId } = h.register({
+      input: remote.input(),
+      onEnd: (end: unknown) => ends.push(end as Record<string, unknown>),
+    });
     await remote.next("ran");
     remote.send({ do: "settle", value });
     const row = extensionRow(h, taskId);
     await settledRow(row);
     assert.deepEqual([row.status, row.result, row.resultPath], [status, result, undefined]);
+    await until(() => ends.length === 1, "onEnd");
+    const end = must(ends[0]);
+    assert.equal(end.code, code);
+    if (code === undefined)
+      assert.equal("code" in end, false, "no code when the job gives the status");
     remote.close();
   }
   await h.tasks.sessionEnded();
@@ -80,37 +91,52 @@ test("a run that rejects, a module that cannot start, and a worker that fails or
   const h = await readyHarness();
   const settle = async (fields: Record<string, unknown>, command?: Record<string, unknown>) => {
     const remote = new Remote();
-    const { taskId } = h.register({ input: remote.input(), ...fields });
+    const ends: Array<Record<string, unknown>> = [];
+    const { taskId } = h.register({
+      input: remote.input(),
+      onEnd: (end: unknown) => ends.push(end as Record<string, unknown>),
+      ...fields,
+    });
     if (command !== undefined) {
       await remote.next("ran");
       remote.send(command);
     }
     const row = extensionRow(h, taskId);
     await settledRow(row);
+    await until(() => ends.length === 1, "onEnd");
     remote.close();
-    return [row.status, row.result];
+    return [row.status, row.result, must(ends[0]).code];
   };
   assert.deepEqual(await settle({}, { do: "reject", message: "boom" }), [
     "failed",
     "Extension task failed: boom",
+    "run-failed",
   ]);
   assert.deepEqual(await settle({}, { do: "throw-later", message: "late" }), [
     "failed",
     "Extension task worker failed: late",
+    "worker-failed",
   ]);
   assert.deepEqual(await settle({}, { do: "exit", code: 3 }), [
     "failed",
     "Extension task worker exited before it settled (code 3)",
+    "worker-exited",
   ]);
   const thrower = jobModule("throws.ts", "export function run(): never { throw 'plain'; }");
-  assert.deepEqual(await settle({ module: thrower }), ["failed", "Extension task failed: plain"]);
+  assert.deepEqual(await settle({ module: thrower }), [
+    "failed",
+    "Extension task failed: plain",
+    "run-failed",
+  ]);
   const norun = jobModule("norun.ts", "export const run: number = 1;");
   assert.deepEqual(await settle({ module: norun }), [
     "failed",
     "Extension task could not start: the module exports no run function",
+    "start-failed",
   ]);
-  const [status, result] = await settle({ module: "file:///nonexistent/job.ts" });
+  const [status, result, code] = await settle({ module: "file:///nonexistent/job.ts" });
   assert.equal(status, "failed");
+  assert.equal(code, "start-failed");
   assert.match(String(result), /^Extension task could not start: .*nonexistent/);
 });
 
@@ -224,6 +250,8 @@ test("progress throws a TypeError for the first failing check and sends nothing"
       event: "progress-error",
       name: "TypeError",
       message,
+      code: "invalid-update",
+      hasDetail: false,
     });
   }
   remote.send({ do: "settle", value: { status: "completed", result: "r" } });
@@ -317,6 +345,8 @@ test("a cancel aborts the signal with an AbortError naming its cause, and the ro
     event: "aborted",
     name: "AbortError",
     message: "killed with Task kill",
+    code: "aborted",
+    hasDetail: false,
     isError: true,
   });
   await settledRow(row);
@@ -360,6 +390,7 @@ test("a job that does not stop within the stop grace settles cancelled, is termi
   assert.deepEqual(ends[0], {
     status: "cancelled",
     result: row.result,
+    code: "stop-timeout",
     started: true,
     terminated: true,
   });
@@ -403,8 +434,16 @@ test("a queued job cancelled before it started leaves at once, never runs, and s
   const queued = h.register({
     key: "k",
     input: second.input(),
-    onEnd: (end: { status: string; result: string; started: boolean; terminated: boolean }) => {
-      order.push(`onEnd ${row.status} ${String(end.started)} ${String(end.terminated)}`);
+    onEnd: (end: {
+      status: string;
+      result: string;
+      code?: string;
+      started: boolean;
+      terminated: boolean;
+    }) => {
+      order.push(
+        `onEnd ${row.status} ${String(end.code)} ${String(end.started)} ${String(end.terminated)}`,
+      );
     },
   });
   const row = extensionRow(h, queued.taskId);
@@ -415,7 +454,7 @@ test("a queued job cancelled before it started leaves at once, never runs, and s
     [row.status, row.result],
     ["cancelled", "Extension task cancelled before it started: killed with Task kill"],
   );
-  assert.deepEqual(order, ["onEnd cancelled false false"]);
+  assert.deepEqual(order, ["onEnd cancelled cancelled-before-start false false"]);
   first.send({ do: "settle", value: { status: "cancelled", result: "stopped" } });
   await h.tasks.sessionEnded();
   assert.equal(second.events.length, 0, "the queued job never ran");
