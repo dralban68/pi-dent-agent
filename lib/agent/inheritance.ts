@@ -62,8 +62,7 @@ export function effectiveToolCap(
   suppliedToolNames: readonly string[] = [],
 ): string[] {
   const bound = new Set(childTools.map((tool) => tool.name));
-  // Why: an in-process definition wins over an extension tool of the same name; pi-dent's
-  // child tools remain its own (specs/agent-tool.md#tools).
+  // specs/agent-tool.md#tools
   const external = new Set(inheritedTools.filter((name) => !bound.has(name)));
   const pluginUiSupplied = suppliedToolNames.includes("PluginUI");
   return toolCap.filter(

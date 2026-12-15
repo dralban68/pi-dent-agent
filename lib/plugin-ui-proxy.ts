@@ -298,7 +298,7 @@ export class PluginUiToolProxy {
 
   private async startSession(): Promise<AgentSession> {
     const { cwd, isProjectTrusted, extensions } = this.options;
-    // specs/agent-tool.md#child-session
+    // specs/plugin-ui.md#tool-proxy
     const settingsManager = settingsFor(cwd, isProjectTrusted);
 
     const providerFactory: ExtensionFactory = (pi) => {

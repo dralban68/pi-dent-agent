@@ -31,8 +31,7 @@ function owningServer(
   owner: string | null | undefined,
 ): ServerStatus | undefined {
   if (owner === null) return undefined;
-  // specs/plugin-ui.md#tool-proxy: a name of exactly 64 characters so ending can have lost the end
-  // of its server segment.
+  // specs/plugin-ui.md#tool-proxy
   if (owner === undefined && name.length === 64 && /_[0-9a-f]{8}$/.test(name)) return undefined;
   const matches = servers.filter(({ label }) =>
     owner === undefined ? namesTool(label, name) : label === owner,
@@ -48,7 +47,7 @@ function needsReconnect(server: ServerStatus): boolean {
   );
 }
 
-// specs/plugin-ui.md#tool-functions
+// specs/plugin-ui.md#tool-proxy
 function reconnectFailure(message: string): string {
   const status = /\bMCP HTTP request failed with status ([45]\d\d)\b/.exec(message)?.[1];
   if (status) return `server returned HTTP ${status}`;

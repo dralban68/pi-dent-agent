@@ -341,8 +341,8 @@ export function applyAgentsOverride(
   agents: AgentDefinition[],
   diagnostics: Diagnostic[],
 ): void {
-  // specs/config-file.md#attribution: read config.merged.agents directly, since mergedObject maps
-  // a non-object value to undefined, which must be reported, not silently ignored.
+  // specs/agent.md#agents-override, specs/config-file.md#attribution. Why: mergedObject maps
+  // a non-object value to undefined, which would hide it.
   const rawOverride = config.merged.agents;
   if (rawOverride === undefined) return;
   if (!isPlainObject(rawOverride)) {
