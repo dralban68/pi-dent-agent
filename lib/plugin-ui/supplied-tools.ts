@@ -1,13 +1,10 @@
-import { validateToolArguments } from "@earendil-works/pi-ai";
 import type {
   AgentToolResult,
   AgentToolUpdateCallback,
   ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
-import { toJsonObject } from "../json.ts";
 import { errorMessage, isPlainObject } from "../util.ts";
-import type { NestedCallOutcome } from "../script-tool-calls.ts";
-import type { SessionToolInfo, UiCallableTool } from "./callable-tool.ts";
+import { type SessionToolInfo, type UiCallableTool, uiCallableTool } from "./callable-tool.ts";
 
 /**
  * Supplied tools of a plugin UI call (specs/plugin-ui.md#supplied-tools): a listener of
@@ -61,53 +58,20 @@ function isUsableEntry(value: unknown): value is SuppliedEntry {
   );
 }
 
-/** A supplied tool's result as a nested call outcome, as a direct tool's result is adapted. */
-function outcomeOf(name: string, result: unknown): NestedCallOutcome {
-  if (!isPlainObject(result)) {
-    throw new Error(`supplied tool ${name} returned no result`);
-  }
-  const content = Array.isArray(result.content) ? result.content : [];
-  const structured = result.structuredContent;
-  return {
-    result: {
-      content,
-      details: result.details,
-      ...(structured === undefined ? {} : { structuredContent: structured }),
-    },
-    isError: result.isError === true,
-  };
-}
-
 /**
  * A proxied tool's callable replaced by the supplied definition: the proxied tool's host schema
  * validates the args, then the supplied `execute` runs in-process as a direct tool does
  * (specs/plugin-ui.md#supplied-tools).
  */
 function suppliedCallable(proxied: SessionToolInfo, entry: SuppliedEntry): UiCallableTool {
-  return {
+  return uiCallableTool({
     name: proxied.name,
     description: proxied.description,
     parameters: proxied.parameters,
     ...(proxied.outputSchema === undefined ? {} : { outputSchema: proxied.outputSchema }),
-    async execute(toolCallId, rawArgs, signal, ctx) {
-      const schema = isPlainObject(proxied.parameters) ? proxied.parameters : {};
-      const raw = isPlainObject(rawArgs) ? rawArgs : {};
-      const validated: unknown = validateToolArguments(
-        { name: proxied.name, description: proxied.description ?? "", parameters: schema },
-        { type: "toolCall", id: toolCallId, name: proxied.name, arguments: toJsonObject(raw) },
-      );
-      if (ctx === undefined) {
-        return {
-          result: {
-            content: [{ type: "text", text: "No host context available for tool call" }],
-          },
-          isError: true,
-        };
-      }
-      const result = await entry.execute(toolCallId, validated, signal, undefined, ctx);
-      return outcomeOf(proxied.name, result);
-    },
-  };
+    run: (toolCallId, validated, signal, ctx) =>
+      entry.execute(toolCallId, validated, signal, undefined, ctx),
+  });
 }
 
 /**
