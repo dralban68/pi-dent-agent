@@ -140,7 +140,8 @@ payload cap is 262,144 bytes.
   2. **Proxied tools** — every other callable tool of the session (active `direct` tools and
      registered `codemode` or `deferred` tools reported by the host's `getAllTools()` and
      `getActiveTools()`, including pi's built-in host tools, MCP tools, and other extensions'
-     tools), executed through the tool proxy ([tool proxy](#tool-proxy)).
+     tools), executed through the tool proxy ([tool proxy](#tool-proxy)), unless a listener
+     supplies its definition ([supplied tools](#supplied-tools)).
 - Calling a bound tool `tools.<Name>(args)` MUST validate `args` against the tool's parameter
   schema and execute the tool with the same resolve and reject behaviour as a `Script` tool call
   ([script-tool.md, calling a tool](script-tool.md#calling-tool)).
@@ -310,6 +311,39 @@ payload cap is 262,144 bytes.
   clearing, `<name>` the proxied call's tool name and `<message>` the error's message. Such a
   failure MUST NOT change the call's outcome.
 
+### 4.4 Supplied tools {#supplied-tools}
+
+A tool another extension registers only where its host application's UI is present has no instance
+in the headless proxy session. A listener on the session's `pi.events` MAY supply such a tool's
+definition for a plugin UI call through the `pi-dent:plugin-ui-tools:v1` event; pi-dent then
+executes that definition in-process instead of through the proxy.
+
+- A plugin UI call that binds the tools of [tool functions](#tool-functions) MUST emit
+  `pi-dent:plugin-ui-tools:v1` exactly once, synchronously, after it has computed its direct and
+  proxied tools and before its script starts. A call whose tools a run override replaces
+  ([extension event seam](#extension-event-seam)) MUST NOT emit it.
+- The payload is mutable and holds `{ version: 1, id, namespace, cwd, tools: [] }` when emitted:
+  `version` the number `1`, `id` and `namespace` the call's [`run`](#run) request fields verbatim,
+  `cwd` the session's working directory, and `tools` an empty array. pi-dent reads `payload.tools`
+  alone, once, as soon as the emission returns; a definition pushed later is not bound.
+- An entry of `payload.tools` is usable when it is an object with a string `name` and an `execute`
+  function. A usable entry whose `name` is the name of one of the call's proxied tools replaces that
+  proxied tool: a call `tools.<Name>(args)` validates `args` against the proxied tool's parameter
+  schema as the host reports it, then MUST invoke the entry's `execute` in-process, with the call's
+  abort signal and the session's tool context, as a direct tool is invoked; it never enters the tool
+  proxy, and the proxy does not start for it.
+- An entry whose `name` names no proxied tool of the call — a direct tool, a tool excluded by
+  [tool functions](#tool-functions) such as `PluginUI`, a tool `script.tools.allow` excludes, an
+  inactive tool, or a name the session does not have — MUST NOT be bound: the call's set of
+  bound tools, `dent.toolTypes()`, and the unavailable tools stay as
+  [tool functions](#tool-functions) states, and no warning names it.
+- A non-array `payload.tools`, an entry that is not usable, and a second entry of a name an earlier
+  entry supplied MUST each be skipped and reported as one `warning` through the host `notify` API
+  ([config-file.md, diagnostics](config-file.md#diagnostics)), naming the event and the reason; the
+  call proceeds with the remaining entries.
+- A supplied tool's call registers task rows and carries host tags as a direct tool's does
+  ([tool functions](#tool-functions)).
+
 ## 5. UI feed {#ui-feed}
 
 The UI feed uses the widget key `pi-dent-ui`. Each UI message and each reply MUST be emitted as
@@ -382,6 +416,8 @@ plugin catalog through four synchronous `pi.events` channels:
 - `pi-dent:child-tools:v1` — emitted by a dispatch; a listener supplies tool definitions the child
   binds, `PluginUI` among them, through `payload.tools`
   ([agent-tool.md, child-tools event](agent-tool.md#child-tools-event)).
+- `pi-dent:plugin-ui-tools:v1` — emitted by a plugin UI call; a listener supplies the definitions
+  of proxied tools that the call then executes in-process ([supplied tools](#supplied-tools)).
 
 ## 8. Specification gaps {#gaps}
 
