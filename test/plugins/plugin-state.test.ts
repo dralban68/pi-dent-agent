@@ -437,10 +437,12 @@ test("dent.state is bound for plugin scripts and UI calls, absent for inline scr
       });
 
       let badListenerErr = "";
+      let badListenerCode = "";
       try {
         dent.state.onChange("not-a-fn" as unknown as () => void);
       } catch (err) {
         badListenerErr = err instanceof Error ? err.name + ": " + err.message : String(err);
+        badListenerCode = err instanceof Error ? String((err as { code?: unknown }).code) : "";
       }
 
       await dent.state.set("from-ui", 42);
@@ -452,7 +454,7 @@ test("dent.state is bound for plugin scripts and UI calls, absent for inline scr
       const defVal = await dent.state.get("absent", "default");
       unsub();
 
-      export default { seen, badListenerErr, wsDir, userDir, keys, userVal, defVal };
+      export default { seen, badListenerErr, badListenerCode, wsDir, userDir, keys, userVal, defVal };
       `,
       "utf8",
     );
@@ -503,6 +505,7 @@ test("dent.state is bound for plugin scripts and UI calls, absent for inline scr
     const val = reply.value as {
       seen: Array<{ key: string; value: unknown }>;
       badListenerErr: string;
+      badListenerCode: string;
       wsDir: string;
       userDir: string;
       keys: string[];
@@ -510,6 +513,7 @@ test("dent.state is bound for plugin scripts and UI calls, absent for inline scr
       defVal: string;
     };
     assert.equal(val.badListenerErr, "TypeError: onChange listener must be a function");
+    assert.equal(val.badListenerCode, "invalid-listener");
     assert.equal(val.userVal, "hello");
     assert.equal(val.defVal, "default");
     assert.equal(existsSync(val.wsDir), true);

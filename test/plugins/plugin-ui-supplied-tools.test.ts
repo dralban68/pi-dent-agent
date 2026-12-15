@@ -659,16 +659,20 @@ test("supplied entries for an allow-excluded or an inactive tool bind nothing", 
     },
     `const out = {};
      for (const name of ["Hidden", "Asleep"]) {
-       try { await tools[name]({}); out[name] = "called"; } catch (e) { out[name] = e.message; }
+       try { await tools[name]({}); out[name] = "called"; }
+       catch (e) { out[name] = { message: e.message, code: e.code }; }
      }
      export default { out, types: dent.toolTypes() };`,
     "excluded",
   );
   assert.equal(reply.ok, true, reply.error);
-  const value = reply.value as { out: Record<string, string>; types: string };
+  const value = reply.value as {
+    out: Record<string, { message: string; code: string }>;
+    types: string;
+  };
   assert.deepEqual(value.out, {
-    Hidden: "tool Hidden is unavailable in a plugin UI call",
-    Asleep: "tool Asleep is unavailable in a plugin UI call",
+    Hidden: { message: "tool Hidden is unavailable in a plugin UI call", code: "tool-unavailable" },
+    Asleep: { message: "tool Asleep is unavailable in a plugin UI call", code: "tool-unavailable" },
   });
   assert.doesNotMatch(value.types, /\b(Hidden|Asleep):/);
   assert.deepEqual(calls, []);

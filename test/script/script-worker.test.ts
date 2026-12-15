@@ -165,6 +165,32 @@ test("exit gate: process.exit with a running child leaves no zombie", async () =
   }
 });
 
+// specs/script-tool.md#execution-model: process.exit throws an error the script can catch, whose code is exit-called.
+test("exit gate: process.exit throws a catchable error with code exit-called", async () => {
+  const f = makeFixture();
+  try {
+    const work = join(f.root, "work");
+    mkdirSync(work, { recursive: true });
+    const r = await call(f, {
+      cwd: work,
+      code: `
+        import { spawn } from "node:child_process";
+        import { writeFileSync } from "node:fs";
+        spawn("sh", ["-c", 'trap "" TERM; sleep 30']);
+        try {
+          process.exit(2);
+        } catch (error) {
+          writeFileSync("caught.txt", String(error.code));
+        }
+      `,
+    });
+    assert.equal((r.details as { exitReason: unknown }).exitReason, "exit-called", textOf(r));
+    assert.equal(readFileSync(join(work, "caught.txt"), "utf8"), "exit-called");
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("exit gate: process.exit from a timer settles exit-called with its code", async () => {
   const f = makeFixture();
   try {

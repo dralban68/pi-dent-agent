@@ -381,13 +381,54 @@ test("a proxied call on a disposed proxy rejects with proxy-ended", async () => 
 });
 
 // specs/plugin-ui.md#ui-feed: a thrown value's own string code is the reply's code.
-test("a thrown value's own code is the reply's code, and dent.state's onChange TypeError carries invalid-listener", async () => {
+test("a thrown value's own code is the reply's code", async () => {
   const fx = makeFixture();
   try {
     fx.writeScript(
       "scripts/own-code.ts",
       'throw Object.assign(new Error("x"), { code: "my-code" });',
     );
+    const ctrl = new PluginUiController(fx.pluginIndex);
+    const reply = await runOnce(ctrl, makeFeed(), fx.dir, {
+      id: "own",
+      namespace: "demo",
+      root: fx.pluginRoot,
+      path: "scripts/own-code.ts",
+    });
+    assert.equal(reply.ok, false);
+    assert.equal(reply.code, "my-code");
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#ui-feed: an MCP failure on the cause chain names its own code and server, ahead of the thrown value's own code.
+test("an MCP failure on the cause chain wins over the thrown value's own code", async () => {
+  const fx = makeFixture();
+  try {
+    fx.writeScript(
+      "scripts/mcp-cause.ts",
+      'throw Object.assign(new Error("outer"), { code: "my-code", cause: { code: "mcp-server-failed", server: "srv" } });',
+    );
+    const ctrl = new PluginUiController(fx.pluginIndex);
+    const reply = await runOnce(ctrl, makeFeed(), fx.dir, {
+      id: "mcp-cause",
+      namespace: "demo",
+      root: fx.pluginRoot,
+      path: "scripts/mcp-cause.ts",
+    });
+    assert.equal(reply.ok, false);
+    assert.equal(reply.code, "mcp-server-failed");
+    assert.equal(reply.server, "srv");
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-state.md#dent-state: dent.state.onChange's non-function listener rejects with invalid-listener.
+test("dent.state.onChange rejects a non-function listener with invalid-listener", async () => {
+  const fx = makeFixture();
+  try {
     fx.writeScript(
       "scripts/listener.ts",
       `try { dent.state.onChange("bad"); } catch (error) {
@@ -395,25 +436,38 @@ test("a thrown value's own code is the reply's code, and dent.state's onChange T
 }`,
     );
     const ctrl = new PluginUiController(fx.pluginIndex);
-    const feed = makeFeed();
-    const base = { namespace: "demo", root: fx.pluginRoot };
-
-    const own = await runOnce(ctrl, feed, fx.dir, {
-      ...base,
-      id: "own",
-      path: "scripts/own-code.ts",
-    });
-    assert.equal(own.ok, false);
-    assert.equal(own.code, "my-code");
-
-    const listener = await runOnce(ctrl, feed, fx.dir, {
-      ...base,
+    const reply = await runOnce(ctrl, makeFeed(), fx.dir, {
       id: "listener",
+      namespace: "demo",
+      root: fx.pluginRoot,
       path: "scripts/listener.ts",
     });
-    assert.equal(listener.ok, false);
-    assert.equal(listener.code, "invalid-listener");
-    assert.match(String(listener.error), /TypeError: onChange listener must be a function$/);
+    assert.equal(reply.ok, false);
+    assert.equal(reply.code, "invalid-listener");
+    assert.match(String(reply.error), /TypeError: onChange listener must be a function$/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#ui-feed: a throwing getter on the thrown value reads as not carried, not as the trap's error.
+test("a throwing getOwnPropertyDescriptor on a thrown Proxy keeps the thrown error", async () => {
+  const fx = makeFixture();
+  try {
+    fx.writeScript(
+      "scripts/proxy-throw.ts",
+      `throw new Proxy(new Error("x"), { getOwnPropertyDescriptor() { throw new Error("trap"); } });`,
+    );
+    const ctrl = new PluginUiController(fx.pluginIndex);
+    const reply = await runOnce(ctrl, makeFeed(), fx.dir, {
+      id: "proxy-throw",
+      namespace: "demo",
+      root: fx.pluginRoot,
+      path: "scripts/proxy-throw.ts",
+    });
+    assert.equal(reply.ok, false);
+    assert.equal(reply.code, "script-threw");
+    assert.match(String(reply.error), /^Error: x$/);
   } finally {
     fx.cleanup();
   }
