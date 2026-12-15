@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildChildSystemPrompt } from "../../lib/engine.ts";
-import { appendPluginContext, appendSkillCatalog } from "../../lib/prompt-sections.ts";
 import { AGENT_SESSION_MODE_LINE } from "../../lib/session-kind.ts";
 import type { SkillEntry } from "../../lib/catalogs.ts";
 import type { BootConfig } from "../../lib/config.ts";
@@ -9,8 +8,7 @@ import type { PluginEntry } from "../../lib/plugins.ts";
 
 /**
  * Plugin context placement per specs/plugin.md#plugin-context: the child system prompt
- * order (specs/agent-tool.md#child-session) and the main session append after the skill
- * catalog. A child's prompt never includes a non-admitted plugin: callers pass
+ * order (specs/agent-tool.md#child-session). A child's prompt never includes a non-admitted plugin: callers pass
  * only the admitted entries.
  */
 
@@ -91,13 +89,5 @@ test("child prompt: no admitted plugin context leaves the prompt unchanged", () 
   assert.equal(
     buildChildSystemPrompt("Base", [], model, cfg),
     `Base\n\na rule\n\n${AGENT_SESSION_MODE_LINE}`,
-  );
-});
-
-test("main session: plugin context follows the skill catalog append", () => {
-  const withSkills = appendSkillCatalog("Main", [skill]);
-  assert.equal(
-    appendPluginContext(withSkills, [plugin("alpha", "Alpha rules.")]),
-    'Main\n\n<available_skills>\ns — skill desc\n</available_skills>\n\n<plugin_context plugin="alpha">\nAlpha rules.\n</plugin_context>',
   );
 });

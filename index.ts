@@ -942,7 +942,7 @@ export default function (pi: ExtensionAPI) {
   if (boot.skills.length > 0) registerOwnedTool(makeSkillTool(boot));
   pi.on("before_agent_start", async (event, ctx) => {
     if (event.systemPromptOptions?.skills) event.systemPromptOptions.skills.length = 0;
-    writeMainPromptSections((event.systemPromptOptions.sections ??= {}), {
+    writeMainPromptSections(event.systemPromptOptions.sections, {
       skills: pi.getActiveTools().includes("Skill") ? boot.skills : undefined,
       plugins: boot.plugins,
       kind: ctx?.hasUI === undefined ? currentSessionKind : sessionKindForMain(ctx.hasUI),

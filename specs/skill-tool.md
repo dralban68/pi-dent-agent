@@ -19,8 +19,8 @@ body loads only on demand.
   one `<key> — <description>` line per skill catalog entry ([skill.md, skill files](skill.md#skill-files)),
   `<key>` its catalog key (`name` or `namespace:name`), joined by `\n`. `—` is U+2014 with one
   space on each side. Each run of `\r\n`, `\r` or `\n` in a description is replaced by one
-  space. A main session carries it on every turn as the `available_skills` prompt section, whose
-  content is `<lines>` ([session-tool.md, main-session prompt sections](session-tool.md#prompt-sections));
+  space. A main session carries it as the `available_skills` prompt section, whose content is
+  `<lines>`, for each run whose active tools include `Skill` at its start ([session-tool.md, main-session prompt sections](session-tool.md#prompt-sections));
   a child session carries it appended after a blank line per
   [agent-tool.md, child session](agent-tool.md#child-session). A session without `Skill` MUST carry no injection.
 - A session MUST NOT expose the host's own skill store in its system prompt: on every

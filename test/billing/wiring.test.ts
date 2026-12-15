@@ -193,7 +193,8 @@ test("no before_agent_start guidance handler is registered (once per session)", 
     await factory(stub.pi);
     // Only the skill catalog handler may sit here; guidance injects on session events only.
     for (const handler of stub.handlers.get("before_agent_start") ?? []) {
-      const result = (await handler({}, ctx)) as { message?: unknown } | undefined;
+      const event = { systemPromptOptions: { skills: [], sections: {} } };
+      const result = (await handler(event, ctx)) as { message?: unknown } | undefined;
       assert.equal(result?.message, undefined, "no guidance message on before_agent_start");
     }
   } finally {

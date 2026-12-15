@@ -154,11 +154,13 @@ On every `before_agent_start` of a main session, pi-dent MUST:
 | `plugins`          | The plugin context blocks ([plugin.md, plugin context](plugin.md#plugin-context)), joined by `"\n\n"`; none when no admitted plugin has a plugin context. |
 | `session_mode`     | The mode line of the session's kind ([system prompt mode line](#prompt-mode)); none when the kind is not yet known.                                       |
 
+The contents are computed once per run, at `before_agent_start`, and hold for every turn of that
+run: a change to the active tools or the session kind during a run takes effect at the next run.
 A section with no content is absent from the prompt. The position of these sections relative to
 the host's own sections and to other extensions' sections is the host's.
 
 ## 4. Specification gaps {#gaps}
 
 - Another extension that returns a replacement system prompt from `before_agent_start` discards
-  the sections of [main-session prompt sections](#prompt-sections) for that run; pi-dent neither
-  detects nor reports it.
+  the sections of [main-session prompt sections](#prompt-sections) for that run unless its
+  replacement text includes them; pi-dent neither detects nor reports it.
