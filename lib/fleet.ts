@@ -14,8 +14,7 @@ import {
   shortUuid,
 } from "./util.ts";
 
-// specs/fleet-tool.md#waited-query
-// specs/session-store.md#membership-lifecycle
+// specs/fleet-tool.md, specs/session-store.md
 
 export type FleetScope = "repo" | "machine" | "children";
 export type FleetListFormat = "compact" | "full" | "json";
@@ -27,7 +26,7 @@ export type FleetMessageStatus = "pending" | "delivered" | "rejected" | "unknown
 // specs/session-store.md#membership-lifecycle, specs/fleet-tool.md#parameter-schema
 export type FleetCallerIdentity = "endpoint" | "child" | "foreign";
 
-// specs/session-store.md#membership-lifecycle
+// specs/session-store.md#membership-lifecycle, specs/agent-tool.md#child-session
 export type ChildRegistration = "registered" | "refused" | "own" | "closed";
 
 // specs/session-store.md#membership-lifecycle, without the `pi-dent: ` prefix its channel adds
@@ -35,7 +34,7 @@ export function ownedElsewhereWarning(sessionId: string): string {
   return `session ${sessionId} is already owned by another live boot window; Fleet delivery to this session is disabled`;
 }
 
-// specs/session-store.md#membership-lifecycle
+// specs/agent-tool.md#child-session, without the `pi-dent: ` prefix its channel adds
 export function ownSessionWarning(sessionId: string): string {
   return `session ${sessionId} is this boot window's own session; Fleet delivery to this session is disabled`;
 }
@@ -139,7 +138,7 @@ const MAX_TURNS = 5;
 const RETENTION_MS = 7 * 24 * 60 * 60_000;
 const SWEEP_INTERVAL_MS = 2000;
 const POLL_INTERVAL_MS = 250;
-// specs/fleet-tool.md#waited-query
+// specs/fleet-tool.md#query
 const QUERY_REPLY_PREFIX = /^\[Fleet query reply correlationId=([^\]]+)\]\n/;
 
 // Why: a recycled pid must not pass as this process's owner, so owners are compared by start time.
@@ -373,7 +372,7 @@ export class FleetCoordinator {
     try {
       this.db.exec("PRAGMA busy_timeout = 5000;");
       this.openFormat();
-      // specs/fleet-tool.md#parameter-schema
+      // specs/session-store.md#location: after the version check, so a file of another format is left unchanged.
       this.db.exec("PRAGMA journal_mode = WAL;");
     } catch (error) {
       this.db.close();
@@ -495,7 +494,7 @@ export class FleetCoordinator {
   // specs/session-store.md#membership-lifecycle
   registerChild(parentSessionId: string, endpoint: FleetEndpoint, task: string): ChildRegistration {
     if (this.closed) return "closed";
-    // specs/session-store.md#membership-lifecycle
+    // specs/agent-tool.md#child-session
     if (this.mainSessionIds.has(endpoint.sessionId) || this.endpoints.has(endpoint.sessionId)) {
       return "own";
     }
@@ -520,7 +519,7 @@ export class FleetCoordinator {
       this.refusedChildren.add(endpoint.sessionId);
       return "refused";
     }
-    // specs/fleet-tool.md#query
+    // specs/agent-tool.md#child-session: held only once the record is committed.
     this.childEndpoints.set(endpoint.sessionId, endpoint);
     this.refusedChildren.delete(endpoint.sessionId);
     // specs/fleet-tool.md#waited-query
@@ -716,6 +715,7 @@ export class FleetCoordinator {
   }
 
   // specs/session-store.md#session-records, specs/session-store.md#membership-lifecycle
+  // Why: a turn is tracked apart from state: the host already reports a run when the user message that starts the turn arrives.
   recordTurnStart(sessionId: string, cwd: string, command: string, goal = ""): void {
     if (!this.endpoints.has(sessionId)) return;
     const existing = this.getSession(sessionId);
@@ -889,7 +889,7 @@ export class FleetCoordinator {
   ): { session: FleetSessionRecord } | { error: string } {
     if (this.closed) return { error: "fleet store is closed" };
     const target = rawTarget.trim();
-    // specs/fleet-tool.md#parameter-schema
+    // specs/fleet-tool.md#parameter-schema: callers reject an empty target first, so "" here is a target no session ID extends.
     if (target === "") return { error: 'unknown target session ""' };
     const exact = this.getSession(target);
     if (exact && !this.reapIfGone(exact) && this.isTargetCandidate(exact, callerSessionId)) {
@@ -1383,7 +1383,7 @@ export class FleetCoordinator {
     mode: FleetDeliverMode,
     text: string,
   ): void {
-    // specs/session-store.md#delivery
+    // Why: the host may pump its own queue from inside deliverTurn; a re-entrant drain must not inject the same row twice.
     if (this.inFlightMessages.has(row.message_id)) return;
     let outcome: void | Promise<void>;
     try {
@@ -1424,7 +1424,7 @@ export class FleetCoordinator {
     this.markRejected(row.message_id, deliveryFailedReason(error));
   }
 
-  // specs/session-store.md#membership-lifecycle
+  // specs/session-store.md#session-records
   private writeState(sessionId: string, state: FleetSessionState): void {
     if (this.childEndpoints.has(sessionId)) return;
     this.db
@@ -1720,7 +1720,7 @@ export class FleetCoordinator {
       const dirs: string[] = [];
       for (const row of this.db.prepare(`SELECT ${SESSION_COLUMNS} FROM fleet_sessions`).all()) {
         const session = this.hydrateSession(row);
-        // specs/session-store.md#membership-lifecycle
+        // specs/agent-tool.md#retention-sweep
         if (session.hidden) continue;
         if (this.isGone(session)) continue;
         if (!session.agentsDir) return undefined;
@@ -1765,7 +1765,7 @@ export class FleetCoordinator {
     const endpoint = this.endpoints.get(sessionId);
     const parentSessionId =
       typeof row.parent_session_id === "string" ? row.parent_session_id : undefined;
-    // specs/session-store.md#membership-lifecycle
+    // specs/session-store.md#session-records
     const state: FleetSessionState =
       row.hidden === 1 || parentSessionId !== undefined
         ? "running"
@@ -1847,7 +1847,7 @@ export class FleetCoordinator {
     }
   }
 
-  // specs/fleet-tool.md#waited-query
+  // specs/session-store.md#delivery
   private stopPollLoopIfIdle(): void {
     if (this.endpoints.size > 0 || this.childEndpoints.size > 0 || this.queryWaiters.size > 0)
       return;

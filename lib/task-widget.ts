@@ -138,8 +138,7 @@ export function startTaskWidget(registry: TaskRegistry, host: TaskWidgetHost): T
             lines = renderTaskTree(collectTaskTree(registry), Date.now(), width, paint) ?? [];
             // ast-grep-ignore: no-empty-catch -- specs/task.md#task-tree-widget
           } catch {
-            // Why: a failing render shows an empty tree until the next invalidation; a failed widget update
-            // reports no failure (specs/task.md#task-tree-widget).
+            // specs/task.md#task-tree-widget: a failing render shows an empty tree until the next invalidation.
           }
           cache = { width, lines };
         }
@@ -161,7 +160,7 @@ export function startTaskWidget(registry: TaskRegistry, host: TaskWidgetHost): T
     stopped = true;
     stopTimer();
     unsubscribe();
-    // Why: a failed update leaves no stale content behind (specs/task.md#task-tree-widget).
+    // specs/task.md#task-tree-widget
     if (!shown) return;
     shown = false;
     view = undefined;

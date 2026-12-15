@@ -85,6 +85,7 @@ function isLedgerOrder(value: unknown): value is LedgerOrder {
   );
 }
 
+// Why: every module copy loaded in the process must share one queue, so it lives on globalThis under a Symbol.for key.
 function ledgerOrder(): LedgerOrder {
   const existing: unknown = Reflect.get(globalThis, ORDER_KEY);
   if (isLedgerOrder(existing)) return existing;
@@ -585,6 +586,7 @@ export class TaskLedger {
         this.fail(failureReason(outcome.error));
         return false;
       }
+      // Why: a file the probe cannot read is reported by the read-write opening that follows.
       if (outcome.kind === "unreadable") return true;
       await delay(BUSY_RETRY_DELAY_MS);
     }

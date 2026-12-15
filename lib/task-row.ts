@@ -53,7 +53,7 @@ export function formatElapsed(ms: number): string {
 
 // oxlint-disable-next-line no-control-regex -- ANSI escape sequences start with a control character
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-_]?/g;
-// oxlint-disable-next-line no-control-regex -- ANSI sequences contain control characters by definition
+// oxlint-disable-next-line no-control-regex -- the pattern strips control characters, so it must match them
 const CONTROL = /[\x00-\x1f\x7f-\x9f]/g;
 
 export function plainText(text: string): string {

@@ -63,7 +63,7 @@ export interface BillingEntry {
   models: Map<string, ModelRecord>;
 }
 
-// Why: the largest instant a billing entry accepts, 9999-01-01T00:00Z in epoch milliseconds.
+// specs/billing.md#billing-entry: 9999-01-01T00:00Z.
 export const MAX_INSTANT = 253_370_764_800_000;
 
 const STATUSES: readonly EntryStatus[] = [
