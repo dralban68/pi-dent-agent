@@ -1,0 +1,43 @@
+id: rule-message-names-doc
+language: yaml
+severity: error
+files:
+  - rules/ast-grep/**
+message: This rule's message names no doc. See AGENTS.md, Rules.
+note: >-
+  A failing rule's message is all a reader sees, so it ends with the doc and section that hold the
+  rule it enforces: `See <path>.md, <section>.` A rule with no message fails too. Whether the doc
+  and section exist is for review.
+utils:
+  message-key:
+    has:
+      field: key
+      regex: ^["']?message["']?$
+rule:
+  any:
+    - kind: block_mapping_pair
+      matches: message-key
+      inside:
+        kind: block_mapping
+        inside:
+          kind: block_node
+          inside:
+            kind: document
+      not:
+        has:
+          field: value
+          regex: 'See\s+\S+\.md,\s+\S(?:[^.]|\.\S)*\.["'']?\s*$'
+    - kind: block_mapping
+      inside:
+        kind: block_node
+        inside:
+          kind: document
+      has:
+        kind: block_mapping_pair
+        has:
+          field: key
+          regex: ^id$
+      not:
+        has:
+          kind: block_mapping_pair
+          matches: message-key

@@ -1,0 +1,65 @@
+id: comment-cites-spec-or-why
+valid:
+  - |
+    // specs/search-view.md#browsing-sessions
+    start();
+  - |
+    // specs/search-view.md#loading; the held answer is kept until the next one paints.
+    paint();
+  - |
+    /** specs/viewer.md#heading-ids */
+    export function headingId() {}
+  - |
+    // Why: the window fires blur before focus when it reopens,
+    // so the focus is taken back after it.
+    focus();
+  - |
+    // The search view's switch (specs/search-view.md#layout): the
+    // source tabs and the kind toggles.
+    switchView();
+  - |
+    /**
+     * Why: the package's exports hide package.json, so the directory is looked up by hand.
+     */
+    export function packageDir() {}
+  - |
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- set by the abort handler
+    if (signal.aborted) stop();
+  - |
+    // jscpd:ignore-start -- a channel table, not logic
+    const a = 1;
+    // jscpd:ignore-end
+  - |
+    /** @public read by scripts/app-lib.mjs from dist/ */
+    export const x = 1;
+  - |
+    try {
+      run();
+      // ast-grep-ignore: no-empty-catch -- teardown: UI gone at session shutdown
+    } catch {}
+invalid:
+  - |
+    // Keep raw URL when unparseable.
+    keep();
+  - |
+    /** The size of each read of a store file. */
+    const READ_SIZE = 65536;
+  - |
+    /**
+     * Reads the file's bytes and loads them.
+     */
+    export function load() {}
+  - |
+    // why: lower case is not the marker
+    run();
+  - |
+    // Why: the window fires blur before focus.
+    /* a block after it is checked on its own */
+    focus();
+  - |
+    // see https://example.com/specs/thing.md
+    fetchIt();
+  - |
+    // Value helpers shared by the main process and the search worker.
+    // No platform import here.
+    export const values = 1;

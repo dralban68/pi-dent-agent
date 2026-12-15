@@ -1,0 +1,43 @@
+id: rule-message-names-doc
+valid:
+  - |
+    id: a
+    message: The renderer has no Node access. See AGENTS.md, Rules.
+  - |
+    id: b
+    message: A wait ends early. See docs/development/tests.md, Waiting without pauses.
+  - |
+    id: e
+    message: >-
+      A wait ends early. See docs/development/tests.md,
+      Waiting without pauses.
+  - |
+    id: i
+    message: >-
+      A wait ends early. See docs/development/tests.md, Waiting without
+      pauses.
+  - |
+    id: j
+    message: A rule. See docs/x.md, Its section.
+    utils:
+      message:
+        pattern: x
+invalid:
+  - |
+    id: c
+    message: This catch clause holds no statement.
+  - |
+    id: d
+    message: See the docs.
+  - |
+    id: f
+    message: See a.md, b. Then more text with no doc
+  - |
+    id: k
+    message: See a.md, b. Then more text with no doc.
+  - |
+    id: g
+    "message": No doc here.
+  - |
+    id: h
+    severity: error

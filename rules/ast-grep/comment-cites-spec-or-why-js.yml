@@ -1,0 +1,23 @@
+id: comment-cites-spec-or-why-js
+language: JavaScript
+severity: error
+files:
+  - lib/**
+  - scripts/**
+message: This comment cites no spec section, gives no `Why:` reason and is no tool directive. See AGENTS.md, Rules.
+note: >-
+  A comment cites the spec section the code implements (specs/<name>.md#<id>) and says only what
+  the code does that the section does not; a reason no spec states starts with `Why: `; tool
+  directives (oxlint-disable, jscpd:ignore, ast-grep-ignore, @public) pass. A comment that restates
+  the code is deleted. A `//` comment right after another `//` comment continues it and is not
+  checked.
+rule:
+  kind: comment
+  not:
+    any:
+      - regex: '[\s(,`]specs/[a-z0-9-]+\.md|^(//|/\*+)\s*(\*\s*)?(Why: |oxlint-disable|jscpd:ignore-|ast-grep-ignore: )|@public '
+      - all:
+          - regex: "^//"
+          - follows:
+              kind: comment
+              regex: "^//"
