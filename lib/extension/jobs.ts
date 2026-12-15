@@ -87,11 +87,19 @@ export interface JobTableHost extends JobHost {
   modelRegistry(): CompletionRegistry | undefined;
 }
 
+// specs/extension-task-api.md#job-end. Why: a job module can post to the worker's port itself, so
+// only the codes the worker makes, on a failure, are taken from it.
+const WORKER_CODES: ReadonlySet<unknown> = new Set([
+  "invalid-outcome",
+  "run-failed",
+  "start-failed",
+]);
+
 function isOutcome(status: unknown, result: unknown, code: unknown): Outcome | undefined {
   if (status !== "completed" && status !== "failed" && status !== "cancelled") return;
   if (typeof result !== "string") return;
   const outcome: Outcome = { status, result };
-  if (isOutcomeCode(code)) outcome.code = code;
+  if (status === "failed" && WORKER_CODES.has(code) && isOutcomeCode(code)) outcome.code = code;
   return outcome;
 }
 

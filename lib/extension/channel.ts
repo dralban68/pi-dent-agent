@@ -28,7 +28,7 @@ type AnswerCode =
   | "workers-pending"
   | "workers-unavailable";
 
-/** The message each code gives, from its subject (specs/extension-task-api.md#channel). */
+/** specs/extension-task-api.md#channel, specs/extension-task-api.md#register */
 const ANSWER_MESSAGE: Record<AnswerCode, (subject: string) => string> = {
   "unknown-action": () => ACTION_ERROR,
   "invalid-request": (error) => error,
