@@ -15,7 +15,7 @@ import { errorText } from "./thread.ts";
 /** specs/extension-task-api.md#buses */
 export interface JobRow {
   row: ExtensionTaskRow;
-  /** specs/extension-task-api.md#settlement */
+  /** specs/extension-task-api.md#settlement: the registry the row was registered in; its operations reach whichever registry holds the row now. */
   registry: TaskRegistry;
   /** specs/task-ledger.md#ledger-row */
   cwd: string;
@@ -94,7 +94,7 @@ export class Job implements CompletionJob {
     return this.rows.filter((entry) => entry.row.status === "running");
   }
 
-  // Why: an answer that cannot be copied fails the completion.
+  // Why: specs/extension-task-api.md#complete's answer table has no row for a final message the structured clone refuses; this answers `provider error: <error>`.
   answer(id: number, answer: CompletionAnswer): void {
     const worker = this.worker;
     if (worker === undefined) return;

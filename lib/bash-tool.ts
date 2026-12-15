@@ -781,11 +781,10 @@ export function makeBashTool(deps: BashToolDeps) {
         writeFileSync(outputPath, "");
         // ast-grep-ignore: no-empty-catch -- specs/bash-tool.md#output-capture
       } catch {
-        // Creating the output file never fails the call (specs/bash-tool.md#output-capture).
+        // specs/bash-tool.md#output-capture
       }
 
-      // specs/bash-tool.md#output-capture and specs/bash-tool.md#timeout-delivery: each failure
-      // is reported once, through the session's warning channel, and neither suppresses the other.
+      // specs/bash-tool.md#output-capture, specs/bash-tool.md#timeout-delivery
       const reportFailure = failureReporter(host, `pi-dent: Bash ${row.taskId}: `);
       const request: BashRunRequest = {
         shell: shell.path,

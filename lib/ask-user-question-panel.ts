@@ -120,7 +120,6 @@ function skipEscape(text: string, start: number): number {
   let index = start + 1;
   const introducer = text.charAt(index);
   if (introducer === "[") {
-    // Why: a control sequence runs to a final byte in 0x40 to 0x7e.
     index += 1;
     while (index < text.length) {
       const code = text.charCodeAt(index);
@@ -130,7 +129,6 @@ function skipEscape(text: string, start: number): number {
     return index;
   }
   if (introducer === "]") {
-    // Why: an operating system command runs to BEL, or to the string terminator ESC \.
     index += 1;
     while (index < text.length) {
       const code = text.charCodeAt(index);
@@ -140,7 +138,6 @@ function skipEscape(text: string, start: number): number {
     }
     return index;
   }
-  // Why: any other escape is the escape character and the one after it.
   return Math.min(text.length, index + 1);
 }
 
@@ -265,7 +262,6 @@ function questionBodyHeight(question: AskQuestion, inner: number): number {
     lines += wrapLines(optionRowText(question, index, cleanValue(option.label)), inner).length;
     lines += wrapLines(`${DESCRIPTION_INDENT}${cleanValue(option.description)}`, inner).length;
   }
-  // Why: the Other row, then the 5 lines of text entry: one empty line, `Your answer:`, 3 editor lines.
   return lines + 1 + 1 + 1 + EDITOR_LINES;
 }
 

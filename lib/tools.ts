@@ -401,7 +401,7 @@ export function makeAgentTool(deps: AgentToolDeps) {
       };
     },
     renderResult(result: ToolResult, _options, _theme, context) {
-      // Kept in the row's own state, which lives as long as the row (specs/agent-tool.md#registration).
+      // specs/agent-tool.md#registration: kept in the row's own state, which lives as long as the row.
       const agent: unknown = isPlainObject(result.details) ? result.details.agent : undefined;
       const state: unknown = context.state;
       if (typeof agent === "string" && isPlainObject(state)) state.agent = agent;

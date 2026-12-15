@@ -52,7 +52,7 @@ export interface ExtensionTaskHost {
   tally?: ((usage: MessageUsage | undefined) => void) | undefined;
   /** Where job workers start from; tests replace it (specs/extension-task-api.md#worker). */
   seam?: WorkerSeam | undefined;
-  /** specs/extension-task-api.md#worker */
+  /** specs/extension-task-api.md#worker: the bootstrap of job workers other than the worker check; tests replace it. */
   jobBootstrap?: URL | undefined;
 }
 

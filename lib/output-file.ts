@@ -7,9 +7,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { safeName } from "./util.ts";
 
-// specs/script-tool.md#timeout-delivery, specs/bash-tool.md#output-capture,
-// specs/agent-tool.md#child-session, specs/agent-tool.md#retention-sweep: the file is
-// `<agentDir>/output/<safeTaskId>.log`, inside the invoking session's agent directory.
+// specs/script-tool.md#timeout-delivery, specs/bash-tool.md#output-capture, specs/agent-tool.md#child-session, specs/agent-tool.md#retention-sweep
 
 export function ensureOutputDir(agentDir: string): void {
   try {
