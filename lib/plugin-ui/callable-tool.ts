@@ -33,25 +33,38 @@ export interface UiCallableTool extends CallableTool {
   ): Promise<NestedCallOutcome>;
 }
 
+/** A plugin UI callable tool's schema and the in-process run its validated args go to. */
+export interface UiToolRun<V = unknown> {
+  name: string;
+  description: string | undefined;
+  parameters: unknown;
+  outputSchema?: unknown;
+  prepare?: (raw: Record<string, unknown>) => unknown;
+  run: (
+    toolCallId: string,
+    validated: V,
+    signal: AbortSignal | undefined,
+    ctx: ExtensionToolContext,
+  ) => Promise<unknown>;
+}
+
 /**
- * Adapt a pi `ToolDefinition` for direct execution from a plugin UI call:
- * validates arguments with pi's `validateToolArguments` and normalises the
- * returned `AgentToolResult` into a `NestedCallOutcome`.
+ * Validate a call's args against the tool's schema with pi's `validateToolArguments`, run it
+ * in-process, and normalise the returned `AgentToolResult` into a `NestedCallOutcome`.
  */
-export function asUiCallableTool<TParams extends TSchema, TDetails = unknown>(
-  tool: ToolDefinition<TParams, TDetails>,
-): UiCallableTool {
+export function uiCallableTool<V = unknown>(spec: UiToolRun<V>): UiCallableTool {
+  const schema = isPlainObject(spec.parameters) ? spec.parameters : {};
   return {
-    name: tool.name,
-    description: tool.description,
-    parameters: tool.parameters,
-    ...(tool.outputSchema === undefined ? {} : { outputSchema: tool.outputSchema }),
+    name: spec.name,
+    description: spec.description,
+    parameters: spec.parameters,
+    ...(spec.outputSchema === undefined ? {} : { outputSchema: spec.outputSchema }),
     async execute(toolCallId, params, signal, ctx) {
       const raw = isPlainObject(params) ? params : {};
-      const prepared = tool.prepareArguments ? tool.prepareArguments(raw) : raw;
-      const validated: Static<TParams> = validateToolArguments(
-        { name: tool.name, description: tool.description, parameters: tool.parameters },
-        { type: "toolCall", id: toolCallId, name: tool.name, arguments: toJsonObject(prepared) },
+      const prepared = spec.prepare ? spec.prepare(raw) : raw;
+      const validated: V = validateToolArguments(
+        { name: spec.name, description: spec.description ?? "", parameters: schema },
+        { type: "toolCall", id: toolCallId, name: spec.name, arguments: toJsonObject(prepared) },
       );
       if (ctx === undefined) {
         return {
@@ -61,18 +74,34 @@ export function asUiCallableTool<TParams extends TSchema, TDetails = unknown>(
           isError: true,
         };
       }
-      const result = await tool.execute(toolCallId, validated, signal, undefined, ctx);
-      const structured = "structuredContent" in result ? result.structuredContent : undefined;
+      const result = await spec.run(toolCallId, validated, signal, ctx);
+      if (!isPlainObject(result)) throw new Error(`tool ${spec.name} returned no result`);
+      const structured = result.structuredContent;
       return {
         result: {
-          content: result.content,
+          content: Array.isArray(result.content) ? result.content : [],
           details: result.details,
           ...(structured === undefined ? {} : { structuredContent: structured }),
         },
-        isError: "isError" in result && result.isError === true,
+        isError: result.isError === true,
       };
     },
   };
+}
+
+/** Adapt a pi `ToolDefinition` for direct execution from a plugin UI call. */
+export function asUiCallableTool<TParams extends TSchema, TDetails = unknown>(
+  tool: ToolDefinition<TParams, TDetails>,
+): UiCallableTool {
+  return uiCallableTool<Static<TParams>>({
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.parameters,
+    ...(tool.outputSchema === undefined ? {} : { outputSchema: tool.outputSchema }),
+    ...(tool.prepareArguments ? { prepare: tool.prepareArguments } : {}),
+    run: (toolCallId, validated, signal, ctx) =>
+      tool.execute(toolCallId, validated, signal, undefined, ctx),
+  });
 }
 
 export function makeUiToolContext(ctx: ExtensionContext): ExtensionToolContext {
