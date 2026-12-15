@@ -25,6 +25,10 @@ Each file is `<name>.md`; a tool spec (`<name>-tool.md`) links its resource spec
 - A length in characters counts UTF-16 code units unless the spec names another unit; a duration
   in whole seconds rounds down.
 - Whitespace is every character the ECMAScript pattern `\s` matches.
+- A failure a program receives (a rejected promise, a thrown `Error`, an error object in an API
+  answer) carries a `code`, a lowercase kebab-case string its spec lists; its `message` is for
+  people. Text that only a person or a model reads (a notification, a diagnostic, a tool result's
+  text) carries none; a tool result that code branches on puts its code in `details`.
 - Lexicographic order compares strings by UTF-16 code unit, and an order a spec states without a
   collation is lexicographic, unless the spec names another collation.
 - A tool spec also registers `renderShell` where set.
