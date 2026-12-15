@@ -7,7 +7,7 @@ export interface RecapTheme {
   bold(text: string): string;
 }
 
-/** Custom entries are rendered without Markdown and never become model messages. */
+/** specs/slash-commands.md#rendering, specs/slash-commands.md#output */
 export function renderRecapEntry(
   entry: { data?: unknown },
   _options: unknown,

@@ -1,17 +1,10 @@
 import { parseDateTime } from "../../schedule-time.ts";
 import type { SessionStep } from "../../task-browser.ts";
 
-/**
- * Session-file parsing and its incremental reader (specs/task-browser.md#session-events): the
- * session events of one entry line and of a whole file, and the reader that parses only the
- * appended lines. Shared by the details page and the task detail feed
- * (specs/task.md#task-detail-feed).
- */
+/** specs/task-browser.md#session-events, specs/task.md#task-detail-feed */
 
 export interface SessionEvent {
-  /** `<entry position>:<block index>`. */
   key: string;
-  /** The entry's ISO timestamp. */
   time: string;
   kind: string;
   summary: string;
@@ -36,7 +29,7 @@ function json(value: unknown, indent?: number): string {
   return (indent === undefined ? JSON.stringify(value) : JSON.stringify(value, null, indent)) ?? "";
 }
 
-/** The text of a message (specs/task-browser.md#session-events): string content, else text blocks and `[<type>]` lines. */
+/** specs/task-browser.md#session-events */
 function messageText(message: Record<string, unknown>): string {
   const content = message.content;
   if (typeof content === "string") return content;
@@ -55,7 +48,7 @@ function assistantEvents(
   message: Record<string, unknown>,
   time: string,
 ): SessionEvent[] {
-  // A string `message.content` is one `text` block (specs/task-browser.md#session-events).
+  // specs/task-browser.md#session-events
   const content =
     typeof message.content === "string"
       ? [{ type: "text", text: message.content }]
@@ -72,7 +65,7 @@ function assistantEvents(
       content: text,
       isError: false,
     });
-    // A blank `text` or `thinking` block yields no session event (specs/task-browser.md#session-events).
+    // specs/task-browser.md#session-events
     if (isObject(block) && (type === "text" || type === "thinking")) {
       const text = str(type === "text" ? block.text : block.thinking);
       if (text.trim() === "") return [];
@@ -86,7 +79,7 @@ function assistantEvents(
   });
 }
 
-/** The session events of one entry line at `entryIndex` (specs/task-browser.md#session-events). */
+/** specs/task-browser.md#session-events */
 function entryEvents(line: string, entryIndex: number): SessionEvent[] {
   let parsed: unknown;
   try {
@@ -99,15 +92,14 @@ function entryEvents(line: string, entryIndex: number): SessionEvent[] {
   const type = parsed.type;
   const time = parsed.timestamp;
   if (typeof type !== "string" || type === "session") return [];
-  // A `timestamp` that is not a date-time yields no session event (specs/task-browser.md#session-events,
-  // specs/schedule-tool.md#time-values).
+  // specs/task-browser.md#session-events, specs/schedule-tool.md#time-values
   if (typeof time !== "string" || parseDateTime(time) === undefined) return [];
   const key = `${entryIndex}:0`;
   if (type !== "message") {
     return [{ key, time, kind: type, summary: "", content: json(parsed, 2), isError: false }];
   }
   const message = isObject(parsed.message) ? parsed.message : {};
-  // A `message` without a string `role` has `<kind>` `message` (specs/task-browser.md#session-events).
+  // specs/task-browser.md#session-events
   const role = typeof message.role === "string" ? message.role : undefined;
   if (role === "assistant") return assistantEvents(entryIndex, message, time);
   const content = messageText(message);
@@ -129,7 +121,7 @@ function entryEvents(line: string, entryIndex: number): SessionEvent[] {
   ];
 }
 
-/** Session events of a session file (specs/task-browser.md#session-events), derived from its lines in file order. */
+/** specs/task-browser.md#session-events */
 export function deriveSessionEvents(text: string): SessionEvent[] {
   const events: SessionEvent[] = [];
   text.split(/\r?\n/).forEach((line, entryIndex) => {
@@ -138,33 +130,24 @@ export function deriveSessionEvents(text: string): SessionEvent[] {
   return events;
 }
 
-/**
- * Incremental session-file reader (specs/task-browser.md#session-events): parses only the appended complete lines of
- * the file. Shared by the details page and the task detail feed (specs/task.md#task-detail-feed).
- */
+/** specs/task-browser.md#session-events, specs/task.md#task-detail-feed */
 export class SessionEventReader {
-  /** Consumed length, partial line, and entry index of the file read so far. */
   private offset = 0;
   private partial = "";
   private entry = 0;
 
-  /** Forget the file: the next read parses it from the start. */
   reset(): void {
     this.offset = 0;
     this.partial = "";
     this.entry = 0;
   }
 
-  /**
-   * One read of the file's `text`, `undefined` when it cannot be read. A shorter file is
-   * re-read from the start. `final` also parses a trailing line without a newline.
-   */
   next(text: string | undefined, final: boolean): SessionStep {
     if (text === undefined) {
       this.reset();
       return { restarted: true, added: [] };
     }
-    // A trailing U+FFFD may be a half-written multi-byte character that completes on the
+    // Why: a trailing U+FFFD may be a half-written multi-byte character that completes on the
     // next read; consuming it now shifts every later index and garbles the appended text.
     // Hold it back: re-read it whole once the file grows, or at settlement (specs/task-browser.md#session-events).
     let usable = text;

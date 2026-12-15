@@ -1,12 +1,11 @@
 /**
- * The question panel of the `AskUserQuestion` tool (specs/ask-user-question-tool.md#question-panel), and the answer model of specs/ask-user-question-tool.md#answers that the dialog sequence (specs/ask-user-question-tool.md#dialog-sequence)
- * shares with it.
- *
- * The panel is a state machine over (questions, answers, page, highlighted rows, text
- * entry, dismissal) rendered on demand inside a border of fixed size (specs/ask-user-question-tool.md#size-border): every
- * rule of specs/ask-user-question-tool.md#size-border, specs/ask-user-question-tool.md#rows-tabs, specs/ask-user-question-tool.md#panel-content, specs/ask-user-question-tool.md#keys, specs/ask-user-question-tool.md#text-entry, specs/ask-user-question-tool.md#dismissal is a pure function of that state and the terminal size, so the
- * panel is testable without a terminal. The host's editor component is injected, and the
- * theme is the host theme, or an identity theme in tests.
+ * specs/ask-user-question-tool.md#question-panel, specs/ask-user-question-tool.md#answers,
+ * specs/ask-user-question-tool.md#dialog-sequence, specs/ask-user-question-tool.md#size-border,
+ * specs/ask-user-question-tool.md#rows-tabs, specs/ask-user-question-tool.md#panel-content,
+ * specs/ask-user-question-tool.md#keys, specs/ask-user-question-tool.md#text-entry,
+ * specs/ask-user-question-tool.md#dismissal.
+ * Why: the panel is a pure function of its state and the terminal size, with the host editor
+ * and theme injected, so it is testable without a terminal.
  */
 
 import {
@@ -19,17 +18,15 @@ import {
   type OverlayOptions,
 } from "@earendil-works/pi-tui";
 
-// ---------------------------------------------------------------------------
-// specs/ask-user-question-tool.md#answers: answers
-// ---------------------------------------------------------------------------
+// specs/ask-user-question-tool.md#answers
 
-/** One option of a question, after specs/ask-user-question-tool.md#validation validation. */
+/** specs/ask-user-question-tool.md#validation */
 export interface AskOption {
   label: string;
   description: string;
 }
 
-/** One question of a call, after specs/ask-user-question-tool.md#validation validation. */
+/** specs/ask-user-question-tool.md#validation */
 export interface AskQuestion {
   header: string;
   question: string;
@@ -37,9 +34,8 @@ export interface AskQuestion {
   multiSelect: boolean;
 }
 
-/** One question's answer (specs/ask-user-question-tool.md#answers): chosen option indexes, and the free-text answer. */
+/** specs/ask-user-question-tool.md#answers */
 export interface AskAnswer {
-  /** Indexes into the question's `options`, in option order. */
   chosen: number[];
   text: string | null;
 }
@@ -48,20 +44,20 @@ export function emptyAnswer(): AskAnswer {
   return { chosen: [], text: null };
 }
 
-/** A single-select question's answer chooses one option and drops the free-text answer (specs/ask-user-question-tool.md#answers). */
+/** specs/ask-user-question-tool.md#answers */
 export function chooseOption(answer: AskAnswer, index: number): void {
   answer.chosen = [index];
   answer.text = null;
 }
 
-/** A multi-select option toggles; the free-text answer stays (specs/ask-user-question-tool.md#answers). */
+/** specs/ask-user-question-tool.md#answers */
 export function toggleOption(answer: AskAnswer, index: number): void {
   answer.chosen = answer.chosen.includes(index)
     ? answer.chosen.filter((chosen) => chosen !== index)
     : [...answer.chosen, index].toSorted((left, right) => left - right);
 }
 
-/** Records a free-text answer; a single-select question keeps no chosen option (specs/ask-user-question-tool.md#answers). */
+/** specs/ask-user-question-tool.md#answers */
 export function recordFreeText(
   answer: AskAnswer,
   question: AskQuestion,
@@ -71,7 +67,7 @@ export function recordFreeText(
   if (!question.multiSelect) answer.chosen = [];
 }
 
-/** A question is answered per specs/ask-user-question-tool.md#answers. */
+/** specs/ask-user-question-tool.md#answers */
 export function isAnswered(question: AskQuestion, answer: AskAnswer): boolean {
   if (answer.text !== null) return true;
   return question.multiSelect ? answer.chosen.length > 0 : answer.chosen.length === 1;
@@ -86,10 +82,7 @@ export function chosenLabels(question: AskQuestion, answer: AskAnswer): string[]
   return labels;
 }
 
-/**
- * The answer summary of specs/ask-user-question-tool.md#answers: the labels joined by `, `, then the free-text
- * answer in quotes with ` …` when it has more lines.
- */
+/** specs/ask-user-question-tool.md#answers */
 export function summaryOf(labels: readonly string[], text: string | null): string {
   const base = labels.join(", ");
   if (text === null) return base;
@@ -104,7 +97,7 @@ export function answerSummary(question: AskQuestion, answer: AskAnswer): string 
   return summaryOf(chosenLabels(question, answer), answer.text);
 }
 
-/** A free-text answer as specs/ask-user-question-tool.md#answers records it: CRLF to LF, trimmed, empty records none. */
+/** specs/ask-user-question-tool.md#answers */
 export function normalizeFreeText(text: string): string | null {
   const normalized = text.replace(/\r\n/g, "\n").trim();
   return normalized === "" ? null : normalized;
@@ -115,22 +108,19 @@ export function firstLineOf(text: string): string {
   return end < 0 ? text : text.slice(0, end);
 }
 
-/** A call is direct when it has exactly one question and that question is single-select (specs/ask-user-question-tool.md#answers). */
+/** specs/ask-user-question-tool.md#answers */
 function isDirectCall(questions: readonly AskQuestion[]): boolean {
   const only = questions[0];
   return questions.length === 1 && only !== undefined && !only.multiSelect;
 }
 
-// ---------------------------------------------------------------------------
-// specs/ask-user-question-tool.md#panel-content: cleaned values
-// ---------------------------------------------------------------------------
+// specs/ask-user-question-tool.md#panel-content
 
-/** Where the escape sequence that starts at `start` ends. */
 function skipEscape(text: string, start: number): number {
   let index = start + 1;
   const introducer = text.charAt(index);
   if (introducer === "[") {
-    // Control sequence: runs to a final byte in 0x40 to 0x7e.
+    // Why: a control sequence runs to a final byte in 0x40 to 0x7e.
     index += 1;
     while (index < text.length) {
       const code = text.charCodeAt(index);
@@ -140,7 +130,7 @@ function skipEscape(text: string, start: number): number {
     return index;
   }
   if (introducer === "]") {
-    // Operating system command: runs to BEL, or to the string terminator ESC \.
+    // Why: an operating system command runs to BEL, or to the string terminator ESC \.
     index += 1;
     while (index < text.length) {
       const code = text.charCodeAt(index);
@@ -150,11 +140,11 @@ function skipEscape(text: string, start: number): number {
     }
     return index;
   }
-  // Any other escape: the escape character and the one after it.
+  // Why: any other escape is the escape character and the one after it.
   return Math.min(text.length, index + 1);
 }
 
-/** specs/ask-user-question-tool.md#panel-content: ANSI escape sequences and control characters other than the line feed removed. */
+/** specs/ask-user-question-tool.md#panel-content */
 export function cleanValue(text: string): string {
   let out = "";
   let index = 0;
@@ -172,11 +162,9 @@ export function cleanValue(text: string): string {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// specs/ask-user-question-tool.md#panel-content: the texts the panel shows
-// ---------------------------------------------------------------------------
+// specs/ask-user-question-tool.md#panel-content
 
-/** The key-hint lines of specs/ask-user-question-tool.md#panel-content, the first that applies. */
+/** specs/ask-user-question-tool.md#panel-content */
 export const PANEL_HINTS = {
   armed: "Dismiss the questions? s skip, the agent continues · x stop the agent run · esc back",
   textEntry: "enter save · esc back",
@@ -186,41 +174,39 @@ export const PANEL_HINTS = {
   multi: "↑↓ move · space toggle · tab/←→ question · esc dismiss",
 } as const;
 
-/** The Other row's text without a free-text answer (specs/ask-user-question-tool.md#panel-content). */
+/** specs/ask-user-question-tool.md#panel-content */
 export const OTHER_ROW_TEXT = "Other: type your own answer";
-/** The line above the editor in text entry (specs/ask-user-question-tool.md#panel-content). */
+/** specs/ask-user-question-tool.md#panel-content */
 export const TEXT_ENTRY_LABEL = "Your answer:";
-/** The Submit tab's first line (specs/ask-user-question-tool.md#panel-content). */
+/** specs/ask-user-question-tool.md#panel-content */
 export const REVIEW_TITLE = "Review your answers";
-/** The Submit tab's line when every question is answered (specs/ask-user-question-tool.md#panel-content). */
+/** specs/ask-user-question-tool.md#panel-content */
 export const REVIEW_READY = "Press enter to submit.";
-/** The Submit tab's prefix when a question is unanswered (specs/ask-user-question-tool.md#panel-content). */
+/** specs/ask-user-question-tool.md#panel-content */
 export const REVIEW_UNANSWERED = "Unanswered: ";
-/** A question's line on the Submit tab when it is unanswered (specs/ask-user-question-tool.md#panel-content). */
+/** specs/ask-user-question-tool.md#panel-content */
 export const REVIEW_MISSING = "(unanswered)";
-/** The Submit tab's label in the tab bar (specs/ask-user-question-tool.md#panel-content). */
+/** specs/ask-user-question-tool.md#panel-content */
 const SUBMIT_TAB_LABEL = "Submit";
-/** The tab bar's answered and unanswered marks (specs/ask-user-question-tool.md#panel-content). */
+/** specs/ask-user-question-tool.md#panel-content */
 const TAB_MARK = { answered: "■", unanswered: "□" } as const;
 
-/** The indent of an option row's description line (specs/ask-user-question-tool.md#size-border: 5 columns). */
+/** specs/ask-user-question-tool.md#size-border */
 const DESCRIPTION_INDENT = "     ";
-/** The 2 columns of an option row before its number: `> ` or `  ` (specs/ask-user-question-tool.md#panel-content). */
+/** specs/ask-user-question-tool.md#panel-content */
 const ROW_PREFIX = "  ";
-/** The multi-select mark of an option row (specs/ask-user-question-tool.md#panel-content: 4 columns). */
+/** specs/ask-user-question-tool.md#panel-content */
 const MULTI_MARK = "[ ] ";
-/** The digit keys of specs/ask-user-question-tool.md#keys, in order. */
+/** specs/ask-user-question-tool.md#keys */
 const DIGIT_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 
-// ---------------------------------------------------------------------------
-// specs/ask-user-question-tool.md#size-border: size and border
-// ---------------------------------------------------------------------------
+// specs/ask-user-question-tool.md#size-border
 
-/** The title in the top border (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 const PANEL_TITLE = "Question";
-/** The top border before the fill: `┌─ Question ` (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 const PANEL_TOP_PREFIX = `┌─ ${PANEL_TITLE} `;
-/** The box-drawing characters of specs/ask-user-question-tool.md#size-border. */
+/** specs/ask-user-question-tool.md#size-border */
 const PANEL_BORDER = {
   topLeft: "┌",
   horizontal: "─",
@@ -229,22 +215,22 @@ const PANEL_BORDER = {
   bottomLeft: "└",
   bottomRight: "┘",
 } as const;
-/** The indicator of a page body taller than the body area: space, U+25B2, U+25BC, space (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 export const SCROLL_INDICATOR = " ▲▼ ";
-/** The last column of a line cut to the inner width: U+2026 (specs/ask-user-question-tool.md#panel-content). */
+/** specs/ask-user-question-tool.md#panel-content */
 const TRUNCATION_MARK = "…";
-/** The panel's largest width in columns (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 const PANEL_MAX_WIDTH = 100;
-/** The panel's smallest width in columns, unless the terminal is narrower (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 const PANEL_MIN_WIDTH = 40;
-/** The columns the terminal width minus this bound the panel's width (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 const PANEL_SIDE_COLUMNS = 4;
-/** The panel's smallest height in lines (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 const PANEL_MIN_HEIGHT = 3;
-/** The editor lines the panel shows in text entry (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 const EDITOR_LINES = 3;
 
-/** The panel's width in columns for a terminal width (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 export function panelWidth(terminalColumns: number): number {
   const columns = Math.max(1, Math.floor(terminalColumns));
   return Math.min(
@@ -258,32 +244,32 @@ function wrapLines(text: string, width: number): string[] {
   return wrapTextWithAnsi(text, Math.max(1, width));
 }
 
-/** The tab bar's text without theme colors; the marks have one column each (specs/ask-user-question-tool.md#panel-content). */
+/** specs/ask-user-question-tool.md#panel-content */
 function plainTabBar(questions: readonly AskQuestion[]): string {
   const tabs = questions.map((question) => `${TAB_MARK.unanswered} ${cleanValue(question.header)}`);
   tabs.push(SUBMIT_TAB_LABEL);
   return tabs.join("  ");
 }
 
-/** An option row as specs/ask-user-question-tool.md#panel-content renders it, in its unhighlighted form: `  2. [ ] label`. */
+/** specs/ask-user-question-tool.md#panel-content */
 function optionRowText(question: AskQuestion, index: number, label: string): string {
   const mark = question.multiSelect ? MULTI_MARK : "";
   return `${ROW_PREFIX}${index + 1}. ${mark}${label}`;
 }
 
-/** A question page's body lines, text entry included (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 function questionBodyHeight(question: AskQuestion, inner: number): number {
   let lines = wrapLines(cleanValue(question.question), inner).length + 1;
   for (const [index, option] of question.options.entries()) {
-    // Each option row is counted as specs/ask-user-question-tool.md#panel-content renders it, prefix and mark included.
+    // specs/ask-user-question-tool.md#panel-content
     lines += wrapLines(optionRowText(question, index, cleanValue(option.label)), inner).length;
     lines += wrapLines(`${DESCRIPTION_INDENT}${cleanValue(option.description)}`, inner).length;
   }
-  // The Other row, then the 5 lines of text entry: one empty line, `Your answer:`, 3 editor lines.
+  // Why: the Other row, then the 5 lines of text entry: one empty line, `Your answer:`, 3 editor lines.
   return lines + 1 + 1 + 1 + EDITOR_LINES;
 }
 
-/** The Submit tab's body lines, for the longer of its two submit lines (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 function submitBodyHeight(questions: readonly AskQuestion[], inner: number): number {
   const headers = questions.map((question) => cleanValue(question.header)).join(", ");
   const ready = wrapLines(REVIEW_READY, inner).length;
@@ -291,7 +277,7 @@ function submitBodyHeight(questions: readonly AskQuestion[], inner: number): num
   return 1 + 1 + questions.length + 1 + Math.max(ready, unanswered);
 }
 
-/** The largest page height of specs/ask-user-question-tool.md#size-border, which caps the overlay and the panel's height. */
+/** specs/ask-user-question-tool.md#size-border */
 function largestPageHeight(questions: readonly AskQuestion[], width: number): number {
   const inner = Math.max(1, width - 2);
   const direct = isDirectCall(questions);
@@ -304,18 +290,17 @@ function largestPageHeight(questions: readonly AskQuestion[], width: number): nu
   return 2 + tabLines + Math.max(0, ...bodies) + hintLines;
 }
 
-/** The panel's height for the terminal rows, capped at the rows minus 2 (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 function panelHeight(largest: number, terminalRows: number): number {
   return Math.max(PANEL_MIN_HEIGHT, Math.min(largest, Math.floor(terminalRows) - 2));
 }
 
-/** The slice of the host theme the panel uses. */
 export interface AskPanelTheme {
   fg(color: string, text: string): string;
   bg(color: string, text: string): string;
 }
 
-/** The slice of the host editor component the panel drives (specs/ask-user-question-tool.md#text-entry). */
+/** specs/ask-user-question-tool.md#text-entry */
 export interface AskEditorLike {
   handleInput(data: string): void;
   render(width: number): string[];
@@ -325,13 +310,12 @@ export interface AskEditorLike {
   focused?: boolean;
 }
 
-/** The slice of the host TUI the panel uses: the render request and the terminal size. */
 export interface AskPanelTui {
   requestRender(): void;
   terminal: { rows: number; columns: number };
 }
 
-/** What the panel returns to the caller (specs/ask-user-question-tool.md#answered-result and specs/ask-user-question-tool.md#other-results). */
+/** specs/ask-user-question-tool.md#answered-result, specs/ask-user-question-tool.md#other-results */
 export type AskPanelResult =
   | { kind: "answered"; answers: AskAnswer[] }
   | { kind: "dismissed" }
@@ -347,13 +331,12 @@ export interface AskQuestionPanelOptions {
   done: (result: AskPanelResult) => void;
 }
 
-/** A page body: its lines, and the lines of the highlighted row for scrolling. */
 interface Body {
   lines: string[];
   span: { first: number; last: number } | undefined;
 }
 
-/** The smallest line offset that shows `span` inside `area` lines (specs/ask-user-question-tool.md#size-border). */
+/** specs/ask-user-question-tool.md#size-border */
 function scrollOffset(span: Body["span"], area: number, total: number): number {
   if (span === undefined || total <= area) return 0;
   const wanted = Math.min(span.first, span.last - area + 1);
@@ -361,26 +344,25 @@ function scrollOffset(span: Body["span"], area: number, total: number): number {
 }
 
 /**
- * The question panel (specs/ask-user-question-tool.md#size-border, specs/ask-user-question-tool.md#rows-tabs, specs/ask-user-question-tool.md#panel-content, specs/ask-user-question-tool.md#keys, specs/ask-user-question-tool.md#text-entry, specs/ask-user-question-tool.md#dismissal). The caller feeds keys through `handleInput`,
- * renders through `render`, and ends the interaction through `finish` when the call is
- * aborted or the session ends (specs/ask-user-question-tool.md#no-answers).
- */
+ * specs/ask-user-question-tool.md#size-border, specs/ask-user-question-tool.md#rows-tabs,
+ * specs/ask-user-question-tool.md#panel-content, specs/ask-user-question-tool.md#keys,
+ * specs/ask-user-question-tool.md#text-entry, specs/ask-user-question-tool.md#dismissal,
+ * specs/ask-user-question-tool.md#no-answers */
 export class AskQuestionPanel implements Component, Focusable {
   private readonly questions: readonly AskQuestion[];
   private readonly answers: AskAnswer[];
-  /** A direct call has one page, the question page of its question (specs/ask-user-question-tool.md#answers). */
+  /** specs/ask-user-question-tool.md#answers */
   private readonly direct: boolean;
   private readonly tui: AskPanelTui;
   private readonly theme: AskPanelTheme;
   private readonly editor: AskEditorLike;
   private readonly done: (result: AskPanelResult) => void;
-  /** The highlighted row of each question, initially row 1 (specs/ask-user-question-tool.md#rows-tabs). */
+  /** specs/ask-user-question-tool.md#rows-tabs */
   private readonly highlighted: number[];
-  /** The width fixed when the panel opens (specs/ask-user-question-tool.md#size-border). */
+  /** specs/ask-user-question-tool.md#size-border */
   private readonly windowWidth: number;
-  /** The largest page height, which does not change while the panel is open (specs/ask-user-question-tool.md#size-border). */
+  /** specs/ask-user-question-tool.md#size-border */
   private readonly largestHeight: number;
-  /** The current tab: a question index, or the Submit tab at `questions.length`. */
   private tab = 0;
   private textEntry = false;
   private armed = false;
@@ -413,7 +395,7 @@ export class AskQuestionPanel implements Component, Focusable {
     this.editor.focused = value;
   }
 
-  /** The host overlay options of specs/ask-user-question-tool.md#question-panel: centred, as wide as the panel, capped by its largest page height. */
+  /** specs/ask-user-question-tool.md#question-panel */
   overlayOptions(): OverlayOptions {
     return {
       anchor: "center",
@@ -423,17 +405,16 @@ export class AskQuestionPanel implements Component, Focusable {
     };
   }
 
-  /** The panel's height at the current terminal rows (specs/ask-user-question-tool.md#size-border). */
+  /** specs/ask-user-question-tool.md#size-border */
   height(): number {
     return panelHeight(this.largestHeight, this.tui.terminal.rows);
   }
 
-  /** The answers at this moment, for the answered result (specs/ask-user-question-tool.md#answered-result). */
+  /** specs/ask-user-question-tool.md#answered-result */
   answersNow(): AskAnswer[] {
     return this.answers.map((answer) => ({ chosen: [...answer.chosen], text: answer.text }));
   }
 
-  /** Ends the interaction; the first call wins and later ones do nothing. */
   finish(result: AskPanelResult): void {
     if (this.closed) return;
     this.closed = true;
@@ -445,14 +426,12 @@ export class AskQuestionPanel implements Component, Focusable {
     this.cache = undefined;
   }
 
-  // -------------------------------------------------------------------------
-  // specs/ask-user-question-tool.md#keys and specs/ask-user-question-tool.md#dismissal: keys
-  // -------------------------------------------------------------------------
+  // specs/ask-user-question-tool.md#keys, specs/ask-user-question-tool.md#dismissal
 
   handleInput(data: string): void {
     if (this.closed) return;
     if (this.textEntry) {
-      // specs/ask-user-question-tool.md#text-entry: every key goes to the editor except `escape`.
+      // specs/ask-user-question-tool.md#text-entry
       if (matchesKey(data, "escape")) {
         this.leaveTextEntry();
         return;
@@ -524,14 +503,14 @@ export class AskQuestionPanel implements Component, Focusable {
     return !this.direct && this.tab >= this.questions.length;
   }
 
-  /** The tab order is cyclic, the Submit tab included (specs/ask-user-question-tool.md#rows-tabs). */
+  /** specs/ask-user-question-tool.md#rows-tabs */
   private moveTab(delta: number): void {
     if (this.direct) return;
     const total = this.questions.length + 1;
     this.tab = (this.tab + delta + total) % total;
   }
 
-  /** Acting on the highlighted row (specs/ask-user-question-tool.md#keys). */
+  /** specs/ask-user-question-tool.md#keys */
   private act(index: number, question: AskQuestion): void {
     const answer = this.answers[index];
     if (answer === undefined) return;
@@ -548,7 +527,7 @@ export class AskQuestionPanel implements Component, Focusable {
     this.advance();
   }
 
-  /** Advancing submits a direct call; otherwise it moves to the next tab (specs/ask-user-question-tool.md#keys). */
+  /** specs/ask-user-question-tool.md#keys */
   private advance(): void {
     if (this.direct) {
       this.submit();
@@ -566,9 +545,7 @@ export class AskQuestionPanel implements Component, Focusable {
     this.finish({ kind: "answered", answers: this.answersNow() });
   }
 
-  // -------------------------------------------------------------------------
-  // specs/ask-user-question-tool.md#text-entry: text entry
-  // -------------------------------------------------------------------------
+  // specs/ask-user-question-tool.md#text-entry
 
   private startTextEntry(): void {
     this.textEntry = true;
@@ -594,7 +571,7 @@ export class AskQuestionPanel implements Component, Focusable {
     }
     const text = normalizeFreeText(value);
     if (text === null) {
-      // specs/ask-user-question-tool.md#text-entry: recording none removes the earlier free-text answer and keeps the choice.
+      // specs/ask-user-question-tool.md#text-entry
       answer.text = null;
       this.refresh();
       return;
@@ -614,9 +591,7 @@ export class AskQuestionPanel implements Component, Focusable {
     this.tui.requestRender();
   }
 
-  // -------------------------------------------------------------------------
-  // specs/ask-user-question-tool.md#size-border and specs/ask-user-question-tool.md#panel-content: the panel's lines
-  // -------------------------------------------------------------------------
+  // specs/ask-user-question-tool.md#size-border, specs/ask-user-question-tool.md#panel-content
 
   render(width: number): string[] {
     const panelColumns = Math.min(this.windowWidth, Math.max(1, Math.floor(width)));
@@ -649,7 +624,7 @@ export class AskQuestionPanel implements Component, Focusable {
     ];
   }
 
-  /** The top border of specs/ask-user-question-tool.md#size-border: the title, the fill, and the scroll indicator. */
+  /** specs/ask-user-question-tool.md#size-border */
   private topBorder(width: number, scrolled: boolean): string {
     const inner = Math.max(1, width - 2);
     const border = PANEL_BORDER;
@@ -684,7 +659,7 @@ export class AskQuestionPanel implements Component, Focusable {
     );
   }
 
-  /** The tab bar of specs/ask-user-question-tool.md#panel-content: one line of tabs separated by two spaces. */
+  /** specs/ask-user-question-tool.md#panel-content */
   private tabBar(): string {
     const tabs: string[] = [];
     for (const [index, question] of this.questions.entries()) {
@@ -703,7 +678,7 @@ export class AskQuestionPanel implements Component, Focusable {
     return tabs.join("  ");
   }
 
-  /** The current page's body (specs/ask-user-question-tool.md#panel-content). */
+  /** specs/ask-user-question-tool.md#panel-content */
   private body(inner: number): Body {
     if (this.onSubmitTab()) return { lines: this.reviewLines(inner), span: undefined };
     return this.questionBody(inner);
@@ -729,7 +704,7 @@ export class AskQuestionPanel implements Component, Focusable {
       const text = option === undefined ? this.otherRowText(answer) : cleanValue(option.label);
       const plain = `${prefix}${row + 1}. ${mark}${text}`;
       const painted = row === highlighted ? this.theme.fg("accent", plain) : plain;
-      // The Other row is cut to the inner width; an option row wraps (specs/ask-user-question-tool.md#panel-content).
+      // specs/ask-user-question-tool.md#panel-content
       if (option === undefined) lines.push(truncateToWidth(painted, inner, TRUNCATION_MARK));
       else lines.push(...wrapLines(painted, inner));
       if (option !== undefined) {
@@ -750,7 +725,7 @@ export class AskQuestionPanel implements Component, Focusable {
     return { lines, span };
   }
 
-  /** The Submit tab of specs/ask-user-question-tool.md#panel-content; its question lines are cut to the inner width. */
+  /** specs/ask-user-question-tool.md#panel-content */
   private reviewLines(inner: number): string[] {
     const lines = [REVIEW_TITLE, ""];
     const missing: string[] = [];
@@ -771,10 +746,7 @@ export class AskQuestionPanel implements Component, Focusable {
     return lines;
   }
 
-  /**
-   * specs/ask-user-question-tool.md#text-entry: 3 lines of the editor, around the line holding its cursor mark, else its
-   * last 3; the content scrolls inside the panel.
-   */
+  /** specs/ask-user-question-tool.md#text-entry */
   private editorWindow(inner: number): string[] {
     const rendered = this.editor.render(inner);
     if (rendered.length <= EDITOR_LINES) return rendered;
@@ -796,7 +768,7 @@ export class AskQuestionPanel implements Component, Focusable {
     return `Other: ${firstLineOf(cleanValue(answer.text))}`;
   }
 
-  /** The key-hint line of specs/ask-user-question-tool.md#panel-content, the first that applies. */
+  /** specs/ask-user-question-tool.md#panel-content */
   private hint(): string {
     if (this.armed) return PANEL_HINTS.armed;
     if (this.textEntry) return PANEL_HINTS.textEntry;
