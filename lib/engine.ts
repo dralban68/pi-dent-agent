@@ -296,9 +296,7 @@ export function queryToolCap(targetTools: readonly string[]): string[] {
   return QUERY_READ_ONLY_TOOLS.filter((name) => targetTools.includes(name));
 }
 
-/**
- * specs/task.md#task-tree-widget
- */
+/** specs/agent-tool.md#usage */
 export function contextOccupancy(
   message: AssistantMessage,
   capacity: number | undefined,
@@ -306,8 +304,6 @@ export function contextOccupancy(
   const failed = message.stopReason === "aborted" || message.stopReason === "error";
   const usage = message.usage;
   const total = usage?.totalTokens ?? 0;
-  // Why: a provider may report 0 or a negative total; the token counts are then the sum pi's own
-  // compaction uses.
   const sum =
     (usage?.input ?? 0) + (usage?.output ?? 0) + (usage?.cacheRead ?? 0) + (usage?.cacheWrite ?? 0);
   const used = failed ? 0 : total > 0 ? total : sum;
@@ -396,7 +392,7 @@ function applyPersistedLine(result: PersistedSession, line: string): void {
   } catch {
     return;
   }
-  // Why: the host's header scan takes the first truthy JSON value as the header.
+  // specs/agent-tool.md#resume
   const first = result.headerRead !== true && Boolean(entry);
   if (first) result.headerRead = true;
   if (!isPlainObject(entry)) return;
@@ -541,8 +537,8 @@ export function hostFromSessionBox(
     },
     inventory: () => session()?.modelRuntime.getModels() ?? [],
     configuredModels: () => session()?.modelRuntime.getAvailableSnapshot() ?? [],
-    // Why: getContextUsage would build a whole-session token estimate, so the window is read here
-    // (specs/task.md#task-tree-widget).
+    // specs/agent-tool.md#usage. Why: getContextUsage would build a whole-session token estimate,
+    // so the window is read here.
     contextWindow: () => {
       const current = session();
       const window = (current?.routedModel?.model ?? current?.model)?.contextWindow;
@@ -556,8 +552,6 @@ export function hostFromSessionBox(
     // specs/task-registry.md#cohorts
     notify: (message) => {
       const current = session();
-      // specs/agent-tool.md#foreground-contract. Why: rows are consumed only once the host accepted
-      // the message, so a failed send leaves them unconsumed.
       if (!current) throw new Error("no live child session for the completion notification");
       const token = nextToken++;
       hooks?.sent(token, message);
@@ -664,7 +658,7 @@ function resolveResumeRow(registry: TaskRegistry, value: string): ResumableRow |
 /** specs/agent-tool.md#resume */
 function unresolvedResumeText(registry: TaskRegistry, value: string): string {
   const head = `resume must be an absolute path to an Agent session file or the task ID of an agent task of this session; received ${JSON.stringify(value)}.`;
-  // specs/agent-tool.md#resume. Ties go to the later-registered row.
+  // specs/agent-tool.md#resume
   const rows = registry
     .list()
     .map((row, index) => ({ row, index }))
@@ -944,7 +938,7 @@ export class DispatchEngine {
     }
 
     const rejection = (message: string, code: FailureCode = "invalid-plan"): ToolResult => {
-      // Why: a pre-start rejection's row must not send a completion notification.
+      // specs/task-registry.md#cohorts
       registry.consume(row);
       const record: AttemptRecord = {
         agent: agentIdentity,
@@ -977,16 +971,14 @@ export class DispatchEngine {
       if (resumed === undefined) return rejection(unresolvedResumeText(registry, params.resume));
       resumeSource = resumed.sessionPath;
       ledgerResume = { by: "task", row: resumed.ledger?.ref };
-      // Why: a consumed row's record outlives its completion notification, so it is deleted here.
+      // specs/agent-tool.md#resume, specs/task-record.md#lifecycle
       if (resumed.status !== "running") consumeResumed.push(resumed);
-      // Why: a running row is left unchanged, so the in-flight check still applies.
       params = { ...params, resume: resumeSource };
     } else if (typeof params.resume === "string") {
       resumeSource = params.resume;
       ledgerResume = { by: "path" };
     }
-    // specs/agent-tool.md#resume. Why: another continuation may claim or append to the source
-    // during a credential wait.
+    // specs/agent-tool.md#resume
     const callParams = params;
     let plan: DispatchPlan;
     let snapshot: ExecutionSnapshot | undefined;
@@ -1039,8 +1031,7 @@ export class DispatchEngine {
           const sessionFile = host.sessionFile();
           const compaction = host.compaction();
           const agentsDir = agentsDirFor(sessionFile, sessionId);
-          // specs/agent-tool.md#tools, specs/fleet-tool.md#query. Why: a Fleet query child does not read the
-          // inventory (specs/agent-tool.md#tools).
+          // specs/agent-tool.md#tools, specs/fleet-tool.md#query
           const extensions =
             call.fleetQuery === true ? { sources: [], tools: [] } : inheritedExtensions(host);
           snapshot = { sessionId, sessionFile, agentsDir, compaction, extensions };
@@ -1249,7 +1240,7 @@ export class DispatchEngine {
       return `unknown agent "${params.agent}".${hint} Available agents: ${this.availableAgents()}`;
     }
     if (params.resume !== undefined) {
-      // specs/agent-tool.md#invocation-lifecycle. Why: one `stat` decides both checks, so no failure
+      // specs/agent-tool.md#parameter-schema. Why: one `stat` decides both checks, so no failure
       // escapes a dispatch that already registered its row.
       const source = statOrUndefined(params.resume);
       if (source === undefined) {
@@ -1401,7 +1392,7 @@ export class DispatchEngine {
         selected.descriptor.id !== persisted.model.id)
         ? `${persisted.model.provider}/${persisted.model.id}`
         : undefined;
-    // specs/agent-tool.md#foreground-contract
+    // specs/agent-tool.md#model-thinking
     const finalDescriptor: Descriptor = {
       provider: selected.descriptor.provider,
       id: selected.descriptor.id,
@@ -1683,7 +1674,6 @@ export class DispatchEngine {
           manager.appendCustomEntry(AGENT_RECORD_TYPE, plan.agentRecord);
         }
         if (policy.kind !== "resume") return;
-        // Why: the host records a selection itself when a run starts, so the file is compared as it now stands.
         const branch = manager.getBranch();
         const lastModel = branch.findLast((entry) => entry.type === "model_change");
         const sameModel =
@@ -1778,7 +1768,7 @@ export class DispatchEngine {
         additionalExtensionPaths: [...pluginMcpPlan.sources],
         extensionFactories: [
           ...(this.deps.builtinExtensions ?? defaultBuiltinExtensions()),
-          // specs/agent-tool.md#background-contract
+          // specs/script-tool.md#timeout-delivery
           (pi) => registerReadErrorHint(pi, () => childDir),
           // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers).
           ...(pluginMcpPlan.register
@@ -1832,7 +1822,8 @@ export class DispatchEngine {
           poke();
         },
       });
-      // specs/agent-tool.md#background-contract
+      // specs/task-registry.md#nesting. Why: each attempt replaces the child engine, so child tools
+      // dereference it at call time.
       const childEngineOrThrow = (): DispatchEngine => {
         if (!childEngine) throw new Error("child engine not initialized");
         return childEngine;
@@ -1928,7 +1919,7 @@ export class DispatchEngine {
       // specs/agent-tool.md#tools. Why: the SDK keeps an MCP tool callable without the allowlist naming it.
       const excludedToolNames = MCP_RESOURCE_TOOL_NAMES.filter((name) => !cap.includes(name));
       if (!cap.some((name) => name.startsWith("mcp__"))) excludedToolNames.push("mcp__*");
-      // specs/agent-tool.md#model-thinking. Why: the host would otherwise replay the file's last level.
+      // specs/agent-tool.md#model-thinking
       const sessionOptions: CreateAgentSessionOptions = {
         cwd: plan.cwd,
         modelRuntime: runtime,
@@ -2186,7 +2177,7 @@ export class DispatchEngine {
             armIdle();
             break;
           case "compaction_end":
-            // specs/task.md#task-tree-widget
+            // specs/agent-tool.md#usage
             if (
               registryRow.status === "running" &&
               event.result !== undefined &&
@@ -2371,7 +2362,8 @@ export class DispatchEngine {
       for (let attempt = 1; ; attempt++) {
         resetAttempt();
 
-        // specs/agent-tool.md#result-contract
+        // specs/agent-tool.md#tools. Why: resetAttempt() runs first, so the recorded failure carries
+        // no usage or trace of a previous attempt.
         if (!host.activeTools().includes("Agent")) {
           outcome = {
             status: "failed",
@@ -2391,10 +2383,9 @@ export class DispatchEngine {
           break;
         }
 
-        // specs/agent-tool.md#background-contract
+        // specs/task-registry.md#nesting
         endAttemptRegistry();
-        // specs/task-registry.md#cohorts, specs/task-registry.md#registry-end, specs/agent-tool.md#tools
-        // (specs/task-registry.md#registry-end): a Fleet query dispatch's attempt reports neither.
+        // specs/task-registry.md#cohorts, specs/task-registry.md#registry-end, specs/agent-tool.md#tools: a Fleet query dispatch's attempt reports neither.
         const childDeps: EngineDeps = {
           bashSettings: this.bashSettings,
           // specs/agent-tool.md#child-session
@@ -2588,13 +2579,13 @@ export class DispatchEngine {
     const finalText = outcome.finalText ?? "";
     let text: string;
     if (isError) {
-      // specs/agent-tool.md#terminal-candidate
+      // specs/agent-tool.md#result-contract
       const message =
         (outcome.errorMessage === "" ? undefined : outcome.errorMessage) ??
         (finalText === "" ? undefined : finalText) ??
         outcome.stopReason;
       text = `Agent ${outcome.stopReason}: ${message}`;
-      // specs/agent-tool.md#result-contract. Why: a fresh session cancelled before its first prompt has a path the host never wrote.
+      // specs/agent-tool.md#result-contract
       if (sessionPath && mayBeFile(sessionPath)) {
         text += `\nSession: ${sessionPath}`;
       }
@@ -2619,8 +2610,7 @@ export class DispatchEngine {
       result: text,
       resultPath,
     });
-    // specs/task-record.md#lifecycle. Why: a cancellation the task registry's own end caused leaves the
-    // record running, so the next rebuild reports the task interrupted.
+    // specs/task-record.md#lifecycle
     const cancelledByEnd = outcome.status === "cancelled" && registryEndCancellation;
     if (row.background && row.recordPath && !cancelledByEnd) {
       try {

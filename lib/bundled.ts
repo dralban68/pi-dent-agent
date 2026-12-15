@@ -238,7 +238,7 @@ export function bundledAliases(): Record<string, string> {
     const root = packageRootOf(name, entry);
     if (root === undefined) continue;
     const pkg: { main?: string } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-    // specs/script-tool.md#execution-model: a package without `main` does not resolve as a
+    // Why: a package without `main` (ESM-only, such as file-type) does not resolve as a
     // directory, so the alias is the entry file require.resolve found.
     aliases[name] = pkg.main === undefined ? entry : root;
   }

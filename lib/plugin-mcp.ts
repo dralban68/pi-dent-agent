@@ -23,8 +23,6 @@ export interface PluginMcpSessionPlan {
 const MCP_DISABLED_ENTRY = "-builtin:mcp";
 
 // specs/plugin.md#mcp-servers
-// Why: the built-in MCP extension registers tools only once a server connects, so the inherited
-// sources may not name it yet.
 export function planPluginMcpSession(
   plugins: readonly PluginEntry[],
   inheritedSources: readonly string[],
@@ -115,8 +113,8 @@ export function createPluginMcpRegistrar(
   };
 }
 
-// specs/plugin.md#mcp-servers: the factory loads the host's MCP extension without loading
-// pi-dent-agent itself.
+// specs/plugin.md#mcp-servers. Why: a child or proxy session does not load pi-dent itself, so this
+// inline factory registers the plugin servers there.
 export function pluginMcpExtensionFactory(
   plugins: readonly PluginEntry[],
   reportDiagnostic: (diagnostic: Diagnostic) => void,

@@ -399,7 +399,7 @@ export default function (pi: ExtensionAPI) {
         const pluginMcpPlan = planPluginMcpSession(
           boot.plugins,
           sources,
-          // specs/plugin.md#mcp-servers
+          // specs/plugin.md#mcp-servers, specs/plugin-ui.md#tool-proxy
           settingsFor(host.cwd(), currentProjectTrusted).getExtensionPaths(),
           (message) => reportDiagnostic({ level: "warning", message }),
         );
@@ -744,6 +744,7 @@ export default function (pi: ExtensionAPI) {
       // The UI may already be gone at shutdown; no failure is reported (specs/agent-tool.md#usage).
     }
     taskDetail = undefined;
+    // Why: each step reports its own failure and the shutdown goes on, so a throwing step cannot leave a task run, a search continuation, or a schedule behind.
     const reportShutdown = (message: string): void => {
       ctx?.ui?.notify(message, "warning");
     };
