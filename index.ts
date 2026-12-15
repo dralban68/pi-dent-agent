@@ -45,6 +45,7 @@ import {
   PLUGIN_CATALOG_EVENT,
   PLUGIN_UI_CANCEL_TAG_EVENT,
   PLUGIN_UI_EXCLUDED_TOOLS,
+  PLUGIN_UI_TOOLS_EVENT,
   PluginUiController,
   type UiCallableTool,
 } from "./lib/plugin-ui.ts";
@@ -396,6 +397,7 @@ export default function (pi: ExtensionAPI) {
       activeToolNames: () => (typeof pi.getActiveTools === "function" ? pi.getActiveTools() : []),
       toolsAllow: () => scriptToolsAllow,
       reportWarning: (message) => reportDiagnostic({ level: "warning", message }),
+      emitPluginUiTools: (payload) => pi.events.emit(PLUGIN_UI_TOOLS_EVENT, payload),
       createProxy: () => {
         const host = currentHost;
         if (!host) return;
