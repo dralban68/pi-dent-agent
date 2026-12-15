@@ -12,7 +12,7 @@ import { AGENT_SESSION_MODE_LINE, USER_SESSION_MODE_LINE } from "../../lib/sessi
 /**
  * Main-session skill binding per specs/skill-tool.md#binding: with a
  * non-empty skill catalog the extension registers `Skill` and writes the
- * `available_skills` prompt section on every turn while `Skill` is active; with
+ * `available_skills` prompt section on every run whose active tools include `Skill`; with
  * an empty catalog it does neither. The handler writes custom prompt sections
  * in place and returns no replacement prompt (specs/session-tool.md#prompt-sections).
  * index.ts is loaded through jiti, as in test/plugins/slash-commands.test.ts.
