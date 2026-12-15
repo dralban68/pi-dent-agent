@@ -9,7 +9,7 @@ import { hostPackages, scriptImports } from "./bundled.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { type LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
 import { runScript, type ScriptRunHandle, type ScriptRunResult } from "./script-runner.ts";
-import { callBoundTool, toolCallFailure } from "./script-tool-calls.ts";
+import { callBoundTool } from "./script-tool-calls.ts";
 import { lookupPlugin } from "./plugin-catalog.ts";
 import { ScriptToolLog } from "./script-tool-log.ts";
 import { DEFAULT_TOOLS_ALLOW, selectTools, toolDeclarations } from "./script-tool-types.ts";
@@ -492,49 +492,55 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         const reportFailure = failureReporter(host, `pi-dent: Script ${row.taskId}: `);
         request.reportTermination = reportFailure.termination;
         // specs/script-tool.md#bound-tools: the callable tools are read once, after the checks of specs/script-tool.md#validation.
-        const selection = selectTools(ctx?.tools ?? [], deps.toolsAllow?.() ?? DEFAULT_TOOLS_ALLOW);
-        request.tools = {
-          names: selection.bound.map((tool) => tool.name),
-          declarations: toolDeclarations(selection),
-          call: async (name, args, callSignal) => {
-            const tool = selection.bound.find((candidate) => candidate.name === name);
-            if (tool === undefined || ctx === undefined)
-              return toolCallFailure("tool-unavailable", `tool ${name} is not bound`);
-            const callId = toolLog.start(name, args);
-            // specs/script-tool.md#tool-log: the row's count of the nested calls the run has started.
-            registry.amend(row, { toolCalls: toolLog.calls });
-            // specs/script-tool.md#tool-log: the run's settlement aborts the call, which is logged
-            // as aborted at that moment.
-            const onAbort = (): void => toolLog.abort(callId);
-            callSignal.addEventListener("abort", onAbort, { once: true });
-            try {
-              return await callBoundTool(
-                tool,
-                args,
-                async (toolName, toolArgs, options) => {
-                  try {
-                    const outcome = await ctx.executeTool(toolName, toolArgs, options);
-                    toolLog.settle(callId, {
-                      content: outcome.result.content,
-                      details: outcome.result.details,
-                      isError: outcome.isError,
-                    });
-                    return outcome;
-                  } catch (error) {
-                    toolLog.settle(callId, {
-                      content: [{ type: "text", text: errorMessage(error) }],
-                      isError: true,
-                    });
-                    throw error;
-                  }
-                },
-                callSignal,
-              );
-            } finally {
-              callSignal.removeEventListener("abort", onAbort);
-            }
-          },
-        };
+        if (ctx !== undefined) {
+          const context = ctx;
+          const selection = selectTools(
+            context.tools ?? [],
+            deps.toolsAllow?.() ?? DEFAULT_TOOLS_ALLOW,
+          );
+          request.tools = {
+            names: selection.bound.map((tool) => tool.name),
+            declarations: toolDeclarations(selection),
+            call: async (name, args, callSignal) => {
+              const tool = selection.bound.find((candidate) => candidate.name === name);
+              // Why: the runner rejects any name outside the bound tools before calling back (specs/script-tool.md#calling-tool).
+              if (tool === undefined) throw new Error(`Script: tool ${name} is not bound`);
+              const callId = toolLog.start(name, args);
+              // specs/script-tool.md#tool-log: the row's count of the nested calls the run has started.
+              registry.amend(row, { toolCalls: toolLog.calls });
+              // specs/script-tool.md#tool-log: the run's settlement aborts the call, which is logged
+              // as aborted at that moment.
+              const onAbort = (): void => toolLog.abort(callId);
+              callSignal.addEventListener("abort", onAbort, { once: true });
+              try {
+                return await callBoundTool(
+                  tool,
+                  args,
+                  async (toolName, toolArgs, options) => {
+                    try {
+                      const outcome = await context.executeTool(toolName, toolArgs, options);
+                      toolLog.settle(callId, {
+                        content: outcome.result.content,
+                        details: outcome.result.details,
+                        isError: outcome.isError,
+                      });
+                      return outcome;
+                    } catch (error) {
+                      toolLog.settle(callId, {
+                        content: [{ type: "text", text: errorMessage(error) }],
+                        isError: true,
+                      });
+                      throw error;
+                    }
+                  },
+                  callSignal,
+                );
+              } finally {
+                callSignal.removeEventListener("abort", onAbort);
+              }
+            },
+          };
+        }
         const extra = deps.extraEnv?.();
         if (extra !== undefined && Object.keys(extra).length > 0) request.extraEnv = extra;
         // specs/script-tool.md#timeout-delivery and specs/bash-tool.md#output-capture: a write

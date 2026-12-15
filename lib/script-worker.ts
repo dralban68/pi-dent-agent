@@ -230,9 +230,10 @@ const onToolResult = (message: unknown): void => {
     return;
   }
   const failure = isRecord(reply) && isRecord(reply.error) ? reply.error : {};
+  const code = typeof failure.code === "string" ? failure.code : "tool-error";
   const error: Error & { code?: string; server?: string } = Object.assign(
     new Error(String(failure.message ?? "tool call failed")),
-    typeof failure.code === "string" ? { code: failure.code } : {},
+    { code },
   );
   if (typeof failure.name === "string" && failure.name !== "Error") error.name = failure.name;
   if (typeof failure.server === "string") error.server = failure.server;
@@ -563,6 +564,7 @@ function jitiCompileError(exports: unknown): SyntaxError | undefined {
   const field = (key: string): string => String(Reflect.get(info, key) ?? "").trim();
   const where = `${field("filename")}:${field("line")}:${field("column")}`;
   const message = field("message");
+  // ast-grep-ignore: error-has-code-ts -- the script's parse error goes to the threw settlement, which the spec gives no code
   const error = new SyntaxError(`${message} (${where})`);
   error.stack = `SyntaxError: ${error.message}\n    at ${where}`;
   return error;

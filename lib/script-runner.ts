@@ -3,6 +3,7 @@ import { isMcpServerToolName } from "./mcp/names.ts";
 import type { ReturnValueRender } from "./script-render.ts";
 import { toolCallFailure, type ToolCallReply } from "./script-tool-calls.ts";
 import { toolDeclarations } from "./script-tool-types.ts";
+import type { UiReturnOutcome } from "./ui-payload.ts";
 import { applySessionTmp } from "./session-tmp.ts";
 import { killTreeWindows, prefixBytes, signalGroup } from "./tool-common.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
@@ -105,11 +106,6 @@ export interface ScriptRunRequest {
   stateWorkspaceRoot?: string;
   stateUserRoot?: string;
 }
-
-/** Pre-validated return outcome of a plugin UI call (specs/plugin-ui.md#ui-feed). */
-type UiReturnOutcome =
-  | { ok: true; json: string }
-  | { ok: false; error: string; code: "invalid-value" | "value-too-large" };
 
 /** The tool functions of a run (specs/script-tool.md#calling-tool). */
 export interface ScriptRunTools {
