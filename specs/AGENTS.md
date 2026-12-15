@@ -29,9 +29,9 @@ Each file is `<name>.md`; a tool spec (`<name>-tool.md`) links its resource spec
   object in an API answer) carries a `code`, a lowercase kebab-case string its spec lists; its
   `message` is for people. An error pi-dent passes on from another party (the operating system, a
   tool, a model provider) keeps the `code` it has, or none. Text that only a person or a model
-  reads (a notification, a diagnostic, a tool result's text) carries none; a tool spec decides
-  whether its results carry a `details.code`. A failure a spec has not yet coded is listed in that
-  spec's gaps.
+  reads (a notification, a diagnostic, a tool result's text) carries none; a tool result carries a
+  `details.code` only where its tool spec lists one. A failure a spec has not yet coded this way
+  is listed in that spec's gaps.
 - Lexicographic order compares strings by UTF-16 code unit, and an order a spec states without a
   collation is lexicographic, unless the spec names another collation.
 - A tool spec also registers `renderShell` where set.

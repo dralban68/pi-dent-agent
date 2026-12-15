@@ -265,7 +265,7 @@ test("a completion rejects when the registry's credentials lookup throws", async
 });
 
 // specs/extension-task-api.md#complete: a call made after the job's signal aborted rejects aborted.
-test("a completion called from the job's abort listener rejects aborted without reaching the main thread", async () => {
+test("a completion called after the job's signal aborted rejects aborted, with no model lookup", async () => {
   const h = await readyHarness();
   const { registry, calls } = models();
   h.modelRegistry = registry;

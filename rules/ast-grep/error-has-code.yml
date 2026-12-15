@@ -7,13 +7,14 @@ message: An Error whose failure a program receives carries no code. Build it wit
 note: >-
   specs/AGENTS.md, Differences: a failure a program receives carries a code. The worker builds
   every rejection of complete with codedError, which sets the code (and a detail when given).
-  The cancel reason is the one Error that is no rejection, and carries an ast-grep-ignore comment.
+  The cancel reason and the progress TypeErrors, which the spec has not coded yet, carry an
+  ast-grep-ignore comment.
 constraints:
   E:
     regex: ^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError)$
 rule:
   any:
-    - pattern: new $E($$$)
+    - pattern: new $E
     - pattern: $E($$$)
   not:
     all:
@@ -38,10 +39,11 @@ rule:
                         - has:
                             field: key
                             regex: "^code$"
-                        - not:
-                            has:
-                              field: value
-                              kind: undefined
+                        - has:
+                            field: value
+                            any:
+                              - kind: string
+                              - kind: identifier
           inside:
             stopBy: neighbor
             pattern: Object.assign($A, $B)
