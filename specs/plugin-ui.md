@@ -326,10 +326,13 @@ executes that definition in-process instead of through the proxy.
   `version` the number `1`, `id` and `namespace` the call's [`run`](#run) request fields verbatim,
   `cwd` the session's working directory, and `tools` an empty array. pi-dent reads `payload.tools`
   alone, once, as soon as the emission returns; a definition pushed later is not bound.
-- An entry of `payload.tools` is usable when it is an object with a string `name` and an `execute`
+- pi-dent MUST read each entry's `name`, `execute` and `prepareArguments` once, when it reads
+  `payload.tools`, and use those values for the whole call; a later change to the entry has no
+  effect. An entry is usable when it is an object whose `name` is a string and whose `execute` is a
   function. A usable entry whose `name` is the name of one of the call's proxied tools replaces that
-  proxied tool: a call `tools.<Name>(args)` validates `args` against the proxied tool's parameter
-  schema as the host reports it, then MUST invoke the entry's `execute` in-process, with the call's
+  proxied tool: a call `tools.<Name>(args)` passes `args` through the entry's `prepareArguments`
+  when that is a function, validates the result against the proxied tool's parameter schema as the
+  host reports it, then MUST invoke the entry's `execute` in-process, with the call's
   abort signal and the session's tool context, as a direct tool is invoked; it never enters the tool
   proxy, and the proxy does not start for it.
 - An entry whose `name` names no proxied tool of the call — a direct tool, a tool excluded by
@@ -337,10 +340,11 @@ executes that definition in-process instead of through the proxy.
   inactive tool, or a name the session does not have — MUST NOT be bound: the call's set of
   bound tools, `dent.toolTypes()`, and the unavailable tools stay as
   [tool functions](#tool-functions) states, and no warning names it.
-- A non-array `payload.tools`, an entry that is not usable, and a second entry of a name an earlier
-  entry supplied MUST each be skipped and reported as one `warning` through the host `notify` API
+- An emission that throws, a non-array `payload.tools`, an entry that is not usable, and a second
+  entry of a name an earlier entry supplied MUST each be skipped and reported as one `warning` through the host `notify` API
   ([config-file.md, diagnostics](config-file.md#diagnostics)), naming the event and the reason; the
-  call proceeds with the remaining entries.
+  call proceeds with the remaining entries, after a throwing emission with the entries pushed
+  before the throw.
 - A supplied tool's call registers task rows and carries host tags as a direct tool's does
   ([tool functions](#tool-functions)).
 
@@ -389,7 +393,7 @@ call settles with `ok: false` and an `error` naming the session shutdown.
 ## 7. Extension event seam {#extension-event-seam}
 
 Other extensions loaded in the same Pi instance MAY integrate with plugin UI script calls and the
-plugin catalog through four synchronous `pi.events` channels:
+plugin catalog through five synchronous `pi.events` channels:
 
 - `pi-dent:plugin-ui-run-override:v1` — emitted synchronously by `/dent-ui run` when the payload
   carries a string `check`, with `{ check, round?, sessionToolNames }`. A listener MAY set
