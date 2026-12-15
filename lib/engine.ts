@@ -37,13 +37,9 @@ import {
 import type { Api, AssistantMessage } from "@earendil-works/pi-ai";
 import type { Model } from "@earendil-works/pi-ai/compat";
 import { type AgentDefinition, type SkillEntry } from "./catalogs.ts";
+import { appendPluginContext, appendSkillCatalog } from "./prompt-sections.ts";
 import { resolveCwdParam } from "./cwd-param.ts";
-import {
-  type PluginEntry,
-  appendPluginContext,
-  LivePluginCatalog,
-  readFreshPluginCatalog,
-} from "./plugins.ts";
+import { type PluginEntry, LivePluginCatalog, readFreshPluginCatalog } from "./plugins.ts";
 import { planPluginMcpSession, pluginMcpExtensionFactory } from "./plugin-mcp.ts";
 import { type BootConfig, parseScript } from "./config.ts";
 import {
@@ -439,19 +435,6 @@ function applyPersistedLine(result: PersistedSession, line: string): void {
     const record = toAgentRecord(entry.data);
     if (record !== undefined) result.agent = record;
   }
-}
-
-/**
- * Append the `<available_skills>` injection to a system prompt after a blank
- * line (specs/skill-tool.md#binding); the prompt is returned unchanged for an
- * empty skill catalog.
- */
-export function appendSkillCatalog(prompt: string, skills: readonly SkillEntry[]): string {
-  if (skills.length === 0) return prompt;
-  const lines = skills
-    .map((skill) => `${skill.name} — ${skill.description.replace(/(?:\r\n|[\r\n])+/g, " ")}`)
-    .join("\n");
-  return `${prompt}\n\n<available_skills>\n${lines}\n</available_skills>`;
 }
 
 /**

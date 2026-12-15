@@ -550,19 +550,6 @@ export function readPluginReadme(root: string, diagnostics: Diagnostic[]): strin
   return readPluginText(root, README_FILE, diagnostics);
 }
 
-/**
- * Append each admitted plugin's context block, in the order given (specs/plugin.md#plugin-context):
- * one block per plugin with a context, each preceded by a blank line.
- */
-export function appendPluginContext(prompt: string, plugins: readonly PluginEntry[]): string {
-  let out = prompt;
-  for (const plugin of plugins) {
-    if (plugin.context === undefined) continue;
-    out += `\n\n<plugin_context plugin="${plugin.name}">\n${plugin.context}\n</plugin_context>`;
-  }
-  return out;
-}
-
 /** One plugin candidate (specs/plugin.md#plugin-inventory): a merged `plugins` entry and what discovery made of it. */
 export interface PluginCandidate {
   key: string;
