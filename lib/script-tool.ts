@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import { defineTool, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { ToolResult } from "./engine.ts";
-import type { ScriptTaskRow } from "./registry.ts";
+import { isRegistryNotLiveError, type ScriptTaskRow } from "./registry.ts";
 import { hostPackages, scriptImports } from "./bundled.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { type LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
@@ -16,6 +16,7 @@ import { DEFAULT_TOOLS_ALLOW, selectTools, toolDeclarations } from "./script-too
 import { type ReturnValueRender } from "./script-render.ts";
 import { renderCardCall } from "./tool-card.ts";
 import {
+  codedTextError,
   type BackgroundToolDeps,
   failureReporter,
   labelFallback,
@@ -403,6 +404,10 @@ export function makeScriptTool(deps: ScriptToolDeps) {
           toolCallId,
         });
       } catch (error) {
+        // specs/task-registry.md#ownership
+        if (isRegistryNotLiveError(error)) {
+          return codedTextError(error.code, `Script error: ${errorMessage(error)}`);
+        }
         return textError(`Script error: ${errorMessage(error)}`);
       }
       // specs/script-tool.md#timeout-delivery and specs/task-registry.md#cohorts

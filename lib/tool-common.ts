@@ -8,7 +8,8 @@ import { renderCardResult, type CardContext, type CardTheme } from "./tool-card.
 import { errorMessage, firstLine } from "./util.ts";
 
 /**
- * Task-tool helpers (specs/bash-tool.md and specs/script-tool.md): tool errors,
+ * Task-tool helpers (specs/bash-tool.md, specs/script-tool.md, and
+ * specs/task-tool.md): tool errors, the Task tool's coded error results,
  * process-tree termination, UTF-8 prefix bounds, progress entries, Script's
  * progress line splitter, the file-redirection lexical rule, and pre-start
  * rejections.
@@ -90,6 +91,20 @@ export function isFileRedirected(command: string): boolean {
 
 export function textError(message: string): ToolResult {
   return { content: [{ type: "text", text: message }], details: {}, isError: true };
+}
+
+/** A tool error whose `details` carries a code (specs/task-registry.md#ownership). */
+export function codedTextError(code: string, message: string): ToolResult {
+  return { content: [{ type: "text", text: message }], details: { code }, isError: true };
+}
+
+/** The codes a Task error result carries (specs/task-tool.md#registration, specs/task-tool.md#read, specs/task-tool.md#wait). */
+type TaskErrorCode = "invalid-arguments" | "task-not-found" | "result-unreadable" | "timed-out";
+
+export function taskError(code: TaskErrorCode, message: string, detail?: string): ToolResult {
+  const details: Record<string, unknown> = { code };
+  if (detail !== undefined) details.detail = detail;
+  return { content: [{ type: "text", text: message }], details, isError: true };
 }
 
 /**

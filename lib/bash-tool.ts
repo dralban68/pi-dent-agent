@@ -8,12 +8,13 @@ import { defineTool, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import type { ToolResult } from "./engine.ts";
 import type { HostSession } from "./host.ts";
-import type { BashTaskRow } from "./registry.ts";
+import { isRegistryNotLiveError, type BashTaskRow } from "./registry.ts";
 import type { BashSettings } from "./settings.ts";
 export { readBashSettings, type BashSettings } from "./settings.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { renderCardCall } from "./tool-card.ts";
 import {
+  codedTextError,
   type BackgroundToolDeps,
   failureReporter,
   isFileRedirected,
@@ -725,6 +726,10 @@ export function makeBashTool(deps: BashToolDeps) {
           toolCallId,
         });
       } catch (error) {
+        // specs/task-registry.md#ownership
+        if (isRegistryNotLiveError(error)) {
+          return codedTextError(error.code, `Bash error: ${errorMessage(error)}`);
+        }
         return textError(`Bash error: ${errorMessage(error)}`);
       }
       // A specs/bash-tool.md#validation failure is a pre-start rejection: the row is consumed and

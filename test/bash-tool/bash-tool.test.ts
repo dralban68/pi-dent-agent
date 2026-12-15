@@ -98,6 +98,23 @@ test("schema: a command without a non-white-space character is a schema rejectio
   assert.equal(Value.Check(bashParameterSchema, { command: 7 }), false);
 });
 
+test("a call into a task registry that is not live fails with code registry-not-live (specs/task-registry.md#ownership)", async () => {
+  const f = makeFixture();
+  try {
+    f.registry.end();
+    const result = await call(f, { command: "true" });
+    assert.equal(result.isError, true);
+    assert.equal(
+      textOf(result),
+      "Bash error: task registry is not live: the owning session has ended",
+    );
+    assert.deepEqual(detailsOf(result), { code: "registry-not-live" });
+    assert.equal(f.registry.list().length, 0, "no row is registered");
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("description: names Bash and carries the &/nohup sentence verbatim", () => {
   const tool = makeBashTool(makeFixture().deps);
   assert.equal(tool.name, "Bash");
