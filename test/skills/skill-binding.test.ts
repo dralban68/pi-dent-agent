@@ -1,11 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  DispatchEngine,
-  appendSkillCatalog,
-  type BootSnapshot,
-  type DispatchPlan,
-} from "../../lib/engine.ts";
+import { DispatchEngine, type BootSnapshot, type DispatchPlan } from "../../lib/engine.ts";
+import { appendSkillCatalog } from "../../lib/prompt-sections.ts";
 import { engineDeps } from "../support/engine-deps.ts";
 import type { SkillEntry } from "../../lib/catalogs.ts";
 import type { HostSession } from "../../lib/host.ts";

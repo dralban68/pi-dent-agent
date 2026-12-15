@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appendSkillCatalog, buildChildSystemPrompt } from "../../lib/engine.ts";
+import { buildChildSystemPrompt } from "../../lib/engine.ts";
+import { appendPluginContext, appendSkillCatalog } from "../../lib/prompt-sections.ts";
 import { AGENT_SESSION_MODE_LINE } from "../../lib/session-kind.ts";
 import type { SkillEntry } from "../../lib/catalogs.ts";
 import type { BootConfig } from "../../lib/config.ts";
-import { appendPluginContext, type PluginEntry } from "../../lib/plugins.ts";
+import type { PluginEntry } from "../../lib/plugins.ts";
 
 /**
  * Plugin context placement per specs/plugin.md#plugin-context: the child system prompt

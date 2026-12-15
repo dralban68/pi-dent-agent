@@ -35,7 +35,7 @@ export function deactivateWithoutUi(
 }
 
 /** The normative system prompt mode line for a session kind (specs/session-tool.md#prompt-mode). */
-function sessionModeLine(kind: SessionKind): string {
+export function sessionModeLine(kind: SessionKind): string {
   return kind === "user" ? USER_SESSION_MODE_LINE : AGENT_SESSION_MODE_LINE;
 }
 

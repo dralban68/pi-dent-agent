@@ -20,8 +20,8 @@ import {
   closeMainSessionDir,
   openMainSessionDir,
   retentionSweep,
-  appendSkillCatalog,
 } from "./lib/engine.ts";
+import { writeMainPromptSections } from "./lib/prompt-sections.ts";
 import type { HostSession } from "./lib/host.ts";
 import {
   extractChangedFiles,
@@ -33,12 +33,7 @@ import { registerReadErrorHint } from "./lib/output-file.ts";
 import { runFleetCommand } from "./lib/fleet-command.ts";
 import { recapRuntime } from "./lib/recap.ts";
 import { renderRecapEntry } from "./lib/recap-render.ts";
-import {
-  appendPluginContext,
-  LivePluginCatalog,
-  readFreshPluginCatalog,
-  renderPluginCommand,
-} from "./lib/plugins.ts";
+import { LivePluginCatalog, readFreshPluginCatalog, renderPluginCommand } from "./lib/plugins.ts";
 import {
   createPluginMcpRegistrar,
   planPluginMcpSession,
@@ -90,7 +85,6 @@ import {
 import {
   type SessionKind,
   SESSION_KIND_ENV,
-  appendSessionMode,
   deactivateWithoutUi,
   sessionKindForMain,
 } from "./lib/session-kind.ts";
@@ -942,22 +936,17 @@ export default function (pi: ExtensionAPI) {
       ledger: { holder: ledgerHolder },
     }),
   );
-  // The main session binds `Skill` and carries the skill catalog like any
-  // child whose tool cap includes it, clearing the host's own skill list on
-  // every turn (specs/skill-tool.md#binding). Plugin context blocks follow the
-  // skill catalog on every turn (specs/plugin.md#plugin-context).
+  // Binds `Skill` and writes the main session's custom prompt sections on every
+  // turn, never a replacement prompt (specs/session-tool.md#prompt-sections;
+  // specs/skill-tool.md#binding; specs/plugin.md#plugin-context).
   if (boot.skills.length > 0) registerOwnedTool(makeSkillTool(boot));
   pi.on("before_agent_start", async (event, ctx) => {
     if (event.systemPromptOptions?.skills) event.systemPromptOptions.skills.length = 0;
-    const basePrompt = event.systemPrompt;
-    const withSkills =
-      boot.skills.length > 0 && pi.getActiveTools().includes("Skill")
-        ? appendSkillCatalog(basePrompt, boot.skills)
-        : basePrompt;
-    const withPlugins = appendPluginContext(withSkills, boot.plugins);
-    const kind = ctx?.hasUI === undefined ? currentSessionKind : sessionKindForMain(ctx.hasUI);
-    const systemPrompt = kind === undefined ? withPlugins : appendSessionMode(withPlugins, kind);
-    return systemPrompt === basePrompt ? undefined : { systemPrompt };
+    writeMainPromptSections((event.systemPromptOptions.sections ??= {}), {
+      skills: pi.getActiveTools().includes("Skill") ? boot.skills : undefined,
+      plugins: boot.plugins,
+      kind: ctx?.hasUI === undefined ? currentSessionKind : sessionKindForMain(ctx.hasUI),
+    });
   });
   pi.registerTool(
     makeScriptTool({

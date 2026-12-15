@@ -7,13 +7,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { USER_SESSION_MODE_LINE } from "../../lib/session-kind.ts";
 
 /**
  * Main-session skill binding per specs/skill-tool.md#binding: with a
- * non-empty skill catalog the extension registers `Skill` and appends the
- * `<available_skills>` injection to the system prompt on every turn while
- * `Skill` is active; with an empty catalog it does neither. index.ts is
- * loaded through jiti, as in test/plugins/slash-commands.test.ts.
+ * non-empty skill catalog the extension registers `Skill` and writes the
+ * `available_skills` prompt section on every turn while `Skill` is active; with
+ * an empty catalog it does neither. The handler writes custom prompt sections
+ * in place and returns no replacement prompt (specs/session-tool.md#prompt-sections).
+ * index.ts is loaded through jiti, as in test/plugins/slash-commands.test.ts.
  */
 
 const realTmp = tmpdir();
@@ -27,6 +29,25 @@ const factory = (
 ).default;
 
 type Handler = (event?: unknown, ctx?: unknown) => unknown;
+
+interface PromptEvent {
+  systemPrompt: string;
+  systemPromptOptions: { skills: Array<{ name: string }>; sections?: Record<string, string> };
+}
+
+/** A before_agent_start event whose prompt sections start as given (absent when omitted). */
+function promptEvent(sections?: Record<string, string>): PromptEvent {
+  const systemPromptOptions: PromptEvent["systemPromptOptions"] = { skills: [] };
+  if (sections !== undefined) systemPromptOptions.sections = sections;
+  return { systemPrompt: "Base", systemPromptOptions };
+}
+
+/** The event's custom sections, which the handler must have created. */
+function sectionsOf(event: PromptEvent): Record<string, string> {
+  const sections = event.systemPromptOptions.sections;
+  assert.ok(sections !== undefined, "the handler leaves a sections map");
+  return sections;
+}
 
 interface StubPi {
   pi: ExtensionAPI;
@@ -102,7 +123,7 @@ function clearBootWindow(stub: StubPi): void {
   for (const handler of stub.handlers.get("session_shutdown") ?? []) handler({ reason: "reload" });
 }
 
-test("a non-empty skill catalog registers Skill and injects the catalog while Skill is active", async () => {
+test("a non-empty skill catalog registers Skill and writes available_skills while Skill is active", async () => {
   const restore = makeProject({ alpha: "first skill", beta: "second skill" });
   const stub = makeStubPi();
   try {
@@ -112,24 +133,23 @@ test("a non-empty skill catalog registers Skill and injects the catalog while Sk
     assert.ok(inject, "a before_agent_start handler is registered");
 
     stub.active = ["read", "Skill"];
-    assert.deepEqual(await inject({ systemPrompt: "Base" }), {
-      systemPrompt:
-        "Base\n\n<available_skills>\nalpha — first skill\nbeta — second skill\n</available_skills>",
-    });
+    const active = promptEvent();
+    assert.equal(await inject(active), undefined, "the handler returns no replacement prompt");
+    assert.equal(active.systemPrompt, "Base", "the system prompt is not replaced");
+    assert.deepEqual(Object.keys(sectionsOf(active)), ["available_skills"]);
+    assert.equal(sectionsOf(active).available_skills, "alpha — first skill\nbeta — second skill");
 
     stub.active = ["read"];
-    assert.equal(
-      await inject({ systemPrompt: "Base" }),
-      undefined,
-      "no injection when Skill is not active",
-    );
+    const inactive = promptEvent();
+    assert.equal(await inject(inactive), undefined);
+    assert.deepEqual(sectionsOf(inactive), {}, "no available_skills when Skill is not active");
   } finally {
     clearBootWindow(stub);
     restore();
   }
 });
 
-test("plugin context follows the skill catalog, and is appended whether or not Skill is active", async () => {
+test("plugins follows available_skills, and is written whether or not Skill is active", async () => {
   const restore = makeProject({ beta: "a skill" }, "Alpha rules.\n");
   const stub = makeStubPi();
   try {
@@ -137,22 +157,25 @@ test("plugin context follows the skill catalog, and is appended whether or not S
     const handlers = stub.handlers.get("before_agent_start") ?? [];
     assert.equal(handlers.length, 1);
     const [inject] = handlers;
-    const block = '\n\n<plugin_context plugin="alpha">\nAlpha rules.\n</plugin_context>';
+    const plugins = '<plugin_context plugin="alpha">\nAlpha rules.\n</plugin_context>';
     stub.active = ["Skill"];
-    assert.deepEqual(await inject?.({ systemPrompt: "Base" }), {
-      systemPrompt: `Base\n\n<available_skills>\nbeta — a skill\n</available_skills>${block}`,
-    });
+    const withSkill = promptEvent();
+    assert.equal(await inject?.(withSkill), undefined);
+    assert.deepEqual(Object.keys(sectionsOf(withSkill)), ["available_skills", "plugins"]);
+    assert.equal(sectionsOf(withSkill).available_skills, "beta — a skill");
+    assert.equal(sectionsOf(withSkill).plugins, plugins);
     stub.active = ["read"];
-    assert.deepEqual(await inject?.({ systemPrompt: "Base" }), {
-      systemPrompt: `Base${block}`,
-    });
+    const withoutSkill = promptEvent();
+    assert.equal(await inject?.(withoutSkill), undefined);
+    assert.deepEqual(Object.keys(sectionsOf(withoutSkill)), ["plugins"]);
+    assert.equal(sectionsOf(withoutSkill).plugins, plugins);
   } finally {
     clearBootWindow(stub);
     restore();
   }
 });
 
-test("plugin context with an empty skill catalog: no Skill, context still appended", async () => {
+test("plugin context with an empty skill catalog: no Skill, plugins still written", async () => {
   const restore = makeProject({}, "Alpha rules.");
   const stub = makeStubPi();
   try {
@@ -160,16 +183,89 @@ test("plugin context with an empty skill catalog: no Skill, context still append
     assert.equal(stub.tools.includes("Skill"), false);
     const [inject] = stub.handlers.get("before_agent_start") ?? [];
     assert.ok(inject, "a before_agent_start handler is registered");
-    assert.deepEqual(await inject({ systemPrompt: "Base" }), {
-      systemPrompt: 'Base\n\n<plugin_context plugin="alpha">\nAlpha rules.\n</plugin_context>',
-    });
+    const event = promptEvent();
+    assert.equal(await inject(event), undefined);
+    assert.deepEqual(Object.keys(sectionsOf(event)), ["plugins"]);
+    assert.equal(
+      sectionsOf(event).plugins,
+      '<plugin_context plugin="alpha">\nAlpha rules.\n</plugin_context>',
+    );
   } finally {
     clearBootWindow(stub);
     restore();
   }
 });
 
-test("an empty skill catalog registers no Skill, injects no catalog, and clears host skills", async () => {
+test("no plugin context writes no plugins section", async () => {
+  const restore = makeProject({ alpha: "first skill" });
+  const stub = makeStubPi();
+  try {
+    await factory(stub.pi);
+    const [inject] = stub.handlers.get("before_agent_start") ?? [];
+    stub.active = ["Skill"];
+    const event = promptEvent();
+    assert.equal(await inject?.(event), undefined);
+    assert.deepEqual(Object.keys(sectionsOf(event)), ["available_skills"]);
+  } finally {
+    clearBootWindow(stub);
+    restore();
+  }
+});
+
+test("a session_mode section is written only when the session kind is known", async () => {
+  const restore = makeProject({});
+  const stub = makeStubPi();
+  try {
+    await factory(stub.pi);
+    const [inject] = stub.handlers.get("before_agent_start") ?? [];
+    const event = promptEvent();
+    assert.equal(await inject?.(event, { hasUI: true }), undefined);
+    assert.deepEqual(sectionsOf(event), { session_mode: USER_SESSION_MODE_LINE });
+  } finally {
+    clearBootWindow(stub);
+    restore();
+  }
+});
+
+test("a stale available_skills, plugins or session_mode from an earlier turn is removed", async () => {
+  const restore = makeProject({});
+  const stub = makeStubPi();
+  try {
+    await factory(stub.pi);
+    const [inject] = stub.handlers.get("before_agent_start") ?? [];
+    stub.active = ["read"];
+    const event = promptEvent({
+      available_skills: "stale — skill",
+      plugins: '<plugin_context plugin="old">\n</plugin_context>',
+      session_mode: "stale mode",
+    });
+    assert.equal(await inject?.(event), undefined);
+    assert.deepEqual(sectionsOf(event), {});
+  } finally {
+    clearBootWindow(stub);
+    restore();
+  }
+});
+
+test("a foreign section another extension set is left untouched, in its position", async () => {
+  const restore = makeProject({ alpha: "first skill" });
+  const stub = makeStubPi();
+  try {
+    await factory(stub.pi);
+    const [inject] = stub.handlers.get("before_agent_start") ?? [];
+    stub.active = ["Skill"];
+    const event = promptEvent({ codemode: "CODE RULES", available_skills: "stale" });
+    assert.equal(await inject?.(event), undefined);
+    assert.deepEqual(Object.keys(sectionsOf(event)), ["codemode", "available_skills"]);
+    assert.equal(sectionsOf(event).codemode, "CODE RULES");
+    assert.equal(sectionsOf(event).available_skills, "alpha — first skill");
+  } finally {
+    clearBootWindow(stub);
+    restore();
+  }
+});
+
+test("an empty skill catalog registers no Skill, writes no catalog, and clears host skills", async () => {
   const restore = makeProject({});
   const stub = makeStubPi();
   try {
@@ -178,29 +274,23 @@ test("an empty skill catalog registers no Skill, injects no catalog, and clears 
     const handlers = stub.handlers.get("before_agent_start") ?? [];
     assert.ok(handlers.length > 0, "a before_agent_start handler clears host skills");
     stub.active = ["read", "Skill"];
-    const systemPromptOptions = {
-      skills: [{ name: "host-skill", description: "from host", filePath: "/host/SKILL.md" }],
-    };
-    const event = {
-      systemPromptOptions,
-      get systemPrompt() {
-        return systemPromptOptions.skills.length > 0 ? "Base\n\n<skills>host</skills>" : "Base";
-      },
-    };
+    const event = promptEvent();
+    event.systemPromptOptions.skills = [{ name: "host-skill" }];
     for (const handler of handlers) {
       const result = await handler(event, {
         sessionManager: { getBranch: () => [] },
       });
       assert.equal(result, undefined);
     }
-    assert.deepEqual(systemPromptOptions.skills, [], "host skills are cleared");
+    assert.deepEqual(event.systemPromptOptions.skills, [], "host skills are cleared");
+    assert.deepEqual(sectionsOf(event), {});
   } finally {
     clearBootWindow(stub);
     restore();
   }
 });
 
-test("host skills are cleared before rendering the main-session prompt when the catalog is non-empty", async () => {
+test("host skills are cleared before writing the main-session sections when the catalog is non-empty", async () => {
   const restore = makeProject({ alpha: "first skill" });
   const stub = makeStubPi();
   try {
@@ -208,20 +298,11 @@ test("host skills are cleared before rendering the main-session prompt when the 
     const [inject] = stub.handlers.get("before_agent_start") ?? [];
     assert.ok(inject, "a before_agent_start handler is registered");
     stub.active = ["read", "Skill"];
-    const systemPromptOptions = {
-      skills: [{ name: "host-skill", description: "from host", filePath: "/host/SKILL.md" }],
-    };
-    const event = {
-      systemPromptOptions,
-      get systemPrompt() {
-        return systemPromptOptions.skills.length > 0 ? "Base\n\n<skills>host</skills>" : "Base";
-      },
-    };
-    const result = await inject(event);
-    assert.deepEqual(systemPromptOptions.skills, [], "host skills are cleared");
-    assert.deepEqual(result, {
-      systemPrompt: "Base\n\n<available_skills>\nalpha — first skill\n</available_skills>",
-    });
+    const event = promptEvent();
+    event.systemPromptOptions.skills = [{ name: "host-skill" }];
+    assert.equal(await inject(event), undefined);
+    assert.deepEqual(event.systemPromptOptions.skills, [], "host skills are cleared");
+    assert.deepEqual(sectionsOf(event), { available_skills: "alpha — first skill" });
   } finally {
     clearBootWindow(stub);
     restore();
