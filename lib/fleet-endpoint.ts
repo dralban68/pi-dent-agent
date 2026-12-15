@@ -7,13 +7,12 @@ export interface FleetEndpointHost {
   notify?: ((message: string) => void) | undefined;
 }
 
-/** Show a warning to a session; a host that cannot notify reports nothing. */
 export function notifyEndpoint(endpoint: FleetEndpointHost, message: string): void {
   try {
     endpoint.notify?.(message);
     // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed host notify
   } catch {
-    // A failed host notify call reports nothing (the nothing-silent exemption of specs/AGENTS.md).
+    // Why: a failed host notify call reports nothing: the nothing-silent exemption of specs/AGENTS.md.
   }
 }
 
@@ -35,7 +34,6 @@ function reportToSession(endpoint: FleetEndpointHost, text: string): void {
  * and is reported once per run of throws, to that session (specs/session-store.md#session-records).
  */
 export class EndpointIdleReads {
-  /** Sessions whose `isIdle` read failed and was reported, until a read succeeds. */
   private readonly failed = new Set<string>();
 
   read(endpoint: FleetEndpointHost): boolean {

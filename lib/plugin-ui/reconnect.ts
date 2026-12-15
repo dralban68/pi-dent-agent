@@ -8,7 +8,6 @@ type McpCommand = NonNullable<ReturnType<Runner["getCommand"]>>;
 type ServerStatus = { label: string; description?: string | undefined };
 interface Attempt {
   failure?: string;
-  /** Set once the attempt ended, so a later waiter may decide on its outcome. */
   done?: boolean;
 }
 
@@ -16,13 +15,13 @@ const STATUS_POLL_MS = 200;
 /** The longest a registered MCP call's status read may take (specs/plugin-ui.md#tool-functions). */
 const STATUS_READ_MS = 1_000;
 
-/** Whether a label's `mcp__<label>__` prefix leaves a tool name it alone explains. */
+/** specs/plugin-ui.md#tool-proxy. */
 function namesTool(label: string, name: string): boolean {
   const normalised = label.replace(/[^A-Za-z0-9_]/g, "_");
-  // A replaced name ending in `_` hides where the label's own tail stops and a tool name begins.
+  // specs/plugin-ui.md#tool-proxy
   if (normalised.endsWith("_")) return false;
   const prefix = `mcp__${normalised}__`;
-  // `__` in the remainder means a longer server name continues past this label.
+  // specs/plugin-ui.md#tool-proxy
   return name.startsWith(prefix) && !name.slice(prefix.length).includes("__");
 }
 
@@ -32,13 +31,14 @@ function owningServer(
   owner: string | null | undefined,
 ): ServerStatus | undefined {
   if (owner === null) return undefined;
-  // Pi's 64-character names with a hash suffix can truncate the server segment itself.
+  // specs/plugin-ui.md#tool-proxy: a name of exactly 64 characters so ending can have lost the end
+  // of its server segment.
   if (owner === undefined && name.length === 64 && /_[0-9a-f]{8}$/.test(name)) return undefined;
   const matches = servers.filter(({ label }) =>
     owner === undefined ? namesTool(label, name) : label === owner,
   );
-  // The tool has no owner unless exactly one server meets the three conditions
-  // (specs/plugin-ui.md#tool-proxy).
+  // specs/plugin-ui.md#tool-proxy: the tool has no owner unless exactly one server meets the
+  // three conditions.
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -48,7 +48,7 @@ function needsReconnect(server: ServerStatus): boolean {
   );
 }
 
-// Only return known categories and status codes: the error can include URLs, headers or stdio stderr.
+// specs/plugin-ui.md#tool-functions
 function reconnectFailure(message: string): string {
   const status = /\bMCP HTTP request failed with status ([45]\d\d)\b/.exec(message)?.[1];
   if (status) return `server returned HTTP ${status}`;
@@ -84,7 +84,7 @@ export class ProxyMcpRegistration {
     deadline: number,
   ): Promise<void> {
     let attempt: Attempt | undefined;
-    // The label once a status read named it: a reconnect empties the cache of its server.
+    // Why: a reconnect empties the cache of its server, so the label a status read named is kept.
     let named: string | undefined;
     const waiting = () => !signal.aborted && performance.now() < deadline;
     const find = (expired: boolean) => {
@@ -121,7 +121,7 @@ export class ProxyMcpRegistration {
       if (rejection !== undefined) return { ...known, rejection };
       if (!waiting()) return known;
       this.refreshStatus();
-      // A reconnect clears the cached status of its server until the read that follows lands.
+      // Why: a reconnect clears the cached status of its server until the read that follows lands.
       const current = owningServer(this.servers, tool, owner);
       if (current === undefined) return known;
       server = current.label;
@@ -141,10 +141,7 @@ export class ProxyMcpRegistration {
     };
   }
 
-  /**
-   * The rejection of a tool whose owning server needs sign-in or has failed, its message free of the
-   * server's own output; `outcome` completes `tool "<name>" `.
-   */
+  /** specs/plugin-ui.md#tool-functions: `outcome` completes `tool "<name>" `. */
   private statusRejection(
     tool: string,
     server: ServerStatus,
@@ -212,8 +209,8 @@ export class ProxyMcpRegistration {
   }
 
   private async readStatus(command: McpCommand): Promise<void> {
-    // In headless pi, bare /mcp only reports status after startup's shared `pending` settles.
-    // Do not dispatch reconnect (which awaits the same promise) while startup is pending.
+    // Why: in headless pi, bare /mcp only reports status after startup's shared `pending` settles,
+    // so do not dispatch reconnect (which awaits the same promise) while startup is pending.
     if (!this.startupReady) {
       await command.handler("", this.runner.createCommandContext());
       this.startupReady = true;
@@ -233,8 +230,8 @@ export class ProxyMcpRegistration {
     if (shared) return shared;
     if (!needsReconnect(candidate)) return undefined;
 
-    // Completions are synchronous in the pinned builtin. Revalidate an actionable cached state:
-    // a turn or extension may have started a connection since the last shared probe.
+    // Why: completions are synchronous in the pinned builtin, and a turn or extension may have
+    // started a connection since the last shared probe, so revalidate the cached state.
     const current = command.getArgumentCompletions?.("reconnect ");
     this.servers = Array.isArray(current) ? current : [];
     this.probeAfter = performance.now() + STATUS_POLL_MS;
@@ -267,7 +264,7 @@ export class ProxyMcpRegistration {
     } catch (error) {
       attempt.failure = reconnectFailure(errorMessage(error));
     } finally {
-      // Don't let a later call act on the state from before this reconnect.
+      // Why: a later call must not act on the state from before this reconnect.
       this.servers = this.servers.filter(({ label }) => label !== server);
       this.probeAfter = 0;
       this.inFlight.delete(server);

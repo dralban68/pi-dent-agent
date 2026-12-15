@@ -4,7 +4,7 @@ import { errorMessage } from "../../util.ts";
 
 let modelRuntimePromise: Promise<ModelRuntime> | undefined;
 
-/** Live model runtime shared with the main session's settings and credentials. */
+/** specs/agent-tool.md#child-session. */
 export function sharedModelRuntime(): Promise<ModelRuntime> {
   if (!modelRuntimePromise) {
     modelRuntimePromise = ModelRuntime.create({ refreshOnCreate: false }).catch(
@@ -17,13 +17,8 @@ export function sharedModelRuntime(): Promise<ModelRuntime> {
   return modelRuntimePromise;
 }
 
-/**
- * The extension providers dispatches copied into the shared runtime, by provider ID:
- * the dispatching session's value and what the runtime stored for it.
- */
 const copiedProviders = new Map<string, { source: unknown; installed: unknown }>();
 
-/** What `runtime` holds for provider `id` as an extension provider. */
 function installedProvider(runtime: ModelRuntime, id: string): unknown {
   return runtime.getRegisteredNativeProvider(id) ?? runtime.getRegisteredProviderConfig(id);
 }
@@ -43,14 +38,14 @@ export function syncExtensionProviders(
     current.add(id);
     const source = provider.kind === "native" ? provider.provider : provider.config;
     const installed = installedProvider(runtime, id);
-    // A nested dispatch reads the shared runtime itself.
+    // Why: a nested dispatch reads the shared runtime itself, so its providers are already installed.
     if (installed === source) continue;
     const copied = copiedProviders.get(id);
     if (copied?.source === source && copied.installed === installed) continue;
     try {
       if (provider.kind === "native") runtime.registerNativeProvider(provider.provider);
       else {
-        // A registration merges over the previous one; the copy replaces it whole.
+        // Why: a provider registration merges over the previous one, so replacing one needs an unregister first.
         if (runtime.getRegisteredProviderConfig(id) !== undefined) runtime.unregisterProvider(id);
         runtime.registerProvider(id, provider.config);
       }
@@ -63,7 +58,7 @@ export function syncExtensionProviders(
   for (const [id, copied] of copiedProviders) {
     if (current.has(id)) continue;
     copiedProviders.delete(id);
-    // An inherited extension that registered the provider since keeps it.
+    // specs/agent-tool.md#child-session
     if (installedProvider(runtime, id) === copied.installed) runtime.unregisterProvider(id);
   }
 }
