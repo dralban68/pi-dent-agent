@@ -1,0 +1,15 @@
+/** The tool's `promptGuidelines` (specs/fleet-tool.md#prompt-guidelines). */
+const FLEET_PROMPT_GUIDELINES: readonly string[] = [
+  "Stay in your working folder (your cwd and its worktrees): read, write, run commands, and dispatch agents only there; never change files or Git state in another session's folder or another repository, even when a task names the path.",
+  "For work outside your working folder, `Fleet` `list` the sessions and `send` the work to the session whose cwd owns that folder, or `query` it to ask; when no session owns it, ask the user.",
+  "Before changing files or Git state that other sessions may share, `Fleet` `list` the sessions of this repository and coordinate with those whose work overlaps.",
+];
+
+/** The tool's `promptSnippet` and `promptGuidelines` (specs/fleet-tool.md#prompt-guidelines). */
+export function fleetPromptTexts(): { promptSnippet: string; promptGuidelines: string[] } {
+  return {
+    promptSnippet:
+      "List, message, query, or check delivery status across local sessions and your agents",
+    promptGuidelines: [...FLEET_PROMPT_GUIDELINES],
+  };
+}
