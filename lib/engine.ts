@@ -1,9 +1,5 @@
 /**
- * Dispatch engine per specs/agent-tool.md: frozen dispatch plans, in-process
- * SDK child sessions, bounded caller-owned recovery, in-place continuation,
- * liveness deadlines, cooperative cancellation, result spill, and observation.
- *
- * The parts live under `lib/agent/`: child tool and extension inheritance, the boot snapshot,
+ * specs/agent-tool.md. The parts live under `lib/agent/`: child tool and extension inheritance, the boot snapshot,
  * session retention, and attempt classification.
  */
 
@@ -152,7 +148,6 @@ import {
   retentionSweep,
 } from "./agent/retention.ts";
 
-/** The facade keeps the surface it had before the split: every export, signature, and default. */
 export { classifyAttempt, readBootSnapshot };
 export type {
   AttemptOutcome,
@@ -219,16 +214,14 @@ export interface DispatchCall {
   params: AgentToolParams;
   signal?: AbortSignal | undefined;
   onUpdate?: UpdateCallback | undefined;
-  /** Undefined when no live main session exists: the dispatch has no tool cap (specs/agent-tool.md#tools). */
+  /** specs/agent-tool.md#tools */
   host: HostSession | undefined;
   cohortId: string;
   /**
-   * Restricted plan tool cap (Fleet `query` children, specs/fleet-tool.md#query):
-   * the exact tools the child binds; dispatch authority still comes from the
-   * host tool cap.
+   * Restricted plan tool cap (Fleet `query` children, specs/fleet-tool.md#query).
    */
   planToolCap?: string[] | undefined;
-  /** Set only by the Fleet `query` path: its attempt never waits for running rows (specs/agent-tool.md#child-session). */
+  /** Set only by the Fleet `query` path (specs/agent-tool.md#child-session). */
   fleetQuery?: boolean | undefined;
 }
 
@@ -251,7 +244,7 @@ export interface ExecutionSnapshot {
   readonly sessionFile: string | undefined;
   readonly agentsDir: string;
   readonly compaction: CompactionSettings | undefined;
-  /** The extension sources the child loads, and the tools they provide (specs/agent-tool.md#tools). */
+  /** specs/agent-tool.md#tools */
   readonly extensions: InheritedExtensions;
 }
 
@@ -263,22 +256,22 @@ export interface DispatchPlan {
   skills: readonly SkillEntry[];
   readonly model: Model<Api>;
   readonly modelLabel: string;
-  /** The effective thinking level: the selection of thinking precedence. */
+  /** specs/agent-tool.md#model-thinking */
   readonly thinking?: ThinkingLevel | undefined;
-  /** The level the child starts at: a resume's clamped run level, else `thinking` (specs/agent-tool.md#model-thinking). */
+  /** specs/agent-tool.md#model-thinking */
   readonly runLevel?: ThinkingLevel | undefined;
-  /** The child's project trust, for its settings reads (specs/agent-tool.md#child-session). */
+  /** specs/agent-tool.md#child-session */
   readonly projectTrusted: boolean;
   readonly modelSource: "call" | "agent" | "persisted" | "inherited";
   readonly previousModel?: string | undefined;
-  /** The agent record the dispatch appends to its session file (specs/agent-tool.md#resume). */
+  /** specs/agent-tool.md#resume */
   readonly agentRecord: AgentRecord;
   readonly sessionPolicy:
     | { readonly kind: "persistent" }
     | {
         readonly kind: "resume";
         readonly resume: string;
-        /** Persisted facts read at plan time, before the dispatch appends anything (specs/agent-tool.md#resume). */
+        /** specs/agent-tool.md#resume */
         readonly persistedModel?: { readonly provider: string; readonly id: string } | undefined;
         readonly persistedThinking?: ThinkingLevel | undefined;
         readonly persistedAgent?: AgentRecord | undefined;
@@ -287,7 +280,6 @@ export interface DispatchPlan {
   readonly descriptor: Descriptor;
 }
 
-/** Session files held by a running dispatch, shared across every engine (per resolved path). */
 const inFlightSessions = new Set<string>();
 
 function planError(code: PlanFailureCode, message: string): PlanError {
@@ -298,16 +290,14 @@ function planError(code: PlanFailureCode, message: string): PlanError {
 const QUERY_READ_ONLY_TOOLS: readonly string[] = ["read", "grep", "find", "ls"];
 
 /**
- * The Fleet `query` child's tool cap: exactly the read-only tools present in
- * the target session's tool cap (specs/fleet-tool.md#query).
+ * specs/fleet-tool.md#query
  */
 export function queryToolCap(targetTools: readonly string[]): string[] {
   return QUERY_READ_ONLY_TOOLS.filter((name) => targetTools.includes(name));
 }
 
 /**
- * The context occupancy a just-ended child assistant message leaves (specs/task.md#task-tree-widget): unknown, `used` 0,
- * for an aborted or failed message or one without a positive token total; the child model's capacity beside it.
+ * specs/task.md#task-tree-widget
  */
 export function contextOccupancy(
   message: AssistantMessage,
@@ -316,7 +306,7 @@ export function contextOccupancy(
   const failed = message.stopReason === "aborted" || message.stopReason === "error";
   const usage = message.usage;
   const total = usage?.totalTokens ?? 0;
-  // A provider may report 0 or a negative total; the token counts are then the sum pi's own
+  // Why: a provider may report 0 or a negative total; the token counts are then the sum pi's own
   // compaction uses.
   const sum =
     (usage?.input ?? 0) + (usage?.output ?? 0) + (usage?.cacheRead ?? 0) + (usage?.cacheWrite ?? 0);
@@ -339,14 +329,13 @@ function hasToolCall(content: AssistantMessage["content"]): boolean {
   return content.some((block) => block.type === "toolCall");
 }
 
-/** The default prompt of a dynamic dispatch with no other agent source (specs/agent-tool.md#dispatch-plan). */
+/** specs/agent-tool.md#dispatch-plan */
 export const DEFAULT_AGENT_PROMPT =
   "You are a general-purpose agent dispatched by another agent to carry out the task in the user message. Work autonomously with your tools, stay within the task's scope, and end with a complete report of what you did and found.";
 
-/** The `customType` of the agent record entry (specs/agent-tool.md#resume). */
+/** specs/agent-tool.md#resume */
 const AGENT_RECORD_TYPE = "pi-dent-agent";
 
-/** An agent record: a catalog key, a prompt text, or neither for the default prompt. */
 export type AgentRecord = { agent: string } | { prompt: string } | Record<string, never>;
 
 function toAgentRecord(data: unknown): AgentRecord | undefined {
@@ -363,10 +352,9 @@ function sameAgentRecord(a: AgentRecord | undefined, b: AgentRecord): boolean {
   return a !== undefined && JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** Persisted session facts read from a retained session file. */
 interface PersistedSession {
   cwd?: string;
-  /** Whether the line the host reads as the header was met (specs/agent-tool.md#resume). */
+  /** specs/agent-tool.md#resume */
   headerRead?: boolean;
   model?: { provider: string; id: string };
   thinking?: ThinkingLevel;
@@ -374,9 +362,7 @@ interface PersistedSession {
 }
 
 /**
- * The persisted facts of a session file (specs/agent-tool.md#resume), read once, line by line in
- * bounded chunks, as the host's own loader does. A read error throws: it is the caller's to
- * report, never a file without records. Synchronous, so `dispatch` reaches the arming of its
+ * specs/agent-tool.md#resume. Synchronous, so `dispatch` reaches the arming of its
  * cancellation handler without yielding (specs/agent-tool.md#cancellation).
  */
 function readPersistedSession(path: string): PersistedSession {
@@ -401,7 +387,6 @@ function readPersistedSession(path: string): PersistedSession {
   return result;
 }
 
-/** One session file line into the persisted facts; a line that is no JSON object is skipped. */
 function applyPersistedLine(result: PersistedSession, line: string): void {
   if (line.trim() === "") return;
   let entry: unknown;
@@ -411,7 +396,7 @@ function applyPersistedLine(result: PersistedSession, line: string): void {
   } catch {
     return;
   }
-  // The header is the first truthy JSON value, as the host's header scan takes it.
+  // Why: the host's header scan takes the first truthy JSON value as the header.
   const first = result.headerRead !== true && Boolean(entry);
   if (first) result.headerRead = true;
   if (!isPlainObject(entry)) return;
@@ -438,8 +423,7 @@ function applyPersistedLine(result: PersistedSession, line: string): void {
 }
 
 /**
- * Build child session system prompt per specs/agent-tool.md#child-session, specs/plugin.md#plugin-context, specs/model-guidance.md#session-rules, and specs/session-tool.md#prompt-mode:
- * prompt, skill catalog, plugin context, session rules, child guidance, session mode line.
+ * Child session system prompt per specs/agent-tool.md#child-session, specs/plugin.md#plugin-context, specs/model-guidance.md#session-rules, and specs/session-tool.md#prompt-mode.
  */
 export function buildChildSystemPrompt(
   prompt: string,
@@ -461,9 +445,7 @@ export function buildChildSystemPrompt(
 }
 
 /**
- * The child guidance of one dispatch (specs/model-guidance.md#session-rules): only for a
- * child whose tool cap includes `Agent`, after the cached query on the main
- * session's billing service where specs/billing.md#cached-query requires one.
+ * specs/model-guidance.md#session-rules and specs/billing.md#cached-query.
  */
 export async function dispatchChildGuidance(
   billing: BillingService | undefined,
@@ -478,7 +460,6 @@ export async function dispatchChildGuidance(
   return text === "" ? undefined : text;
 }
 
-/** Host adapter over the main session's extension context. */
 export function hostFromContext(
   pi: Pick<ExtensionAPI, "getActiveTools" | "sendMessage"> &
     Partial<Pick<ExtensionAPI, "getAllTools">>,
@@ -501,12 +482,11 @@ export function hostFromContext(
     contextWindow: () => ctx.model?.contextWindow,
     compaction: () => {
       const { compaction, errors } = readMainCompaction(ctx.cwd, contextTrusted(ctx));
-      // Each settings file that cannot be read contributes nothing and is named
-      // in one warning (specs/agent-tool.md#compaction).
+      // specs/agent-tool.md#compaction
       for (const error of errors) ctx.ui.notify(error, "warning");
       return compaction;
     },
-    // Completion notification: into the conversation, followUp (specs/task-registry.md#cohorts).
+    // specs/task-registry.md#cohorts
     notify: (message) => {
       pi.sendMessage(
         { customType: "pi-dent-tasks", content: message, display: true },
@@ -520,7 +500,6 @@ export function hostFromContext(
   };
 }
 
-/** Send one completion notification into a child session; `token` identifies it in `details`. */
 function sendNotification(session: AgentSession, token: number, message: string): Promise<void> {
   return session.sendCustomMessage(
     { customType: "pi-dent-tasks", content: message, display: true, details: { token } },
@@ -528,13 +507,11 @@ function sendNotification(session: AgentSession, token: number, message: string)
   );
 }
 
-/** The token a notification carries in its `details`, or -1. */
 function notificationToken(details: unknown): number {
   if (typeof details !== "object" || details === null || !("token" in details)) return -1;
   return typeof details.token === "number" ? details.token : -1;
 }
 
-/** Host adapter over a child AgentSession (nested dispatch authority). */
 export function hostFromSessionBox(
   box: { current?: AgentSession | undefined },
   hooks?: { sent: (token: number, message: string) => void; failed: (token: number) => void },
@@ -564,35 +541,32 @@ export function hostFromSessionBox(
     },
     inventory: () => session()?.modelRuntime.getModels() ?? [],
     configuredModels: () => session()?.modelRuntime.getAvailableSnapshot() ?? [],
-    // The session's own model, a virtual selection's routed model included, without building the
-    // whole-session token estimate `getContextUsage` costs (specs/task.md#task-tree-widget).
+    // Why: getContextUsage would build a whole-session token estimate, so the window is read here
+    // (specs/task.md#task-tree-widget).
     contextWindow: () => {
       const current = session();
       const window = (current?.routedModel?.model ?? current?.model)?.contextWindow;
-      // The host reports no window when it has none or one that is not positive.
       return window !== undefined && window > 0 ? window : undefined;
     },
     compaction: () => {
-      // The compaction the child session actually runs with, which a nested dispatch
-      // inherits (specs/agent-tool.md#compaction); reading it back cannot fail.
+      // specs/agent-tool.md#compaction
       const current = session();
       return current ? current.settingsManager.getSettings().compaction : undefined;
     },
-    // Completion notification: into the child conversation, followUp (specs/task-registry.md#cohorts).
+    // specs/task-registry.md#cohorts
     notify: (message) => {
       const current = session();
-      // Rows are consumed only once the host accepted the message, so a missing child
-      // session fails the send and leaves the rows unconsumed (specs/agent-tool.md#foreground-contract).
+      // specs/agent-tool.md#foreground-contract. Why: rows are consumed only once the host accepted
+      // the message, so a failed send leaves them unconsumed.
       if (!current) throw new Error("no live child session for the completion notification");
       const token = nextToken++;
       hooks?.sent(token, message);
       void sendNotification(current, token, message).catch(() => {
-        // The child session may be gone; settlement stands.
+        // Why: the child session may be gone; settlement stands.
         hooks?.failed(token);
       });
     },
-    // A warning into the child conversation: displayed, with no triggered turn and no
-    // completion bookkeeping (specs/agent-tool.md#tools).
+    // specs/agent-tool.md#tools
     warn: (message) => {
       const current = session();
       if (!current) throw new Error("no live child session for the warning");
@@ -608,7 +582,7 @@ export function hostFromSessionBox(
   };
 }
 
-/** The compaction defaults of specs/agent-tool.md#compaction (pi's own defaults). */
+/** specs/agent-tool.md#compaction */
 const COMPACTION_DEFAULTS: Required<CompactionSettings> = {
   enabled: true,
   reserveTokens: 16384,
@@ -616,9 +590,7 @@ const COMPACTION_DEFAULTS: Required<CompactionSettings> = {
 };
 
 /**
- * The child's compaction settings (specs/agent-tool.md#compaction): the dispatching
- * session's, each field it leaves out taking the default. The child's own
- * working directory contributes none of them.
+ * specs/agent-tool.md#compaction
  */
 function childCompaction(inherited: CompactionSettings | undefined): Required<CompactionSettings> {
   return {
@@ -629,9 +601,7 @@ function childCompaction(inherited: CompactionSettings | undefined): Required<Co
 }
 
 /**
- * The terminal state one attempt reached, as the run reports it (specs/agent-tool.md#terminal-candidate).
- * It stays here, declared by the engine whose run state holds it, and attempt classification
- * imports it (`lib/agent/attempt.ts`).
+ * specs/agent-tool.md#terminal-candidate
  */
 export interface TerminalCandidate {
   text: string;
@@ -648,17 +618,14 @@ interface AttemptState {
   projection: string[];
 }
 
-/** A Fleet-delivered message waiting for the child session to accept it (specs/fleet-tool.md#delivery-modes). */
+/** specs/fleet-tool.md#delivery-modes */
 interface TurnAcceptance {
   resolve: () => void;
   reject: (error: unknown) => void;
 }
 
 /**
- * The task row label of specs/agent-tool.md#invocation-lifecycle: `<agent> — <summary>` for a named agent, or
- * `<summary>` alone for a dynamic dispatch, the summary being the definition's `description` when
- * the catalog has the agent and it carries one, else the first line of `task` when that line is
- * not empty, else the literal `task`.
+ * specs/agent-tool.md#invocation-lifecycle
  */
 function rowLabel(agent: string, definition: AgentDefinition | undefined, task: string): string {
   const firstTaskLine = task.split("\n", 1)[0] ?? "";
@@ -668,9 +635,8 @@ function rowLabel(agent: string, definition: AgentDefinition | undefined, task: 
 
 const TASK_ID = /^[0-9a-f]{8}$/;
 const STEM_TASK_ID = /-([0-9a-f]{8})$/;
-/** The most resumable tasks the unresolved-`resume` text lists (specs/agent-tool.md#resume). */
+/** specs/agent-tool.md#resume */
 const RESUMABLE_LIST_CAP = 5;
-/** The longest task summary in that list, in UTF-16 code units, before `…`. */
 const RESUMABLE_SUMMARY_MAX = 60;
 
 type ResumableRow = AgentTaskRow & { sessionPath: string };
@@ -685,8 +651,7 @@ function agentRowWithSession(registry: TaskRegistry, taskId: string): ResumableR
 }
 
 /**
- * The row a non-absolute `resume` names (specs/agent-tool.md#resume): a task ID, or a session
- * file stem `<safeAgent>-<taskId>` equal to that row's session file stem.
+ * specs/agent-tool.md#resume
  */
 function resolveResumeRow(registry: TaskRegistry, value: string): ResumableRow | undefined {
   if (TASK_ID.test(value)) return agentRowWithSession(registry, value);
@@ -696,10 +661,10 @@ function resolveResumeRow(registry: TaskRegistry, value: string): ResumableRow |
   return row !== undefined && basename(row.sessionPath, ".jsonl") === value ? row : undefined;
 }
 
-/** The unresolved-`resume` rejection text with the resumable-task list (specs/agent-tool.md#resume). */
+/** specs/agent-tool.md#resume */
 function unresolvedResumeText(registry: TaskRegistry, value: string): string {
   const head = `resume must be an absolute path to an Agent session file or the task ID of an agent task of this session; received ${JSON.stringify(value)}.`;
-  // Newest first: latest startedAt, then the later-registered row.
+  // specs/agent-tool.md#resume. Ties go to the later-registered row.
   const rows = registry
     .list()
     .map((row, index) => ({ row, index }))
@@ -736,66 +701,47 @@ function unresolvedResumeText(registry: TaskRegistry, value: string): string {
   return `${head}\nResumable agent tasks, newest first:\n${lines.join("\n")}`;
 }
 
-/**
- * What the extension instance supplies the engine beyond its boot snapshot (index.ts): the
- * dependencies its child sessions and its task registry need.
- */
 export interface EngineDeps {
   /**
-   * The Bash settings dependency the child sessions call through (specs/bash-tool.md#execution-model): the
-   * boot window's reporter and warned set, so a settings file that cannot be read is reported
-   * once per boot window per file whichever session calls `Bash` first.
+   * specs/bash-tool.md#execution-model
    */
   bashSettings: (cwd: string, projectTrusted: boolean) => BashSettings;
   /**
-   * Whether the session's project is trusted (specs/agent-tool.md#child-session): the settings of
-   * an untrusted project are not read. A child engine is given its plan's. Untrusted when absent.
+   * specs/agent-tool.md#child-session
    */
   projectTrusted?: (() => boolean) | undefined;
   /**
-   * The boot window's settings files already reported (specs/agent-tool.md#child-session), shared
-   * with child and query engines. The engine's own when absent.
+   * specs/agent-tool.md#child-session
    */
   settingsWarned?: Set<string> | undefined;
   /**
-   * Reports a task notification the host did not deliver (specs/task-registry.md#cohorts) and the
-   * results a registry end leaves untaken (specs/task-registry.md#registry-end) through the boot
-   * window's UI. A child engine is given the dispatching session's warning channel instead,
-   * prefixed `pi-dent: `, as its own `reportNotification`, except a `Fleet` query dispatch's child
-   * engine, whose registry reports nothing.
+   * specs/task-registry.md#cohorts, specs/task-registry.md#registry-end
    */
   reportNotification?: ((message: string) => void) | undefined;
-  /** Boot-window warnings, shared with child engines, whose Fleet warnings report through it (specs/agent-tool.md#tools). */
+  /** specs/agent-tool.md#tools */
   reportWarning?: ((message: string) => void) | undefined;
   /**
-   * The main session's usage tally (specs/agent-tool.md#usage), shared with every child and
-   * query engine so each assistant message is counted once. A new tally when absent.
+   * specs/agent-tool.md#usage
    */
   usageTally?: UsageTally | undefined;
   /**
-   * Where the session's task rows go in the task ledger (specs/task-ledger.md#parent-row and specs/task-ledger.md#write-rules),
-   * shared in spirit with every child and query engine; no ledger row is written without it.
+   * specs/task-ledger.md#parent-row and specs/task-ledger.md#write-rules
    */
   ledger?: LedgerScope | undefined;
   /**
-   * The child's extension-shutdown deadline in milliseconds (specs/agent-tool.md#tools); a test shortens it so reaching the limit costs no wall time.
+   * specs/agent-tool.md#tools. Why: a test shortens it so reaching the limit costs no wall time.
    */
   extensionShutdownTimeoutMs?: number | undefined;
   /**
-   * The extension instance's live plugin catalog (specs/plugin.md#live-catalog), shared with
-   * every child and query engine so a child's `Script` and `Plugin` resolve what the instance did.
-   * The engine's own when absent.
+   * specs/plugin.md#live-catalog
    */
   liveCatalog?: LivePluginCatalog | undefined;
   /**
-   * The built-in extension descriptors a child loads for the `builtin:<name>` sources of
-   * its inherited extensions (specs/agent-tool.md#tools). Defaults to the SDK's
-   * tool-sourcing built-ins; a test supplies its own.
+   * specs/agent-tool.md#tools
    */
   builtinExtensions?: readonly InlineExtension[] | undefined;
   /**
-   * The extension instance's extension task API (specs/extension-task-api.md#buses), shared with
-   * every child and query engine: it answers on the event bus of each child session.
+   * specs/extension-task-api.md#buses
    */
   extensionTasks?: ChildBuses | undefined;
 }
@@ -808,24 +754,22 @@ export class DispatchEngine {
   private readonly responseBus: Pick<ExtensionAPI["events"], "emit"> | undefined;
   private readonly deps: EngineDeps;
   /**
-   * The Bash settings dependency of the session's children (specs/bash-tool.md#execution-model): the
-   * extension instance's reader, so one warning per boot window per file appears whichever
-   * session calls `Bash` first.
+   * specs/bash-tool.md#execution-model
    */
   private readonly bashSettings: (cwd: string, projectTrusted: boolean) => BashSettings;
-  /** The session's project trust, read when settings are (specs/agent-tool.md#child-session). */
+  /** specs/agent-tool.md#child-session */
   private readonly projectTrusted: () => boolean;
-  /** The boot window's settings files already reported (specs/agent-tool.md#child-session). */
+  /** specs/agent-tool.md#child-session */
   private readonly warned: Set<string>;
   private current: TaskRegistry;
 
-  /** The main session's billing service, shared by every child engine (specs/billing.md#queries). */
+  /** specs/billing.md#queries */
   readonly billing?: BillingService | undefined;
 
-  /** The main session's usage tally, shared by every child engine (specs/agent-tool.md#usage). */
+  /** specs/agent-tool.md#usage */
   readonly usageTally: UsageTally;
 
-  /** The extension instance's live plugin catalog, shared by every child engine (specs/plugin.md#live-catalog). */
+  /** specs/plugin.md#live-catalog */
   readonly liveCatalog: LivePluginCatalog;
 
   constructor(
@@ -845,8 +789,7 @@ export class DispatchEngine {
     this.bashSettings = deps.bashSettings;
     this.projectTrusted = deps.projectTrusted ?? (() => false);
     this.warned = deps.settingsWarned ?? new Set();
-    // Without one from the extension instance, the engine's own catalog reports its reads through
-    // the boot window's warnings (specs/plugin.md#live-catalog).
+    // specs/plugin.md#live-catalog
     const reportWarning = this.deps.reportWarning;
     this.liveCatalog =
       deps.liveCatalog ??
@@ -867,15 +810,13 @@ export class DispatchEngine {
   }
 
   /**
-   * Answer the extension task API on the bus of every child session this engine creates from now
-   * on (specs/extension-task-api.md#buses): for the main session's engine, whose extension instance
-   * wires the API after creating it.
+   * specs/extension-task-api.md#buses
    */
   serveChildBuses(tasks: ChildBuses): void {
     this.deps.extensionTasks = tasks;
   }
 
-  /** A live registry whose rows the task ledger records (specs/task-ledger.md#write-rules). */
+  /** specs/task-ledger.md#write-rules */
   private newRegistry(): TaskRegistry {
     const scope = this.deps.ledger;
     return new TaskRegistry(
@@ -883,15 +824,14 @@ export class DispatchEngine {
       undefined,
       this.deps.reportNotification,
       scope === undefined ? undefined : new LedgerTap(scope),
-      // A row's tags come from its parent row, whether or not the ledger is usable
-      // (specs/task-registry.md#tags).
+      // specs/task-registry.md#tags
       scope === undefined
         ? undefined
         : { parentRow: (toolCallId) => parentRowOf(scope, toolCallId) },
     );
   }
 
-  /** Replace the registry with a new, empty, live one (specs/task-registry.md#registry-end). */
+  /** specs/task-registry.md#registry-end */
   resetRegistry(): void {
     if (this.current.live) this.current.end();
     this.current = this.newRegistry();
@@ -906,12 +846,9 @@ export class DispatchEngine {
   }
 
   /**
-   * Run a Fleet `query` in an isolated child session owned by this session,
-   * with local completion notification suppressed and isolated from the
-   * session's public Task list (specs/fleet-tool.md#query). `ledger` is the target session's
-   * ledger scope, this engine's own by default: a child session's query is run by the engine that
-   * dispatched it, with the child's scope (specs/task-ledger.md#parent-row, rule 2) and the child's
-   * project trust as `projectTrusted` (specs/agent-tool.md#child-session).
+   * Run a Fleet `query` in an isolated child session (specs/fleet-tool.md#query). `ledger` is the
+   * target session's ledger scope, this engine's own by default (specs/task-ledger.md#parent-row);
+   * `projectTrusted` is the child's project trust (specs/agent-tool.md#child-session).
    */
   async runIsolatedQuery(
     host: HostSession,
@@ -930,8 +867,7 @@ export class DispatchEngine {
       this.fleet,
       this.billing,
       this.responseBus,
-      // A query's registry sends no notification (specs/task-registry.md#cohorts); its Bash reads the
-      // boot window's settings.
+      // specs/task-registry.md#cohorts
       {
         bashSettings: this.bashSettings,
         projectTrusted,
@@ -940,9 +876,9 @@ export class DispatchEngine {
         builtinExtensions: this.deps.builtinExtensions,
         extensionTasks: this.deps.extensionTasks,
         liveCatalog: this.liveCatalog,
-        // A query counts in the main session's tally, like the dispatch it is (specs/agent-tool.md#usage).
+        // specs/agent-tool.md#usage
         usageTally: this.usageTally,
-        // Its row is the target session's, under its ledger session ID (specs/task-ledger.md#ledger-row).
+        // specs/task-ledger.md#ledger-row
         ledger,
       },
     );
@@ -977,20 +913,17 @@ export class DispatchEngine {
     }
   }
 
-  /** One Agent invocation. */
   // oxlint-disable-next-line max-lines-per-function -- accepted size debt: Agent invocation
   async dispatch(call: DispatchCall): Promise<ToolResult> {
     const { host } = call;
-    // Reassignable so a `resume` task ID can be replaced by its session path (specs/agent-tool.md#resume).
+    // specs/agent-tool.md#resume
     let params = call.params;
-    // The registry registered into, kept even if the session's registry is replaced.
+    // Why: kept even if the session's registry is replaced.
     const registry = this.registry;
-    // Reassigned when a `resume` with neither agent nor prompt takes its recorded agent key.
+    // specs/agent-tool.md#dispatch-plan
     let agentIdentity = params.agent ?? "dynamic";
     const definition = params.agent ? this.boot.agentIndex.get(params.agent) : undefined;
-    // One row per invocation, registered before execution begins (specs/agent-tool.md#invocation-lifecycle);
-    // registration into a registry that is not live fails the invocation
-    // (specs/task-registry.md#ownership).
+    // specs/agent-tool.md#invocation-lifecycle, specs/task-registry.md#ownership.
     let row: AgentTaskRow;
     try {
       row = registry.register({
@@ -1011,7 +944,7 @@ export class DispatchEngine {
     }
 
     const rejection = (message: string, code: FailureCode = "invalid-plan"): ToolResult => {
-      // Pre-start rejection rows suppress the completion notification.
+      // Why: a pre-start rejection's row must not send a completion notification.
       registry.consume(row);
       const record: AttemptRecord = {
         agent: agentIdentity,
@@ -1033,34 +966,27 @@ export class DispatchEngine {
       };
     };
 
-    // specs/task-ledger.md#write-rules: the row a `resume` continues, by task ID or by path.
+    // specs/task-ledger.md#write-rules
     let ledgerResume: LedgerResume | undefined;
-    // A `resume` task ID resolves to the session file of that agent row; every
-    // settled `agent` row naming that file, the resolved one included, is
-    // consumed, so the two forms consume alike (specs/agent-tool.md#resume). Rows are consumed
-    // only once the dispatch passes its pre-start checks, so a rejection
-    // consumes none.
+    // specs/agent-tool.md#resume
     const consumeResumed: AgentTaskRow[] = [];
     let resumeSource: string | undefined;
     if (typeof params.resume === "string" && !isAbsolute(params.resume)) {
-      // A task ID or a session file stem (specs/agent-tool.md#resume); nothing else resolves.
+      // specs/agent-tool.md#resume
       const resumed = resolveResumeRow(registry, params.resume);
       if (resumed === undefined) return rejection(unresolvedResumeText(registry, params.resume));
       resumeSource = resumed.sessionPath;
       ledgerResume = { by: "task", row: resumed.ledger?.ref };
-      // The resolved row is consumed even when it already is: a consumed row's
-      // record outlives the completion notification and is deleted here.
+      // Why: a consumed row's record outlives its completion notification, so it is deleted here.
       if (resumed.status !== "running") consumeResumed.push(resumed);
-      // A running row is left unchanged, so the in-flight check still applies.
+      // Why: a running row is left unchanged, so the in-flight check still applies.
       params = { ...params, resume: resumeSource };
     } else if (typeof params.resume === "string") {
       resumeSource = params.resume;
       ledgerResume = { by: "path" };
     }
-    // Validation, plan and credential check repeat after a credential wait on a `resume`: another
-    // continuation may have claimed or appended to the source meanwhile, so the in-flight check
-    // and the persisted facts are taken again (specs/agent-tool.md#resume). A pass whose plan names
-    // the model already checked does not wait again, and ends the loop.
+    // specs/agent-tool.md#resume. Why: another continuation may claim or append to the source
+    // during a credential wait.
     const callParams = params;
     let plan: DispatchPlan;
     let snapshot: ExecutionSnapshot | undefined;
@@ -1070,8 +996,7 @@ export class DispatchEngine {
       agentIdentity = params.agent ?? "dynamic";
       const validation = this.validateParams(params, host);
       if ("inherited" in validation && validation.inherited !== undefined) {
-        // A `resume` with neither agent nor prompt continues as its recorded agent source
-        // (specs/agent-tool.md#dispatch-plan); the default prompt needs no rewrite.
+        // specs/agent-tool.md#dispatch-plan
         const inherited = validation.inherited;
         if ("agent" in inherited) {
           agentIdentity = inherited.agent;
@@ -1082,8 +1007,7 @@ export class DispatchEngine {
       }
       if ("error" in validation) return rejection(validation.error);
 
-      // A dispatch with no live main session has no tool cap and fails the
-      // plan the same way as a tool cap without Agent (specs/agent-tool.md#tools).
+      // specs/agent-tool.md#tools
       if (!host) {
         return rejection(
           "no live main session for the dispatch: there is no tool cap, so Agent authority cannot be established",
@@ -1102,7 +1026,6 @@ export class DispatchEngine {
       } catch (error) {
         if (error instanceof ModelStringError) return rejection(error.message, error.code);
         if (error instanceof PlanError) return rejection(error.message, error.code);
-        // Unexpected engine bugs still reject the launch, as invalid-plan.
         return rejection(errorMessage(error), "invalid-plan");
       }
 
@@ -1116,9 +1039,8 @@ export class DispatchEngine {
           const sessionFile = host.sessionFile();
           const compaction = host.compaction();
           const agentsDir = agentsDirFor(sessionFile, sessionId);
-          // The extension sources the child loads are frozen with the snapshot, before
-          // any asynchronous dispatch starts (specs/agent-tool.md#tools). A Fleet query child loads none
-          // and does not read the inventory (specs/agent-tool.md#tools, specs/fleet-tool.md#query).
+          // specs/agent-tool.md#tools, specs/fleet-tool.md#query. Why: a Fleet query child does not read the
+          // inventory (specs/agent-tool.md#tools).
           const extensions =
             call.fleetQuery === true ? { sources: [], tools: [] } : inheritedExtensions(host);
           snapshot = { sessionId, sessionFile, agentsDir, compaction, extensions };
@@ -1165,10 +1087,7 @@ export class DispatchEngine {
       return rejection(`snapshot failed: ${errorMessage(error)}`, "invalid-plan");
     }
 
-    // The child's agent directory (specs/agent-tool.md#invocation-lifecycle and specs/agent-tool.md#child-session) is a pre-start step,
-    // the dispatch's only creation of it: it is created here, before any row is
-    // consumed and before a background call reports startup, so a failure rejects
-    // the dispatch as pre-start.
+    // specs/agent-tool.md#invocation-lifecycle and specs/agent-tool.md#child-session
     const childSessionPath =
       plan.sessionPolicy.kind === "persistent"
         ? join(snapshot.agentsDir, `${safeName(plan.agent)}-${row.taskId}.jsonl`)
@@ -1179,9 +1098,8 @@ export class DispatchEngine {
       return rejection(`agent directory failed: ${errorMessage(error)}`, "invalid-plan");
     }
 
-    // Gathered only now, after any credential wait, so a row settled meanwhile is consumed too. Real
-    // paths are compared, so a symbolic link or a `..` segment does not hide the row a
-    // continuation by another name would leave behind.
+    // Why: gathered after any credential wait, and by real path, so a symbolic link or a `..`
+    // segment cannot hide the row a continuation by another name would leave behind.
     for (const candidate of registry.list()) {
       if (
         resumeSource !== undefined &&
@@ -1195,14 +1113,12 @@ export class DispatchEngine {
         consumeResumed.push(candidate);
       }
     }
-    // Consuming a settled resumed row deletes its record; a rejected resume keeps it.
     for (const resumed of consumeResumed) registry.consume(resumed);
 
-    // Every pre-start check passed, so this dispatch counts in the usage tally
-    // (specs/agent-tool.md#usage); a recovery attempt of it does not count again.
+    // specs/agent-tool.md#usage
     this.usageTally.countTask();
-    // The pre-start checks passed (specs/task-ledger.md#ledger-row). A path resume matches the path
-    // the row's session_path takes, set only once the child session opens it.
+    // specs/task-ledger.md#ledger-row. Why: a path resume's row matches the session_path, set only once
+    // the child session opens it.
     ledgerDispatched(
       row,
       plan.cwd,
@@ -1221,8 +1137,8 @@ export class DispatchEngine {
       }).catch((error) =>
         this.settleExecutionFailure(registry, row, plan, errorMessage(error), snapshot.agentsDir),
       );
-      // The child session file path is known before the child opens it, so it
-      // matches what runDispatch opens (specs/agent-tool.md#background-contract).
+      // specs/agent-tool.md#background-contract. Why: the path is known before the child opens it, so it
+      // matches what runDispatch opens.
       const sessionPath = childSessionPath;
       return {
         content: [
@@ -1259,11 +1175,7 @@ export class DispatchEngine {
   }
 
   /**
-   * Parameter validation (specs/agent-tool.md#parameter-schema),
-   * ending with the `cwd` check of specs/task.md#cwd-parameter. The
-   * resolved `cwd` is returned so the plan carries it without resolving twice.
-   * The check needs a live session to resolve a relative path; a dispatch with
-   * no live session is rejected before its plan is resolved.
+   * specs/agent-tool.md#parameter-schema, specs/task.md#cwd-parameter.
    */
   private validateParams(
     params: AgentToolParams,
@@ -1277,8 +1189,7 @@ export class DispatchEngine {
       } {
     const error = this.validateParamValues(params);
     if (error !== undefined) return { error };
-    // The source's persisted facts, read once per dispatch for this check and the plan; a read
-    // failure is a rejection, never a file without records (specs/agent-tool.md#parameter-schema).
+    // specs/agent-tool.md#parameter-schema
     let persisted: PersistedSession | undefined;
     if (params.resume !== undefined) {
       try {
@@ -1310,8 +1221,7 @@ export class DispatchEngine {
   }
 
   /**
-   * Whether an unknown `agent` value is model-like (specs/agent-tool.md#parameter-schema): a
-   * concrete model string, or a class reference naming a `modelClasses` key.
+   * specs/agent-tool.md#parameter-schema
    */
   private isModelLike(value: string): boolean {
     let parsed: ReturnType<typeof parseModelString>;
@@ -1339,10 +1249,8 @@ export class DispatchEngine {
       return `unknown agent "${params.agent}".${hint} Available agents: ${this.availableAgents()}`;
     }
     if (params.resume !== undefined) {
-      // A value that is not an absolute path was resolved or rejected before validation.
-      // One `stat` decides both checks: a path that cannot be examined is the
-      // not-found rejection, so no failure escapes a dispatch that already
-      // registered its row (specs/agent-tool.md#invocation-lifecycle).
+      // specs/agent-tool.md#invocation-lifecycle. Why: one `stat` decides both checks, so no failure
+      // escapes a dispatch that already registered its row.
       const source = statOrUndefined(params.resume);
       if (source === undefined) {
         return `resume source not found: ${params.resume}. The retention sweep may have deleted it (PI_DENT_SESSION_TTL_DAYS=${this.boot.sessionTtlDays}).`;
@@ -1350,7 +1258,7 @@ export class DispatchEngine {
       if (!source.isFile()) {
         return `resume source is not a regular file: ${params.resume}`;
       }
-      // Real paths are compared at check time: a held file may not have existed when claimed.
+      // Why: real paths are compared at check time, since a held file may not have existed when claimed.
       const resumeReal = realPath(params.resume);
       if ([...inFlightSessions].some((held) => realPath(held) === resumeReal)) {
         return `session already has an in-flight dispatch: ${resolve(params.resume)}`;
@@ -1365,10 +1273,8 @@ export class DispatchEngine {
     host: HostSession,
     planToolCap: string[] | undefined,
     resolvedCwd: string | undefined,
-    /** The `resume` source's facts, read once by validation. */
     persisted: PersistedSession | undefined,
   ): DispatchPlan {
-    // Tool authority: the main session's live active tool set.
     if (!host.activeTools().includes("Agent")) {
       throw planError(
         "missing-tool-authority",
@@ -1376,13 +1282,11 @@ export class DispatchEngine {
       );
     }
 
-    // A restricted plan tool cap (Fleet `query` child) narrows only the tools
-    // the child binds; the authority check above still comes from the host cap
-    // (specs/fleet-tool.md#query). A restricted child carries no skills.
+    // specs/fleet-tool.md#query
     const tools = planToolCap ?? host.activeTools();
 
     const definition = params.agent ? this.boot.agentIndex.get(params.agent) : undefined;
-    // Agent source (specs/agent-tool.md#dispatch-plan); a recorded one was folded into params.
+    // specs/agent-tool.md#dispatch-plan
     const prompt = definition?.prompt ?? params.prompt ?? DEFAULT_AGENT_PROMPT;
     const agentRecord: AgentRecord = definition
       ? { agent: definition.name }
@@ -1403,11 +1307,10 @@ export class DispatchEngine {
         persistedAgent: persisted?.agent,
       };
     }
-    // One canonical directory, frozen here: trust is decided for the one it runs in (specs/agent-tool.md#child-session).
+    // specs/agent-tool.md#child-session
     const cwd = childCwd(resolvedCwd ?? persisted?.cwd ?? host.cwd());
 
-    // Model precedence: call > agent model (static only) > persisted (resume source) > main session.
-    // The inventory is the registered model list (possibly empty); exact matching always applies.
+    // specs/agent-tool.md#model-thinking
     const inventory = host.inventory() ?? [];
     const resolveCtx = resolveContextFromConfig(this.boot.config, inventory);
     let selected:
@@ -1429,16 +1332,14 @@ export class DispatchEngine {
     };
 
     if (params.model !== undefined) {
-      // A call model that fails to resolve fails the plan; it never falls through.
+      // specs/agent-tool.md#model-thinking
       selected = { ...selectedFrom(params.model), source: "call" };
     }
     if (!selected && definition?.model !== undefined) {
       selected = { ...selectedFrom(definition.model), source: "agent" };
     }
     if (!selected && sessionPolicy.kind === "resume" && persisted?.model) {
-      // specs/agent-tool.md#model-thinking: a level taken from the persisted thinking is not checked,
-      // so the persisted tier resolves from the bare persisted model below;
-      // the persisted level is applied by the thinking-precedence branch.
+      // specs/agent-tool.md#model-thinking
       const raw = serializeDescriptor({
         provider: persisted.model.provider,
         id: persisted.model.id,
@@ -1469,7 +1370,7 @@ export class DispatchEngine {
       };
     }
 
-    // Thinking precedence: selected tier > persisted (same model) > main (same model) > absent.
+    // specs/agent-tool.md#model-thinking
     let thinking = selected.thinking;
     if (
       thinking === undefined &&
@@ -1500,14 +1401,14 @@ export class DispatchEngine {
         selected.descriptor.id !== persisted.model.id)
         ? `${persisted.model.provider}/${persisted.model.id}`
         : undefined;
-    // The canonical model label carries the final thinking level (specs/agent-tool.md#foreground-contract serialization).
+    // specs/agent-tool.md#foreground-contract
     const finalDescriptor: Descriptor = {
       provider: selected.descriptor.provider,
       id: selected.descriptor.id,
       thinking,
     };
 
-    // The inherited tier is the dispatching session's own model and is never unguided (specs/model-guidance.md#dispatch-restriction).
+    // specs/model-guidance.md#dispatch-restriction
     const { guidance } = parsedModelGuidance(this.boot.config);
     const guided = guidedModels(guidance, inventory);
     if (
@@ -1523,9 +1424,7 @@ export class DispatchEngine {
       );
     }
 
-    // A continuation runs, records and reports one level: the run level, resolved here with the
-    // child's settings, read with the child's trust and their failures reported
-    // (specs/agent-tool.md#model-thinking, specs/agent-tool.md#child-session). A fresh dispatch leaves it to the host.
+    // specs/agent-tool.md#model-thinking, specs/agent-tool.md#child-session
     const warn = (message: string) => emitWarning(host.warn ?? host.notify, `pi-dent: ${message}`);
     const trusted = childProjectTrust(cwd, host.cwd(), this.projectTrusted(), warn);
     const runLevel =
@@ -1539,7 +1438,7 @@ export class DispatchEngine {
       agentRecord,
       cwd,
       tools,
-      // Skills follow the tool cap: no `Skill` in the cap, no skills (specs/agent-tool.md#skills).
+      // specs/agent-tool.md#skills
       skills: tools.includes("Skill") ? this.boot.skills : [],
       model: selected.model,
       modelLabel: serializeDescriptor({ ...finalDescriptor, thinking: runLevel }),
@@ -1554,7 +1453,6 @@ export class DispatchEngine {
     };
   }
 
-  /** Settle a row after an engine-level failure outside the attempt loop. */
   private settleExecutionFailure(
     registry: TaskRegistry,
     row: AgentTaskRow,
@@ -1562,8 +1460,8 @@ export class DispatchEngine {
     message: string,
     agentsDir?: string,
   ): ToolResult {
-    // The row object is held by the dispatch, so adoption into another registry
-    // cannot hide it from settlement (specs/task-registry.md#registry-end).
+    // specs/task-registry.md#registry-end. Why: the row object is held by the dispatch, so adoption
+    // into another registry cannot hide it from settlement.
     if (row.status !== "running") {
       const text = `Agent error: ${message}`;
       return {
@@ -1583,7 +1481,6 @@ export class DispatchEngine {
     );
   }
 
-  /** One dispatch, from child session creation to settlement. */
   // oxlint-disable-next-line max-lines-per-function -- accepted size debt: dispatch lifecycle
   private async runDispatch(
     registry: TaskRegistry,
@@ -1595,8 +1492,7 @@ export class DispatchEngine {
       signal?: AbortSignal | undefined;
       onUpdate?: UpdateCallback | undefined;
       /**
-       * The dispatch is a Fleet `query` child: its attempt never waits for running rows
-       * and it registers no child session record (specs/agent-tool.md#child-session).
+       * The dispatch is a Fleet `query` child (specs/agent-tool.md#child-session).
        */
       fleetQuery?: boolean | undefined;
     } = {},
@@ -1604,7 +1500,7 @@ export class DispatchEngine {
     const agentsDir = snapshot.agentsDir;
     const resumeKey = plan.sessionPolicy.kind === "resume" ? plan.sessionPolicy.resume : undefined;
     const claimedSessions: string[] = [];
-    // A running dispatch holds its session file, so a concurrent resume is rejected (specs/agent-tool.md#resume).
+    // specs/agent-tool.md#resume
     const claimSessionFile = (path: string | undefined) => {
       if (!path) return;
       const key = resolve(path);
@@ -1621,16 +1517,14 @@ export class DispatchEngine {
     const sessionBox: { current?: AgentSession | undefined } = {};
     let session: AgentSession | undefined;
     let fleetChildId: string | undefined;
-    /** Whether the store holds this child's record: only then may its turns be recorded. */
+    // Why: a child's turns are recorded only once the store holds its record.
     let childRegistered = false;
-    // The dispatching session's warning channel: its UI where it has one, a displayed
-    // message where it is a child, and never a triggered model turn (specs/agent-tool.md#tools).
+    // specs/agent-tool.md#tools
     const warningChannel = host.warn ?? host.notify;
     const notifyWarning = (message: string): void => {
       emitWarning(warningChannel, `pi-dent: ${message}`);
     };
-    // A Fleet child warning (specs/agent-tool.md#child-session): the boot window's reporter where it has one,
-    // which prefixes the text it shows, else the dispatching session's warning channel.
+    // specs/agent-tool.md#child-session
     const warnFleet = (message: string): void => {
       const report = this.deps.reportWarning;
       if (report === undefined) {
@@ -1643,44 +1537,36 @@ export class DispatchEngine {
     let unsubscribe: (() => void) | undefined;
     let idleTimer: NodeJS.Timeout | undefined;
     let absoluteTimer: NodeJS.Timeout | undefined;
-    // The attempt's Search runtime: its continuation of catch-up ends with the attempt
-    // (specs/search-tool.md#coverage; a child's boot window is its attempt).
+    // specs/search-tool.md#coverage
     const searchRuntimeForChild = searchRuntime({ zone: readLocalZone() });
 
     registryRow.cancel = () => {
-      // Why the attempt is being cancelled decides the record rule (specs/task-record.md#lifecycle): only a cancellation the registry's own end asked for keeps the
-      // record `running`. The first request names the cause; a later one does not
-      // take it over.
+      // specs/task-record.md#lifecycle
       if (cancelCause === undefined) {
         cancelCause = registry.holderLive(registryRow) ? "requested" : "registry-end";
       }
       controller.abort();
     };
-    // Wakes the wait for running rows; `waiting` suspends the idle deadline meanwhile.
     let wake: (() => void) | undefined;
     const poke = () => wake?.();
     let waiting = false;
-    /** Notifications sent into the child and not yet in a turn, by token (per attempt). */
     const pending = new Map<number, string>();
     /**
-     * Fleet-delivered turns of the child that are starting or running: each
-     * settles at that turn's end. A dispatch MUST NOT settle, and a recovery
-     * attempt MUST NOT prompt, while one is in flight (specs/agent-tool.md#child-session).
+     * specs/agent-tool.md#child-session
      */
     const fleetTurns = new Set<Promise<void>>();
     /**
-     * Delivered turns the child has not accepted yet: each settles at the child's next
-     * turn start, or rejects with the early error of its send (specs/fleet-tool.md#delivery-modes). Kept apart from `fleetTurns`, which the dispatch waits for.
+     * specs/fleet-tool.md#delivery-modes
      */
     const accepting = new Set<TurnAcceptance>();
-    /** Stops the idle deadline while the attempt waits (specs/agent-tool.md#child-session). */
+    /** specs/agent-tool.md#child-session */
     const suspendIdle = (): void => {
       waiting = true;
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = undefined;
     };
-    // The abort listener is attached before the outer signal is inspected and is
-    // never reset, so a cancellation requested during startup is honoured (specs/agent-tool.md#cancellation).
+    // specs/agent-tool.md#cancellation. Why: the listener is attached before the outer signal is
+    // inspected, so a cancellation requested during startup is honoured.
     controller.signal.addEventListener("abort", () => {
       abortRequested = true;
       poke();
@@ -1693,9 +1579,7 @@ export class DispatchEngine {
       else opts.signal.addEventListener("abort", onOuterAbort, { once: true });
     }
 
-    // The attempt's child-session task registry ends with the attempt
-    // (specs/task-registry.md#registry-end and specs/task-registry.md#nesting): no further registration, and every
-    // still-running nested row is adopted into this registry or cancelled.
+    // specs/task-registry.md#registry-end and specs/task-registry.md#nesting
     const endAttemptRegistry = (): void => childEngine?.registry.end();
 
     const liveness = this.boot.config.liveness;
@@ -1745,7 +1629,7 @@ export class DispatchEngine {
       }
     };
     const childCohorts = new CohortTracker();
-    // The child session's rows go under this dispatch's row (specs/task-ledger.md#parent-row, rule 2).
+    // specs/task-ledger.md#parent-row
     const childLedger =
       this.deps.ledger === undefined
         ? undefined
@@ -1754,7 +1638,6 @@ export class DispatchEngine {
     let sessionPath: string | undefined;
 
     try {
-      // Startup: a live model runtime is required before any child starts.
       let runtime: ModelRuntime;
       try {
         runtime = await sharedModelRuntime();
@@ -1769,8 +1652,7 @@ export class DispatchEngine {
           agentsDir,
         );
       }
-      // The child runs a model of an extension provider with the dispatching session's
-      // credentials even when no inherited source registers it (specs/agent-tool.md#child-session).
+      // specs/agent-tool.md#child-session
       const providers = host.extensionProviders?.();
       if (providers !== undefined) syncExtensionProviders(runtime, providers, notifyWarning);
 
@@ -1781,16 +1663,14 @@ export class DispatchEngine {
               agentsDir,
               plan.cwd,
             )
-          : // plan.cwd, never the host's own header read, so trust is decided and applied for one
-            // directory (specs/agent-tool.md#child-session).
+          : // specs/agent-tool.md#child-session. Why: plan.cwd, not the host's own header read, decides trust
+            // for one directory.
             SessionManager.open(plan.sessionPolicy.resume, undefined, plan.cwd);
       sessionPath = manager.getSessionFile();
       claimSessionFile(sessionPath);
 
-      // The continuation records (specs/agent-tool.md#resume): the agent source, model and run level
-      // a later bare `resume` inherits. They are written once per dispatch, when the child records
-      // its first user message, so a dispatch that never prompts leaves the file unchanged; the
-      // listener runs before the host persists that message, so they land right before it.
+      // specs/agent-tool.md#resume. Why: the listener runs before the host persists the first user
+      // message, so the continuation records land right before it.
       let recordsWritten = false;
       const writeContinuationRecords = (): void => {
         if (recordsWritten) return;
@@ -1803,9 +1683,7 @@ export class DispatchEngine {
           manager.appendCustomEntry(AGENT_RECORD_TYPE, plan.agentRecord);
         }
         if (policy.kind !== "resume") return;
-        // Compared with the file as it now stands: the host records a selection itself when a run
-        // starts (a virtual model, or a level the branch does not imply after clamping), and keeps
-        // a requested level it clamped, which the run level replaces.
+        // Why: the host records a selection itself when a run starts, so the file is compared as it now stands.
         const branch = manager.getBranch();
         const lastModel = branch.findLast((entry) => entry.type === "model_change");
         const sameModel =
@@ -1819,16 +1697,10 @@ export class DispatchEngine {
         }
       };
 
-      // The child's own agent directory (specs/agent-tool.md#child-session), exposed to its tools as
-      // PI_DENT_SESSION_DIR; a resumed session maps to the same directory. It was
-      // created before delivery, so a creation failure is a pre-start rejection.
+      // specs/agent-tool.md#child-session
       const childDir = agentsDirFor(sessionPath, manager.getSessionId());
 
-      // The task record (specs/task-record.md#lifecycle): written once per task, for a
-      // background task, once its child session file path is fixed and before
-      // the first prompt. The host creates the file itself at the first message,
-      // so only the path is known here. A record failure MUST NOT fail the
-      // dispatch.
+      // specs/task-record.md#lifecycle
       if (
         sessionPath !== undefined &&
         registryRow.background &&
@@ -1847,17 +1719,11 @@ export class DispatchEngine {
             tags: registryRow.tags,
           });
           // ast-grep-ignore: no-empty-catch -- specs/task-record.md#lifecycle
-        } catch {
-          // A record failure MUST NOT fail the dispatch.
-        }
+        } catch {}
       }
 
       const childSettings = readSettings(plan.cwd, plan.projectTrusted, notifyWarning, this.warned);
-      // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers): the child loads the
-      // host's MCP extension even when no server connected in the parent yet, and registers
-      // nothing when settings disable it. A Fleet query child registers none, so it plans no
-      // plugin MCP session at all: no `builtin:mcp` for plugin servers, no registration, and
-      // no `-builtin:mcp` warning.
+      // specs/plugin.md#mcp-servers
       const pluginMcpPlan =
         opts.fleetQuery === true
           ? { sources: snapshot.extensions.sources, register: false }
@@ -1873,7 +1739,7 @@ export class DispatchEngine {
         plan.tools,
         host.configuredModels() ?? [],
       );
-      // The child's Agent description, computed once with the child session (specs/agent-tool.md#registration).
+      // specs/agent-tool.md#registration
       const childModelCatalog = modelCatalog(
         parsedModelGuidance(this.boot.config).guidance,
         host.configuredModels() ?? [],
@@ -1888,11 +1754,8 @@ export class DispatchEngine {
         childGuidanceText,
         this.boot.plugins,
       );
-      // Set once the effective tool cap is known, before the child's first run.
       let childCap: readonly string[] | undefined;
-      // The child's extensions share a bus of the child's own; its requests register into the
-      // running attempt's task registry. A Fleet query child loads no extension source and gets
-      // no such subscription (specs/extension-task-api.md#buses).
+      // specs/extension-task-api.md#buses
       const eventBus = childEventBus(
         this.deps.extensionTasks,
         opts.fleetQuery === true
@@ -1911,14 +1774,11 @@ export class DispatchEngine {
         agentDir: getAgentDir(),
         settingsManager: childSettings,
         noExtensions: true,
-        // The inherited sources, in the parent inventory's order (specs/agent-tool.md#tools): file
-        // paths first, then `builtin:<name>` paths, each enabled explicitly. The
-        // child discovers no extensions from its own settings or working directory.
+        // specs/agent-tool.md#tools
         additionalExtensionPaths: [...pluginMcpPlan.sources],
         extensionFactories: [
-          // The built-in extensions supply the code of the `builtin:<name>` sources.
           ...(this.deps.builtinExtensions ?? defaultBuiltinExtensions()),
-          // The read hint searches the child's own agent directory (specs/agent-tool.md#background-contract).
+          // specs/agent-tool.md#background-contract
           (pi) => registerReadErrorHint(pi, () => childDir),
           // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers).
           ...(pluginMcpPlan.register
@@ -1928,8 +1788,7 @@ export class DispatchEngine {
                 ),
               ]
             : []),
-          // Inline extensions load after the inherited ones, so this runs after their own
-          // start-of-run handlers and replaces their selection for the first run (specs/agent-tool.md#tools).
+          // specs/agent-tool.md#tools
           (pi) => {
             let firstRun = true;
             pi.on("before_agent_start", (event) => {
@@ -1943,18 +1802,14 @@ export class DispatchEngine {
           },
           providerResponseObserver(this.responseBus, plan.model.provider),
         ],
-        // An inherited extension may discover resources; the child's skill catalog is
-        // the plan's, so what the SDK would load is dropped (specs/agent-tool.md#tools and specs/agent-tool.md#skills).
+        // specs/agent-tool.md#tools and specs/agent-tool.md#skills
         ...droppedResourceOverrides(),
         systemPrompt,
       });
       await loader.reload();
       const loaded = loader.getExtensions();
       const loadOutcome = inheritedLoadOutcome(snapshot.extensions.sources, loaded);
-      // An inherited source that fails to load, a source the loader drops without an
-      // error, a conflict between loaded sources, and a failing inline factory are each
-      // named to the dispatching session; its tools are unavailable and the remaining
-      // sources still load (specs/agent-tool.md#tools).
+      // specs/agent-tool.md#tools
       for (const failure of loadOutcome.failures) {
         notifyWarning(`extension ${failure.path} failed to load: ${failure.error}`);
       }
@@ -1977,15 +1832,12 @@ export class DispatchEngine {
           poke();
         },
       });
-      // Each attempt below creates its own child DispatchEngine; the child
-      // tools dereference it dynamically so nested Agent/Script/Task calls
-      // always register into the CURRENT attempt's registry (specs/agent-tool.md#background-contract).
+      // specs/agent-tool.md#background-contract
       const childEngineOrThrow = (): DispatchEngine => {
         if (!childEngine) throw new Error("child engine not initialized");
         return childEngine;
       };
-      // Bash and Script run their tasks through the same child registry, host session,
-      // cohorts, agent directory and environment (specs/agent-tool.md#child-session).
+      // specs/agent-tool.md#child-session
       const childToolDeps = {
         registry: () => childEngineOrThrow().registry,
         hostProvider: () => childHost,
@@ -2026,8 +1878,7 @@ export class DispatchEngine {
           ...childToolDeps,
           toolsAllow: () => parseScript(this.boot.config).toolsAllow ?? DEFAULT_TOOLS_ALLOW,
         }),
-        // A child session binds `Search` when the tool cap includes it
-        // (specs/agent-tool.md#tools); its own session file is the invoking one.
+        // specs/agent-tool.md#tools
         makeSearchTool({
           runtime: searchRuntimeForChild,
           host: () => ({
@@ -2036,8 +1887,7 @@ export class DispatchEngine {
             main: false,
           }),
         }),
-        // A child session binds `Markdown` when the tool cap includes it
-        // (specs/agent-tool.md#tools, pi-dent-markdown markdown-tool.md#registration).
+        // specs/agent-tool.md#tools, pi-dent-markdown markdown-tool.md#registration
         makeMarkdownTool(markdownRuntime()),
       ];
       if (this.fleet)
@@ -2045,8 +1895,7 @@ export class DispatchEngine {
       if (plan.skills.length > 0) childTools.push(makeSkillTool(this.boot));
 
       const inheritedTools = availableInheritedTools(snapshot.extensions, loadOutcome.unavailable);
-      // A listener of the root session may supply the child's tools; the cap below still gates them
-      // (specs/agent-tool.md#child-tools-event). A Fleet query child emits nothing (specs/agent-tool.md#tools).
+      // specs/agent-tool.md#child-tools-event, specs/agent-tool.md#tools
       const suppliedToolNames: string[] = [];
       if (opts.fleetQuery !== true && this.responseBus !== undefined) {
         const payload: ChildToolsEventPayload = {
@@ -2058,8 +1907,7 @@ export class DispatchEngine {
         try {
           this.responseBus.emit(CHILD_TOOLS_EVENT, payload);
         } catch (error) {
-          // An emission that throws is reported, and the dispatch keeps what the payload holds; a
-          // listener's own throw is the host's to report (specs/agent-tool.md#child-tools-event).
+          // specs/agent-tool.md#child-tools-event
           notifyWarning(`child-tools event emission failed: ${errorMessage(error)}`);
         }
         const accepted = suppliedChildTools(
@@ -2074,17 +1922,13 @@ export class DispatchEngine {
         }
       }
 
-      // The child binds exactly the names of the effective tool cap (specs/agent-tool.md#tools);
-      // the allowlist also gates customTools in the SDK.
+      // specs/agent-tool.md#tools. Why: the allowlist also gates customTools in the SDK.
       const cap = effectiveToolCap(plan.tools, childTools, inheritedTools, suppliedToolNames);
       childCap = cap;
-      // The SDK keeps an MCP tool callable without the allowlist naming it, so the
-      // ones outside the cap are excluded explicitly: every resource tool, and every
-      // proxy when the cap names none (specs/agent-tool.md#tools).
+      // specs/agent-tool.md#tools. Why: the SDK keeps an MCP tool callable without the allowlist naming it.
       const excludedToolNames = MCP_RESOURCE_TOOL_NAMES.filter((name) => !cap.includes(name));
       if (!cap.some((name) => name.startsWith("mcp__"))) excludedToolNames.push("mcp__*");
-      // A continuation starts at its run level; the host would otherwise replay the file's last
-      // level, whatever model recorded it (specs/agent-tool.md#model-thinking).
+      // specs/agent-tool.md#model-thinking. Why: the host would otherwise replay the file's last level.
       const sessionOptions: CreateAgentSessionOptions = {
         cwd: plan.cwd,
         modelRuntime: runtime,
@@ -2097,17 +1941,13 @@ export class DispatchEngine {
         sessionManager: manager,
         settingsManager: childSettings,
       };
-      // The child's compaction is the dispatching session's, completed from the
-      // defaults; the child's own working directory contributes none of it
-      // (specs/agent-tool.md#compaction). Applied after the loader's reload, which re-reads the settings
+      // specs/agent-tool.md#compaction. Why: applied after the loader's reload, which re-reads the settings
       // files and would drop the override.
       childSettings.applyOverrides({ compaction: childCompaction(snapshot.compaction) });
       const created = await createAgentSession(sessionOptions);
       session = created.session;
       sessionBox.current = session;
-      // The inherited extensions get the session start the parent's host gives them, so
-      // one that registers its tools then (an MCP proxy) declares them before the first
-      // prompt (specs/agent-tool.md#tools). A lifecycle error is named to the dispatching session.
+      // specs/agent-tool.md#tools
       await session.bindExtensions({
         onError: (event) => {
           notifyWarning(
@@ -2115,9 +1955,7 @@ export class DispatchEngine {
           );
         },
       });
-      // The cap's tools are active even when an extension deactivated its own at session
-      // start; one the child never registered is named to the dispatching session, and one
-      // an extension registers later is allowed (specs/agent-tool.md#tools).
+      // specs/agent-tool.md#tools
       const registeredTools = session.getAllTools();
       session.setActiveToolsByName(capActiveTools(cap, registeredTools));
       const registeredNames = new Set(registeredTools.map((tool) => tool.name));
@@ -2125,9 +1963,7 @@ export class DispatchEngine {
         if (!registeredNames.has(name))
           notifyWarning(`tool ${name} of the effective tool cap is not registered`);
       }
-      // A supplied name a child extension registered after the load — at its session start, say —
-      // binds as the supplied definition, which the host sets over extension tools of the same
-      // name; the dispatching session is told (specs/agent-tool.md#child-tools-event).
+      // specs/agent-tool.md#child-tools-event
       const extensionRegisteredNames = new Set(
         session.extensionRunner.getAllRegisteredTools().map((tool) => tool.definition.name),
       );
@@ -2137,8 +1973,7 @@ export class DispatchEngine {
             `tool ${name} supplied by the child-tools listener replaces a tool the child's extension registered: the supplied definition is bound`,
           );
       }
-      // No virtual model is copied; only an inherited extension can register one in the
-      // child (specs/agent-tool.md#child-session).
+      // specs/agent-tool.md#child-session
       const planModel = plan.model;
       if (
         planModel.api === VIRTUAL_MODEL_API &&
@@ -2175,8 +2010,7 @@ export class DispatchEngine {
               sessionId: session.sessionId,
               agentsDir: childDir,
               cwd: () => childHost.cwd(),
-              // A Fleet-delivered turn is starting or running: the dispatch does
-              // not settle meanwhile, so the child is busy (specs/agent-tool.md#child-session).
+              // specs/agent-tool.md#child-session
               isIdle: () => fleetTurns.size === 0 && currentChild().isIdle,
               abortTurn: () => {
                 void currentChild()
@@ -2185,13 +2019,8 @@ export class DispatchEngine {
                     warnFleet(`Fleet child abort failed: ${errorMessage(error)}`);
                   });
               },
-              // Resolves when the child takes the message for a turn — at its turn
-              // start, or at once for a steer into the streaming turn — and rejects on
-              // an early error, which leaves the message undelivered (specs/agent-tool.md#child-session).
-              // The turn's end is tracked apart, because the dispatch waits for the
-              // turn, not for the message's outcome (specs/fleet-tool.md#delivery-modes). A
-              // followUp the host defers settles before any turn starts: the child has
-              // taken it, which is its acceptance (specs/fleet-tool.md#delivery-modes).
+              // specs/agent-tool.md#child-session, specs/fleet-tool.md#delivery-modes
+              // Why: the turn's end is tracked apart from the message's outcome (specs/fleet-tool.md#delivery-modes).
               deliverTurn: (text, mode) => {
                 const child = currentChild();
                 const acceptance: TurnAcceptance = { resolve: () => {}, reject: () => {} };
@@ -2205,8 +2034,7 @@ export class DispatchEngine {
                   if (error === undefined) acceptance.resolve();
                   else acceptance.reject(error);
                 };
-                // Compaction keeps the session busy without streaming: a prompt sent
-                // then is refused, so only a streaming turn has taken the message.
+                // Why: compaction keeps the session busy without streaming, and a prompt sent then is refused.
                 if (mode === "steer" && child.isStreaming) settleAcceptance();
                 const turn = child
                   .sendUserMessage(text, { deliverAs: mode })
@@ -2216,8 +2044,7 @@ export class DispatchEngine {
                   })
                   .finally(() => {
                     fleetTurns.delete(turn);
-                    // A followUp whose prompt the host deferred starts no turn here, so
-                    // its followUp lock must not outlive the message (specs/fleet-tool.md#delivery-modes).
+                    // specs/fleet-tool.md#delivery-modes
                     if (mode === "followUp" && childRegistered && fleetChildId) {
                       this.fleet?.recordChildTurnStart(fleetChildId);
                     }
@@ -2237,11 +2064,10 @@ export class DispatchEngine {
                 });
                 return true;
               },
-              // The query's trust is the child's (specs/agent-tool.md#child-session).
+              // specs/agent-tool.md#child-session
               runQuery: (query) =>
                 this.runIsolatedQuery(childHost, query, childLedger, () => plan.projectTrusted),
-              // A warning of the boot window that runs the child: displayed, and never
-              // a triggered model turn (specs/agent-tool.md#tools).
+              // specs/agent-tool.md#tools
               notify: (text) => emitWarning(warningChannel, text),
             },
             plan.task,
@@ -2272,7 +2098,6 @@ export class DispatchEngine {
             if (childRegistered && fleetChildId) {
               this.fleet?.recordChildTurnStart(fleetChildId);
             }
-            // The child took every message still awaiting a turn for this one.
             for (const acceptance of accepting) acceptance.resolve();
             accepting.clear();
             waiting = false;
@@ -2283,7 +2108,6 @@ export class DispatchEngine {
             poke();
             break;
           case "message_start":
-            // The completion notification entered a turn.
             if (event.message.role === "custom" && event.message.customType === "pi-dent-tasks")
               pending.delete(notificationToken(event.message.details));
             if (event.message.role === "assistant") {
@@ -2318,8 +2142,7 @@ export class DispatchEngine {
                 state.usage.contextTokens = Math.max(state.usage.contextTokens, usage.totalTokens);
               }
               state.usage.turns += 1;
-              // specs/agent-tool.md#usage: the row's usage and tool-call count sum every attempt's assistant
-              // messages and are never reset; the tally takes the same message's usage.
+              // specs/agent-tool.md#usage
               if (registryRow.status === "running") {
                 registry.amend(registryRow, {
                   usage: addMessage(registryRow.usage, message.usage),
@@ -2328,13 +2151,7 @@ export class DispatchEngine {
                 });
                 this.usageTally.addMessage(message.usage);
               }
-              // specs/agent-tool.md#terminal-candidate: the attempt's committed error comes from the
-              // LAST assistant message — an earlier one the child went on
-              // from (its host retried the request or compacted) commits
-              // none. An empty errorMessage falls back to the model error. An
-              // `aborted` turn's message reports the abort, which is no
-              // execution error: the attempt settles `cancelled` instead
-              // (specs/agent-tool.md#child-session).
+              // specs/agent-tool.md#terminal-candidate, specs/agent-tool.md#child-session
               const messageError = message.errorMessage ?? "";
               state.committedError =
                 message.stopReason === "aborted"
@@ -2369,8 +2186,7 @@ export class DispatchEngine {
             armIdle();
             break;
           case "compaction_end":
-            // A successful compaction leaves the occupancy unknown until the next message ends
-            // (specs/task.md#task-tree-widget); a failed one keeps the last measurement.
+            // specs/task.md#task-tree-widget
             if (
               registryRow.status === "running" &&
               event.result !== undefined &&
@@ -2413,7 +2229,6 @@ export class DispatchEngine {
         }
       });
 
-      // Attempt loop with bounded caller-owned recovery.
       const sessionFile = () => session?.sessionFile;
       let retriesLeft = this.boot.maxRecoveryRetries;
       let taskText = plan.task;
@@ -2447,27 +2262,21 @@ export class DispatchEngine {
           timedOutWhy,
         );
 
-      // Waits while the registry holds a holding row, a notification awaits its turn, or a
-      // Fleet-delivered turn is starting or running; a non-`stop` turn, cancellation, or
-      // liveness expiry ends the attempt at once. A running extension row that is not a holding
-      // row does not wait: the registry ends at the decision, adopting it, so it cannot settle
-      // into the child session after the attempt has ended (specs/agent-tool.md#child-session).
+      // specs/agent-tool.md#child-session
       const waitForTasks = async (current: AgentSession, tasks: TaskRegistry) => {
         const unwatch = tasks.subscribe(poke);
         try {
           while (!abortRequested && !timedOut) {
-            // A model turn that ended in anything but `stop` ends the attempt at once,
-            // even while a Fleet-delivered turn is in flight (specs/agent-tool.md#child-session).
+            // specs/agent-tool.md#child-session
             if (state.candidate !== null && state.candidate.stopReason !== "stop") break;
             if (fleetTurns.size > 0) {
-              // The child is idle until the Fleet turn's preflight sets it running:
-              // treat both windows as busy, so the attempt does not end early.
+              // Why: the child is idle until the Fleet turn's preflight sets it running, so both windows count as busy.
               suspendIdle();
             } else if (current.isIdle) {
               if (state.candidate?.stopReason !== "stop") break;
               if (pending.size > 0) {
                 if (current.agent.hasQueuedMessages()) {
-                  // Left on the SDK followUp queue after the run settled: deliver it as a new run.
+                  // Why: a message left on the SDK followUp queue after the run settled is delivered as a new run.
                   current.agent.clearFollowUpQueue();
                   for (const [token, message] of pending) {
                     void sendNotification(current, token, message).catch(() => {
@@ -2476,7 +2285,6 @@ export class DispatchEngine {
                     });
                   }
                 } else {
-                  // Yield past a deferred send, then drop notifications that never arrived.
                   await new Promise((done) => setImmediate(done));
                   if (current.isIdle && !current.agent.hasQueuedMessages()) pending.clear();
                 }
@@ -2493,7 +2301,7 @@ export class DispatchEngine {
             });
             wake = undefined;
           }
-          // Let an aborted notification turn reach the session file before disposal.
+          // Why: an aborted notification turn must reach the session file before disposal.
           if (!current.isIdle) {
             let grace: NodeJS.Timeout | undefined;
             await Promise.race([
@@ -2512,9 +2320,7 @@ export class DispatchEngine {
       };
 
       /**
-       * Wait until no Fleet-delivered turn of the child is starting or running. The
-       * wait suspends the idle deadline, as the wait for running rows does: a turn
-       * the user is answering through Fleet is not the attempt being idle.
+       * specs/agent-tool.md#child-session
        */
       const waitForFleetTurns = async (): Promise<void> => {
         if (fleetTurns.size === 0) return;
@@ -2529,9 +2335,7 @@ export class DispatchEngine {
       };
 
       /**
-       * End the Fleet turns still in flight once a non-`stop` turn has ended the attempt:
-       * abort the child's run and wait for them to settle, so none starts in a session
-       * that is being shut down (specs/agent-tool.md#child-session).
+       * specs/agent-tool.md#child-session
        */
       const endFleetTurns = async (): Promise<void> => {
         if (fleetTurns.size === 0) return;
@@ -2552,9 +2356,7 @@ export class DispatchEngine {
       };
 
       /**
-       * Start an attempt from no candidate, usage, trace or notification (specs/agent-tool.md#result-contract). It
-       * never clears a liveness expiry: `timedOut` stays the attempt's until the loop
-       * settles on it.
+       * specs/agent-tool.md#result-contract. Why: it never clears a liveness expiry, which stays the attempt's until the loop settles on it.
        */
       const resetAttempt = (): void => {
         state.candidate = null;
@@ -2569,10 +2371,7 @@ export class DispatchEngine {
       for (let attempt = 1; ; attempt++) {
         resetAttempt();
 
-        // The dispatch-authority check runs on every dispatch path. It reads
-        // no attempt state, but the recorded failure must not repeat any
-        // previous attempt's usage or trace (specs/agent-tool.md#result-contract), so the reset above
-        // comes first.
+        // specs/agent-tool.md#result-contract
         if (!host.activeTools().includes("Agent")) {
           outcome = {
             status: "failed",
@@ -2585,26 +2384,20 @@ export class DispatchEngine {
           break;
         }
 
-        // A cancellation requested while the dispatch was starting settles without
-        // prompting an attempt (specs/agent-tool.md#cancellation).
+        // specs/agent-tool.md#cancellation
         if (abortRequested) {
           outcome = cancelledOutcome;
           records.push(buildRecord(outcome));
           break;
         }
 
-        // End the previous attempt's registry, then give this attempt its own child
-        // engine and attach its registry; recovery attempts replace it (specs/agent-tool.md#background-contract).
+        // specs/agent-tool.md#background-contract
         endAttemptRegistry();
-        // A child's registry reports a notification it could not deliver, and the results its end
-        // leaves untaken, through the dispatching session's warning channel with the texts
-        // specs/task-registry.md#cohorts and specs/task-registry.md#registry-end give
-        // (specs/agent-tool.md#tools); its Bash calls the boot window's settings reader. A `Fleet`
-        // query dispatch's attempt reports neither, its registry having no reporter
-        // (specs/task-registry.md#registry-end).
+        // specs/task-registry.md#cohorts, specs/task-registry.md#registry-end, specs/agent-tool.md#tools
+        // (specs/task-registry.md#registry-end): a Fleet query dispatch's attempt reports neither.
         const childDeps: EngineDeps = {
           bashSettings: this.bashSettings,
-          // A nested dispatch takes the child as its dispatching session (specs/agent-tool.md#child-session).
+          // specs/agent-tool.md#child-session
           projectTrusted: () => plan.projectTrusted,
           settingsWarned: this.warned,
           reportWarning: this.deps.reportWarning,
@@ -2612,7 +2405,7 @@ export class DispatchEngine {
           builtinExtensions: this.deps.builtinExtensions,
           extensionTasks: this.deps.extensionTasks,
           liveCatalog: this.liveCatalog,
-          // The child's messages count in the main session's tally (specs/agent-tool.md#usage).
+          // specs/agent-tool.md#usage
           usageTally: this.usageTally,
           ledger: childLedger,
         };
@@ -2625,19 +2418,13 @@ export class DispatchEngine {
           childDeps,
         );
         registry.attach(registryRow, childEngine.registry);
-        // A Fleet-delivered turn of the previous attempt may still be starting or
-        // running: the host refuses a prompt while it is, so the attempt waits for
-        // it first, exactly as it waits for its running rows (specs/agent-tool.md#child-session). A
-        // cancellation or liveness expiry during that wait settles now, before the
-        // reset would drop what it recorded.
+        // specs/agent-tool.md#child-session
         await waitForFleetTurns();
         if (abortRequested || timedOut) {
           outcome = classify(undefined, abortRequested);
           records.push(buildRecord(outcome));
           break;
         }
-        // The attempt starts fresh: that turn's usage, trace and candidate are no
-        // attempt's.
         resetAttempt();
 
         armIdle();
@@ -2660,9 +2447,7 @@ export class DispatchEngine {
           abortedDuringRun = abortRequested;
           promptError = errorMessage(error);
         }
-        // A non-`stop` turn can end the attempt with a Fleet turn still in flight; it
-        // must not start in a session that is being shut down (specs/agent-tool.md#child-session). The
-        // liveness deadlines still bound this wait.
+        // specs/agent-tool.md#child-session
         await endFleetTurns();
         if (idleTimer) clearTimeout(idleTimer);
         if (absoluteTimer) clearTimeout(absoluteTimer);
@@ -2731,9 +2516,7 @@ export class DispatchEngine {
         }
       }
       if (session) {
-        // The child's extensions get their session shutdown before the session goes
-        // away, so a connection one opened (an MCP server) is closed, but never for
-        // longer than the deadline (specs/agent-tool.md#tools).
+        // specs/agent-tool.md#tools
         const shutdownMs = this.deps.extensionShutdownTimeoutMs ?? EXTENSION_SHUTDOWN_TIMEOUT_MS;
         const shutdown = await extensionShutdown(session, shutdownMs);
         if (shutdown === "timeout") {
@@ -2805,15 +2588,13 @@ export class DispatchEngine {
     const finalText = outcome.finalText ?? "";
     let text: string;
     if (isError) {
-      // An empty error message carries no information (specs/agent-tool.md#terminal-candidate); the
-      // final text and the stop reason follow.
+      // specs/agent-tool.md#terminal-candidate
       const message =
         (outcome.errorMessage === "" ? undefined : outcome.errorMessage) ??
         (finalText === "" ? undefined : finalText) ??
         outcome.stopReason;
       text = `Agent ${outcome.stopReason}: ${message}`;
-      // Only a file that exists is named: a fresh session cancelled or failed before its first
-      // prompt was assigned a path the host never wrote (specs/agent-tool.md#result-contract).
+      // specs/agent-tool.md#result-contract. Why: a fresh session cancelled before its first prompt has a path the host never wrote.
       if (sessionPath && mayBeFile(sessionPath)) {
         text += `\nSession: ${sessionPath}`;
       }
@@ -2821,7 +2602,7 @@ export class DispatchEngine {
       text = finalText === "" ? "(no output)" : finalText;
     }
 
-    // Result spill for background tasks above the threshold (specs/agent-tool.md#result-contract).
+    // specs/agent-tool.md#result-contract
     let resultPath: string | undefined;
     if (row.background && text.length > SPILL_THRESHOLD && agentsDir) {
       try {
@@ -2838,12 +2619,8 @@ export class DispatchEngine {
       result: text,
       resultPath,
     });
-    // Rewrite the task record with the terminal status (specs/task-record.md#lifecycle).
-    // A cancellation that the task registry's own end caused leaves the record
-    // running, so the next start's rebuild reports the task interrupted, whatever
-    // the order of the settlement and the rebuild; a cancellation requested before
-    // the registry ended (`Task` `kill`) is rewritten like any other settlement.
-    // A rewrite failure MUST NOT fail the dispatch.
+    // specs/task-record.md#lifecycle. Why: a cancellation the task registry's own end caused leaves the
+    // record running, so the next rebuild reports the task interrupted.
     const cancelledByEnd = outcome.status === "cancelled" && registryEndCancellation;
     if (row.background && row.recordPath && !cancelledByEnd) {
       try {
@@ -2853,9 +2630,7 @@ export class DispatchEngine {
           resultPath,
         });
         // ast-grep-ignore: no-empty-catch -- specs/task-record.md#lifecycle
-      } catch {
-        // A record failure MUST NOT fail the dispatch.
-      }
+      } catch {}
     }
     return {
       content: [{ type: "text", text }],
