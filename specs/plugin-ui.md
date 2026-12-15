@@ -28,17 +28,22 @@ script execution and termination by [script-tool.md](script-tool.md).
   `plugin-ui: /dent-ui run payload needs a non-empty string id; no effect`.
 - Otherwise the command MUST validate, in order, emitting one `reply` with `ok: false` ([UI feed](#ui-feed))
   and starting no script on the first failure:
-  1. `id` is already the `id` of an executing plugin UI call.
-  2. `namespace` is not a string, or resolves to no plugin ([plugin admission](#plugin-admission)).
+  1. `id` is already the `id` of an executing plugin UI call: `error` `UI call "<id>" is already running`,
+     `code` `duplicate-id`.
+  2. `namespace` is not a string (`error` `Invalid plugin namespace`), or resolves to no plugin
+     ([plugin admission](#plugin-admission)); both carry `code` `plugin-not-found`, or the code
+     [plugin admission](#plugin-admission) gives.
   3. `root` is not a string, or does not equal the resolved plugin's plugin root
-     ([plugin admission](#plugin-admission)).
+     ([plugin admission](#plugin-admission)): `code` `root-mismatch`.
   4. `check` is present and is not a string (`Invalid UI check`), or `round` is present and is not
      a string or `check` is absent (`Invalid check round`), or the run override event ([extension event seam](#extension-event-seam))
      for `check` (and optional `round`) receives no result (`Unknown UI check "<check>"`) or
-     receives `{ ok: false, error }` (`<error>`).
+     receives `{ ok: false, error }` (`<error>`). The codes: `invalid-check` for the first,
+     `invalid-round` for the second, `unknown-check` for the third, `check-refused` for the fourth.
   5. `path` is not a non-blank string, or fails the plugin script path check
-     ([plugin.md, contained paths](plugin.md#contained-paths); [script-tool.md, validation](script-tool.md#validation)).
-  6. The resolved script file cannot be read as UTF-8.
+     ([plugin.md, contained paths](plugin.md#contained-paths); [script-tool.md, validation](script-tool.md#validation)):
+     `code` `invalid-path`.
+  6. The resolved script file cannot be read as UTF-8: `code` `script-unreadable`.
 - Otherwise the command MUST start one plugin UI call without blocking the command handler, and
   execute the plugin script as the `Script` tool executes a foreground call
   ([script-tool.md, execution model](script-tool.md#execution-model) and [script-tool.md, timeout and delivery](script-tool.md#timeout-delivery)) with:
@@ -77,13 +82,14 @@ request checks and the texts it replies with.
   `<namespace>` written verbatim. [plugin.md, live catalog](plugin.md#live-catalog) owns what the
   failed check does to a remembered entry.
 - When a `run` request's namespace resolves to no plugin, the reply's `error` MUST be exactly
-  `Plugin "<namespace>" not found in the configuration`; when the read for it produced diagnostics,
+  `Plugin "<namespace>" not found in the configuration`, `code` `plugin-not-found`; when the read for it produced diagnostics,
   it MUST append `: <diagnostics>`, their messages in production order joined by `"; "`. A tool
   call's failure text follows its own spec ([script-tool.md, validation](script-tool.md#validation),
   [plugin-tool.md, execution contract](plugin-tool.md#execution-contract)).
 - When the late read throws, the reply's `error` MUST be exactly
-  `Failed to read the configuration for plugin "<namespace>": <message>`, where `<message>` is the
-  thrown value's `message` when that is a string, else the thrown value converted to a string. A
+  `Failed to read the configuration for plugin "<namespace>": <message>`, with `code`
+  `config-read-failed` and `detail` `<message>`, where `<message>` is the thrown value's `message`
+  when that is a string, else the thrown value converted to a string. A
   `Plugin` or `Script` call reports the same throw as its own spec says
   ([plugin.md, live catalog](plugin.md#live-catalog)).
 
@@ -114,7 +120,8 @@ payload cap is 262,144 bytes.
 - `dent.state` and `dent.state.user` are bound for the plugin per
   [plugin-state.md, the `dent.state` binding](plugin-state.md#dent-state).
 - `dent.ui.send(data)` MUST throw an `Error`, sending nothing, when `data` is not a
-  JSON-compatible value or when its size exceeds the payload cap.
+  JSON-compatible value or when its size exceeds the payload cap. Its `code` is `invalid-value` for
+  the first and `value-too-large` for the second.
 - Otherwise, unless the call has already settled (including after `process.exit`), it MUST emit
   one `message` record on the UI feed ([UI feed](#ui-feed)), in the order `send` was called, before the
   call's `reply`.
@@ -151,7 +158,8 @@ payload cap is 262,144 bytes.
   `Script`, `AskUserQuestion`, `PluginUI`, inactive `direct` tools such as built-in `bash`, tools
   excluded by `script.tools.allow`, and tools without an object parameter schema — MUST be bound
   on `tools` as a function that rejects with an `Error` whose message is
-  `tool <Name> is unavailable in a plugin UI call`, and MUST NOT appear in `dent.toolTypes()`.
+  `tool <Name> is unavailable in a plugin UI call` and whose `code` is `tool-unavailable`, and MUST
+  NOT appear in `dent.toolTypes()`.
 - With pi's built-in MCP enabled, an `mcp__<server>__<tool>` name not registered when the
   script starts MUST be callable by property lookup (`typeof tools[name]` is `"function"`), but
   MUST NOT be reported by `in`, enumerated by `Object.keys()`, or declared by `dent.toolTypes()`.
@@ -192,9 +200,10 @@ payload cap is 262,144 bytes.
   `MCP server "<server>" needs sign-in` or `MCP server "<server>" failed: <reason>`, `<reason>` one
   of the reasons of [tool proxy](#tool-proxy), followed by `; tool "<name>" failed.`. That message
   MUST carry no `/mcp` or `/login` advice. Any other status, an unreadable status, or an owner that
-  names no server leaves the call's own error unchanged, with no `code`. A proxy registration
+  names no server leaves the call's own rejection unchanged, its `code` as [script-tool.md, calling a tool](script-tool.md#calling-tool) gives. A proxy registration
   timeout carries `code: "mcp-registration-timeout"` and, when the status read named the owning
   server, that `server`. Each such rejection is the run's MCP failure ([ui feed](#ui-feed)).
+- A direct tool whose execution throws, or returns no result, rejects with `code` `tool-error`.
 - Tool calls made by a plugin UI call write no tool log. Tasks dispatched through `Agent` or
   `Bash` register in the session's task registry as usual, and carry the host tags of the call.
 - Every task row a tool call of a plugin UI call registers MUST carry these host tags
@@ -234,9 +243,9 @@ payload cap is 262,144 bytes.
   with no LLM requests, clearing its in-memory message history between calls.
 - Calls ready to execute in the proxy serialize on a FIFO queue. When a call's abort signal fires while queued, it MUST
   be removed from the queue and rejected without entering the proxy session; when it fires while
-  the call is in flight, the proxy MUST abort the active proxy turn.
+  the call is in flight, the proxy MUST abort the active proxy turn. A call rejected for an abort has the message `Tool call aborted` and `code` `aborted`.
 - If the proxy session fails to start, or the extension supplying a tool fails to load in the
-  proxy, the proxied call MUST reject as a `ToolError` naming the cause; a failed startup clears
+  proxy, the proxied call MUST reject as a `ToolError` naming the cause, with `code` `proxy-failed`; a failed startup clears
   the pending startup state so a subsequent proxied call may retry, and direct tools MUST remain
   unaffected.
 - A proxied tool whose declared exposure is `codemode` or `deferred`, whatever its source, MUST be
@@ -292,6 +301,9 @@ payload cap is 262,144 bytes.
   reject queued calls, abort any in-flight call, wait up to `1000` ms for inherited extensions to
   complete `session_shutdown`, and dispose its proxy session so inherited extensions (including
   MCP server connections) shut down cleanly.
+- A call rejected because the proxy session ended, queued at dispose or made after it, has `code`
+  `proxy-ended`, and its message contains `Plugin UI proxy session ended`. A call with no live host
+  session (`No live host session for proxied tool call`) rejects with `code` `proxy-failed`.
 - A failed abort or dispose of the proxy session MUST be reported as one `warning` through the host
   `notify` API ([config-file.md, diagnostics](config-file.md#diagnostics)), and MUST NOT be written
   to stderr. The text MUST be
@@ -357,16 +369,17 @@ one host `setWidget("pi-dent-ui", [line])` call, where `line` is the JSON text o
 | -------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `"ui/1"` | `message` | `id`: string; `data`: JSON-compatible value.                                                                                                    |
 | `"ui/1"` | `reply`   | `id`: string; `ok`: `true`; `value`: JSON-compatible value; `mcpFailure` when the run raised one.                                               |
-| `"ui/1"` | `reply`   | `id`: string; `ok`: `false`; `error`: string; `code` and `server` when the settling failure carries them; `mcpFailure` when the run raised one. |
+| `"ui/1"` | `reply`   | `id`: string; `ok`: `false`; `error`: string; `code`: string; `server` when the settling failure carries one; `detail` when [plugin admission](#plugin-admission) gives one; `mcpFailure` when the run raised one. |
 
 - Records MUST NOT be coalesced or dropped. Every `message` of a plugin UI call MUST be emitted
   before its `reply`, and a `message` MUST NOT be emitted after its `reply`.
 - `data` in a `message` and `value` in a `reply` MUST NOT exceed the payload cap ([the `dent.ui` binding](#dent-ui)).
-- A failed `reply` MUST carry the own properties `code` and `server` of the value its failure
-  names — the thrown value, or the first value on that value's `cause` chain whose own `code` is
-  an MCP failure `code` ([tool functions](#tool-functions)) — either field dropped when that value
-  does not carry it, and a field whose getter throws counting as not carried. The chain is walked
-  at most 8 links and stops at a value it has already seen. Only `code` and `server` are contract.
+- A failed `reply` MUST carry `code`: the code of its outcome in the table below, except that an MCP
+  failure names its own. When the thrown value, or the first value on its `cause` chain, has an own
+  `code` that is an MCP failure `code` ([tool functions](#tool-functions)), `code` is that value's
+  and `server` is that value's own `server`, dropped when it has none. The chain is walked at most 8
+  links and stops at a value it has already seen; a field whose getter throws counts as not carried.
+  Only `code`, `server` and `detail` are contract.
 - A `reply` of either kind MUST carry `mcpFailure`, an object `{ code, server }` holding the last
   MCP failure ([tool functions](#tool-functions)) that names a server and that a tool call of the
   run raised, whether the script caught it or not, and MUST omit the field when no tool call of
@@ -377,9 +390,12 @@ one host `setWidget("pi-dent-ui", [line])` call, where `line` is the JSON text o
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Returns a JSON-compatible value with size at most the payload cap.    | `ok: true`, `value` the return value.                                                               |
 | Returns `undefined`, or ends by `process.exit(0)` / `process.exit()`. | `ok: true`, `value: null`.                                                                          |
-| Returns a non-JSON-compatible value.                                  | `ok: false`, `error` the message of [the `dent.ui` binding](#dent-ui) for `<label>` `Return value`. |
-| Returns a JSON-compatible value with size over the payload cap.       | `ok: false`, `error` stating the return value exceeds the cap.                                      |
-| Throws, is cancelled/killed, exits non-zero, or fails to start.       | `ok: false`, `error` naming the cause, carrying `code` and `server` when the cause does.            |
+| Returns a non-JSON-compatible value.                                  | `ok: false`, `error` the message of [the `dent.ui` binding](#dent-ui) for `<label>` `Return value`; `code` `invalid-value`. |
+| Returns a JSON-compatible value with size over the payload cap.       | `ok: false`, `error` stating the return value exceeds the cap; `code` `value-too-large`.            |
+| Throws.                                                               | `ok: false`, `error` naming the cause; `code` the thrown value's own string `code`, else `script-threw`; `server` when the cause carries one. |
+| Is cancelled or killed, including by [lifecycle](#lifecycle).         | `ok: false`, `error` naming the cause; `code` `cancelled`.                                          |
+| Exits non-zero.                                                       | `ok: false`, `error` `Script exited with code <n>`; `code` `exit-nonzero`.                          |
+| Fails to start.                                                       | `ok: false`, `error` `Failed to start script: <message>`; `code` `start-failed`.                    |
 
 - A failed `setWidget` call reports no failure (per `specs/AGENTS.md`).
 
