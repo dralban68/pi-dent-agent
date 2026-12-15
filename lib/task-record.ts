@@ -3,12 +3,7 @@ import { join } from "node:path";
 import { errorCode, errorMessage } from "./util.ts";
 import { NO_TAGS, parseTags, type TaskTags } from "./task-tags.ts";
 
-/**
- * Task record per specs/task-record.md: the small JSON file a session writes
- * beside a background `Agent` task's session file so the task can be rebuilt
- * and resumed after its process ends or reloads. A record never carries the
- * task text or the settled result text.
- */
+/** Task record per specs/task-record.md. */
 
 type TaskRecordStatus = "running" | "completed" | "failed" | "cancelled";
 
@@ -33,11 +28,9 @@ export function recordFileName(taskId: string): string {
   return `${taskId}.task.json`;
 }
 
-/**
- * Write `text` to `path` through a temporary file in the same directory and a
- * rename, so a crashed write never leaves a truncated record at `path`. The
- * temporary name cannot match the `scanRecords` pattern.
- */
+// Why: write through a temporary file in the same directory and a rename, so a crashed write
+// never leaves a truncated record at `path`; the temporary name cannot match the `scanRecords`
+// pattern.
 function writeAtomic(path: string, text: string): void {
   const temp = `${path}.${process.pid}.tmp`;
   try {
@@ -48,13 +41,12 @@ function writeAtomic(path: string, text: string): void {
       unlinkSync(temp);
       // ast-grep-ignore: no-empty-catch -- temporary file cleanup; the write error is rethrown
     } catch {
-      // A temporary file left after a failed write is not worth a second failure.
+      // Why: a temporary file left after a failed write is not worth a second failure.
     }
     throw error;
   }
 }
 
-/** Write a `running` record; returns the absolute path of the file written. */
 export function writeRunningRecord(
   dir: string,
   fields: {
@@ -85,7 +77,6 @@ export function writeRunningRecord(
   return path;
 }
 
-/** Rewrite an existing record with the terminal status and new fields. */
 export function rewriteSettledRecord(
   recordPath: string,
   fields: {
@@ -102,7 +93,6 @@ export function rewriteSettledRecord(
   writeAtomic(recordPath, JSON.stringify(record));
 }
 
-/** Unlink the record file; a missing file is ignored. */
 export function deleteRecord(recordPath: string): void {
   try {
     unlinkSync(recordPath);
@@ -113,7 +103,6 @@ export function deleteRecord(recordPath: string): void {
   }
 }
 
-/** Parse and validate one record file; undefined on any invalid input. */
 export function readRecord(path: string): TaskRecord | undefined {
   let text: string;
   try {
@@ -176,11 +165,7 @@ export function readRecord(path: string): TaskRecord | undefined {
   return parsed;
 }
 
-/**
- * Valid records in the directory, ascending by taskId; never throws. A directory that
- * cannot be read yields no record and is reported through `report` (specs/task-record.md#rebuild); an
- * absent one is not a failure.
- */
+/** Valid records in the directory, ascending by `taskId` (specs/task-record.md#rebuild). */
 export function scanRecords(dir: string, report?: (message: string) => void): TaskRecord[] {
   let names: string[];
   try {

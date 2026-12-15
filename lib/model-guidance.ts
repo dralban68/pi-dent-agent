@@ -68,13 +68,11 @@ function parseModelKey(
   };
 }
 
-/** Own keys of an object value outside `known`; empty for non-objects. */
 function unknownFieldsOf(value: unknown, known: readonly string[]): string[] {
   if (!isPlainObject(value)) return [];
   return Object.keys(value).filter((key) => !known.includes(key));
 }
 
-/** One layer's own `modelGuidance.models` object, when that layer declares one. */
 function layerModelsOf(
   values: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
@@ -126,18 +124,13 @@ function parseGuidanceRule(value: unknown): GuidanceRule | string {
   };
 }
 
-/**
- * One boot snapshot's parsed `modelGuidance`: the guidance, the `billing`
- * switch, and the diagnostics, all from one parse of the merged key.
- */
 export interface ParsedModelGuidance {
   guidance: ModelGuidance;
-  /** `modelGuidance.billing` (specs/billing.md#enablement): `true` unless it is the boolean `false`. */
+  /** `modelGuidance.billing` (specs/billing.md#enablement). */
   billing: boolean;
   diagnostics: string[];
 }
 
-/** The parsed configuration of each boot snapshot, by its configuration object. */
 const parsedConfigs = new WeakMap<BootConfig, ParsedModelGuidance>();
 
 export function parseModelGuidance(config: BootConfig): ParsedModelGuidance {
@@ -178,10 +171,8 @@ export function parseModelGuidance(config: BootConfig): ParsedModelGuidance {
 
   if (raw.models !== undefined) {
     if (isPlainObject(raw.models)) {
-      // The winner of a duplicate is decided per layer in that layer's own key order
-      // (specs/model-guidance.md#configuration): the project layer first, then the global layer, each
-      // using the merged value the boot snapshot holds for that key. The merged object's key
-      // order is not a layer's order: a key both layers declare sits at the global position.
+      // specs/model-guidance.md#configuration: the merged object's key order is not a layer's
+      // order, so a key both layers declare sits at the global position.
       const order: Array<{ key: string; value: unknown }> = [];
       const visited = new Set<string>();
       for (const layer of [config.layers.project, config.layers.global, config.layers.bundled]) {
@@ -191,13 +182,12 @@ export function parseModelGuidance(config: BootConfig): ParsedModelGuidance {
           order.push({ key, value: raw.models[key] });
         }
       }
-      // Keys no layer declares (a snapshot merged without layer values) keep the merged order.
+      // Why: keys no layer declares (a snapshot merged without layer values) keep the merged order.
       for (const [key, value] of Object.entries(raw.models)) {
         if (visited.has(key)) continue;
         visited.add(key);
         order.push({ key, value });
       }
-      // Canonical key -> the raw key that loaded it.
       const loaded = new Map<string, string>();
       for (const { key, value } of order) {
         const parsed = parseModelEntry(key, value);
@@ -259,10 +249,6 @@ export function parseModelGuidance(config: BootConfig): ParsedModelGuidance {
   return { guidance: { entries, rules }, billing: raw.billing !== false, diagnostics };
 }
 
-/**
- * The parsed `modelGuidance` of one configuration object, parsed once: every
- * consumer of a boot snapshot reads it from here, never from the raw key.
- */
 export function parsedModelGuidance(config: BootConfig): ParsedModelGuidance {
   const cached = parsedConfigs.get(config);
   if (cached !== undefined) return cached;
@@ -271,7 +257,7 @@ export function parsedModelGuidance(config: BootConfig): ParsedModelGuidance {
   return result;
 }
 
-/** `modelGuidance.billing` (specs/billing.md#enablement): `true` unless it is the boolean `false`. */
+/** `modelGuidance.billing` (specs/billing.md#enablement). */
 export function billingEnabled(config: BootConfig): boolean {
   return parsedModelGuidance(config).billing;
 }

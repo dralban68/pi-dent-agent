@@ -2,18 +2,17 @@ import { isPlainObject } from "../util.ts";
 
 /**
  * The machine-readable MCP failure a plugin UI tool call reports
- * (specs/plugin-ui.md#tool-functions): only `code` and `server` are contract.
+ * (specs/plugin-ui.md#tool-functions).
  */
 
 type McpFailureCode = "mcp-needs-sign-in" | "mcp-server-failed" | "mcp-registration-timeout";
 
 export interface McpFailure {
   code: McpFailureCode;
-  /** The server label `/mcp` lists; a timeout of a server the status read does not name omits it. */
+  /** The server label `/mcp` lists (specs/plugin-ui.md#tool-functions). */
   server?: string;
 }
 
-/** A `ToolError` carrying its failure's `code` and, when known, `server` as own properties. */
 export interface McpToolError extends Error {
   code: McpFailureCode;
   server?: string;
@@ -22,7 +21,7 @@ export interface McpToolError extends Error {
 /** What one probe of a host wait's owning server reports (specs/plugin-ui.md#tool-functions). */
 export interface McpStatusProbe {
   server?: string;
-  /** The rejection, once the server still needs sign-in or has failed. */
+  /** specs/plugin-ui.md#tool-functions */
   rejection?: { code: McpFailureCode; server: string; message: string };
 }
 
@@ -37,10 +36,7 @@ function isMcpFailureCode(value: unknown): value is McpFailureCode {
   );
 }
 
-/**
- * A value's own field, `undefined` when it has none or its getter throws
- * (specs/plugin-ui.md#ui-feed).
- */
+/** A value's own field (specs/plugin-ui.md#ui-feed). */
 function ownField(value: object, key: string): unknown {
   try {
     return Object.prototype.hasOwnProperty.call(value, key) ? Reflect.get(value, key) : undefined;
@@ -50,7 +46,6 @@ function ownField(value: object, key: string): unknown {
   }
 }
 
-/** A value's `cause`, `undefined` when it has none or its getter throws. */
 function causeOf(value: object): unknown {
   try {
     return Reflect.get(value, "cause");
@@ -65,7 +60,7 @@ function causeOf(value: object): unknown {
  * chain whose own `code` is an MCP failure code (specs/plugin-ui.md#ui-feed).
  */
 export function mcpFailureFields(thrown: unknown): McpFailure | undefined {
-  // A chain that loops stops at the value it repeats, so the walk always ends.
+  // Why: a chain that loops stops at the value it repeats, so the walk always ends.
   const seen = new Set<object>();
   let value: unknown = thrown;
   for (let depth = 0; depth <= MAX_CAUSE_DEPTH; depth++) {

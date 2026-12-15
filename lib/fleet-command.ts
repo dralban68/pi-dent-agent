@@ -2,14 +2,11 @@ import { type FleetCoordinator, type FleetSessionRecord, formatFleetCompactLine 
 import { errorMessage } from "./util.ts";
 
 /**
- * `/fleet` command logic (specs/slash-commands.md#fleet): list the
- * machine's sibling sessions and query one, either through a `select` +
- * `input` dialog or as `<target> <query>`. Never adds a conversation message
- * or starts a turn; the query reply arrives as a followUp message.
+ * `/fleet` command logic (specs/slash-commands.md#fleet).
  */
 
 export interface FleetCommandUI {
-  /** `ctx.hasUI && ctx.mode === "tui"`: dialogs are only opened with an interactive TUI. */
+  /** specs/slash-commands.md#no-arguments: pass `ctx.hasUI && ctx.mode === "tui"`. */
   interactive: boolean;
   select(title: string, options: string[]): Promise<string | undefined>;
   input(title: string): Promise<string | undefined>;
@@ -18,19 +15,15 @@ export interface FleetCommandUI {
 
 export interface FleetCommandDeps {
   fleet: FleetCoordinator;
-  /** The invoking session: excluded from the siblings and the query sender. */
+  /** The invoking session (specs/slash-commands.md#fleet). */
   sessionId: string;
   cwd: string;
   ui: FleetCommandUI;
 }
 
 export async function runFleetCommand(args: string, deps: FleetCommandDeps): Promise<void> {
-  // The command refuses exactly the caller a `Fleet` call from it refuses: a
-  // session with no live session identity in this boot window
-  // (specs/session-store.md#membership-lifecycle; specs/fleet-tool.md#parameter-schema;
-  // specs/slash-commands.md#fleet). A record this window does not own —
-  // another live window's, or one released by a reload — is refused; a child
-  // session is not.
+  // specs/slash-commands.md#fleet: the command refuses exactly what a `Fleet` call from it
+  // refuses (specs/fleet-tool.md#parameter-schema, specs/session-store.md#membership-lifecycle).
   if (deps.fleet.classifyCaller(deps.sessionId) === "foreign") return;
   const trimmed = args.trim();
   if (trimmed === "") {

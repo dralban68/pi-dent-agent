@@ -8,8 +8,7 @@
  *
  * Everything host-specific is a parameter — the session ID, the run mode, whether the host
  * reports a user interface, the abort signal of the run, and the UI surface — so every rule is
- * testable without a terminal. A call is open from its start until it returns: it registers no
- * task row, and `Task` neither lists nor cancels it.
+ * testable without a terminal.
  */
 
 import { defineTool } from "@earendil-works/pi-coding-agent";
@@ -45,9 +44,7 @@ import {
 } from "./ask-user-question-panel.ts";
 import { getOrCreate, isPlainObject } from "./util.ts";
 
-// ---------------------------------------------------------------------------
-// specs/ask-user-question-tool.md#prompt-texts: model-facing texts, verbatim
-// ---------------------------------------------------------------------------
+// specs/ask-user-question-tool.md#prompt-texts
 
 export const ASK_USER_TOOL_NAME = "AskUserQuestion";
 
@@ -72,9 +69,7 @@ const ASK_USER_PARAMETER_DESCRIPTIONS = {
 
 const DESCRIPTIONS = ASK_USER_PARAMETER_DESCRIPTIONS;
 
-// ---------------------------------------------------------------------------
-// specs/ask-user-question-tool.md#parameter-schema: parameter schema
-// ---------------------------------------------------------------------------
+// specs/ask-user-question-tool.md#parameter-schema
 
 const askOptionSchema = Type.Object(
   {
@@ -103,9 +98,7 @@ const askUserQuestionParameterSchema = Type.Object(
 
 export type AskUserQuestionParams = Static<typeof askUserQuestionParameterSchema>;
 
-// ---------------------------------------------------------------------------
-// specs/ask-user-question-tool.md#validation: validation
-// ---------------------------------------------------------------------------
+// specs/ask-user-question-tool.md#validation
 
 export type AskValidation = { ok: true; questions: AskQuestion[] } | { ok: false; error: string };
 
@@ -120,8 +113,7 @@ function isOneLine(text: string): boolean {
 }
 
 /**
- * specs/ask-user-question-tool.md#validation: check 1, then checks 2 to 6 and 7 to 11 and 12 of each question in array
- * order, and the first failing check's error text.
+ * specs/ask-user-question-tool.md#validation
  */
 export function validateAskQuestions(params: unknown): AskValidation {
   const record: Record<string, unknown> = isPlainObject(params) ? params : {};
@@ -196,9 +188,7 @@ export function validateAskQuestions(params: unknown): AskValidation {
   return { ok: true, questions };
 }
 
-// ---------------------------------------------------------------------------
-// specs/ask-user-question-tool.md#other-results and specs/ask-user-question-tool.md#details: result texts
-// ---------------------------------------------------------------------------
+// specs/ask-user-question-tool.md#other-results and specs/ask-user-question-tool.md#details
 
 /** The no-UI result text (specs/ask-user-question-tool.md#other-results). */
 export const ASK_USER_NO_UI_TEXT =
@@ -372,14 +362,11 @@ function askDetailsOf(value: unknown): AskDetails | undefined {
   return { outcome, answers: askAnswersOf(value.answers) };
 }
 
-// ---------------------------------------------------------------------------
-// specs/ask-user-question-tool.md#asking: the question queue
-// ---------------------------------------------------------------------------
+// specs/ask-user-question-tool.md#asking
 
 /** The run mode the host reports (specs/ask-user-question-tool.md#activation); the host package exports no name for it. */
 type AskRunMode = ExtensionContext["mode"];
 
-/** The slice of the host UI surface the tool drives. */
 export type AskUi = Pick<ExtensionUIContext, "custom" | "select" | "input" | "editor">;
 
 export interface AskInvocation {
@@ -405,9 +392,8 @@ interface PendingCall {
   resolve: (result: AskToolResult) => void;
   reject: (error: unknown) => void;
   settled: boolean;
-  /** Closes what is shown for this call; the shown panel's own result is then ignored. */
+  /** specs/ask-user-question-tool.md#no-answers: the shown panel's own result is then ignored. */
   interrupt: (() => void) | undefined;
-  /** Removes the abort listener of the call's signal. */
   detach: () => void;
 }
 
@@ -520,17 +506,15 @@ async function dismissalChoice(call: PendingCall, signal: AbortSignal): Promise<
     if (signal.aborted) return { kind: "ended" };
     if (value === ASK_DIALOG.skip) return { kind: "dismissed" };
     if (value === ASK_DIALOG.stop) return { kind: "stopped" };
-    // Cancelling the choice, and `Back to the questions`, show the cancelled dialog again.
     if (value === ASK_DIALOG.back || value === undefined) return { kind: "back" };
   }
 }
 
-/** The value of a dialog that is not awaited any longer because the signal aborted. */
 const ABORTED: unique symbol = Symbol("aborted");
 
 /**
- * Resolves with the promise's value, or with `ABORTED` as soon as the signal aborts. A value
- * the promise settles with afterwards is dropped by the caller.
+ * specs/ask-user-question-tool.md#no-answers: resolves with `ABORTED` as soon as the signal
+ * aborts; a value the promise settles with afterwards is dropped by the caller.
  */
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T | typeof ABORTED> {
   if (signal.aborted) return Promise.resolve(ABORTED);
@@ -581,9 +565,7 @@ type FormAnswer =
   | { kind: "stopped" };
 
 /**
- * One question's entry of an answered form answer, or `undefined` when it is not valid for the
- * question (specs/ask-user-question-tool.md#form-request): labels of the question, none twice, a text or `null`, answered per
- * specs/ask-user-question-tool.md#answers, and a single-select question with exactly one of an option and a free text.
+ * One question's entry of an answered form answer (specs/ask-user-question-tool.md#form-request).
  */
 function formAnswerOf(entry: unknown, question: AskQuestion): AskAnswer | undefined {
   if (!isPlainObject(entry)) return undefined;
@@ -635,10 +617,7 @@ function parseFormAnswer(text: string, questions: readonly AskQuestion[]): FormA
   return { kind: "answered", answers };
 }
 
-/**
- * specs/ask-user-question-tool.md#form-request: the question form request. One `editor` dialog asks the whole call; its text is
- * parsed as the form answer, and an invalid text shows the same editor again.
- */
+/** specs/ask-user-question-tool.md#form-request */
 async function formRequest(session: AskSession, call: PendingCall): Promise<AskToolResult> {
   const questions = call.questions;
   const signal = callSignal(session, call);
@@ -662,8 +641,8 @@ async function formRequest(session: AskSession, call: PendingCall): Promise<AskT
 }
 
 /**
- * The dialog sequence of specs/ask-user-question-tool.md#dialog-sequence, run for one call in RPC mode. Every dialog gets the
- * call's abort signal combined with the session's, and no timeout (specs/ask-user-question-tool.md#dialog-sequence).
+ * The dialog sequence (specs/ask-user-question-tool.md#dialog-sequence), run for one call in RPC
+ * mode.
  */
 async function dialogSequence(session: AskSession, call: PendingCall): Promise<AskToolResult> {
   const questions = call.questions;
@@ -727,7 +706,7 @@ async function dialogSequence(session: AskSession, call: PendingCall): Promise<A
         if (isAnswered(question, answer)) return { kind: "next" };
         continue;
       }
-      // Other: a single-select answer replaces the option; a multi-select answer toggles.
+      // specs/ask-user-question-tool.md#questions
       if (question.multiSelect && answer.text !== null) {
         answer.text = null;
         continue;
@@ -785,7 +764,6 @@ async function dialogSequence(session: AskSession, call: PendingCall): Promise<A
 
 /** The question queue of specs/ask-user-question-tool.md#asking and the endings of specs/ask-user-question-tool.md#no-answers. */
 export interface AskUserRuntimeOptions {
-  /** Creates the panel's editor: the host's editor component, or a recorder in tests. */
   editor?: (tui: TUI, theme: Theme) => AskEditorLike;
   /**
    * The environment of the pi process, read at each call; `PI_DENT_ASK_FORM` `1` selects the
@@ -854,8 +832,7 @@ export function askUserRuntime(options: AskUserRuntimeOptions = {}): AskUserRunt
     const interrupt = detachCall(session, call);
     call.resolve(result);
     interrupt?.();
-    // The next queued call is asked after a dismissed, a stopped, or an aborted result;
-    // after `session_shutdown` none is (specs/ask-user-question-tool.md#no-answers).
+    // specs/ask-user-question-tool.md#no-answers
     if (!session.shutdown.signal.aborted) startNext(session);
   }
 
@@ -940,7 +917,8 @@ export function askUserRuntime(options: AskUserRuntimeOptions = {}): AskUserRunt
     if (session === undefined) return;
     sessions.delete(sessionId);
     session.shutdown.abort();
-    // Settle from the end so each removal keeps the remaining indexes valid.
+    // Why: settle removes the call from the queue, so settling from the end keeps the remaining
+    // indexes valid.
     for (let index = session.queue.length - 1; index >= 0; index -= 1) {
       const call = session.queue[index];
       if (call !== undefined) settle(session, call, shutdownResult());
@@ -950,9 +928,7 @@ export function askUserRuntime(options: AskUserRuntimeOptions = {}): AskUserRunt
   return { execute, sessionShutdown };
 }
 
-// ---------------------------------------------------------------------------
-// specs/ask-user-question-tool.md#rendering: rendering in the conversation
-// ---------------------------------------------------------------------------
+// specs/ask-user-question-tool.md#rendering
 
 /** specs/ask-user-question-tool.md#rendering: the call's line and one line per question, while the arguments stream. */
 function callLines(args: unknown, theme: Theme): string {
