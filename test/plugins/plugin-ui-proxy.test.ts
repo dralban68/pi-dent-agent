@@ -48,6 +48,21 @@ function makeFixture() {
   };
 }
 
+/** The message and code of a rejected call. */
+async function rejectionOf(
+  promise: Promise<unknown>,
+): Promise<{ code?: unknown; message: string }> {
+  try {
+    await promise;
+  } catch (error) {
+    return {
+      code: error instanceof Error ? (error as { code?: unknown }).code : undefined,
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+  assert.fail("expected the call to reject");
+}
+
 function makeFeedCollector() {
   const records: ParsedUiRecord[] = [];
   const waiters = new Map<string, Array<(record: ParsedUiRecord) => void>>();
@@ -179,12 +194,15 @@ test("proxies built-in host tools lazily, declares direct + proxied in dent.tool
       `
       const types = dent.toolTypes();
       const file = await tools.read({ path: "hello.txt", limit: 2 });
-      const unavailable: Record<string, string> = {};
+      const unavailable: Record<string, { message: string; code: unknown }> = {};
       for (const name of ["Script", "AskUserQuestion", "bash"]) {
         try {
           await tools[name]({});
         } catch (err) {
-          unavailable[name] = err instanceof Error ? err.message : String(err);
+          unavailable[name] = {
+            message: err instanceof Error ? err.message : String(err),
+            code: err instanceof Error ? (err as { code?: unknown }).code : undefined,
+          };
         }
       }
       export default { types, text: file.text, unavailable };
@@ -199,7 +217,7 @@ test("proxies built-in host tools lazily, declares direct + proxied in dent.tool
     const val = r2.value as {
       types: string;
       text: string;
-      unavailable: Record<string, string>;
+      unavailable: Record<string, { message: string; code: unknown }>;
     };
     assert.match(val.text, /line-one/);
     assert.match(val.text, /line-two/);
@@ -209,12 +227,13 @@ test("proxies built-in host tools lazily, declares direct + proxied in dent.tool
     assert.doesNotMatch(val.types, /\breadonly Script:/);
     assert.doesNotMatch(val.types, /\breadonly AskUserQuestion:/);
     assert.doesNotMatch(val.types, /\breadonly bash:/);
-    assert.equal(val.unavailable.Script, "tool Script is unavailable in a plugin UI call");
-    assert.equal(
-      val.unavailable.AskUserQuestion,
-      "tool AskUserQuestion is unavailable in a plugin UI call",
-    );
-    assert.equal(val.unavailable.bash, "tool bash is unavailable in a plugin UI call");
+    for (const name of ["Script", "AskUserQuestion", "bash"]) {
+      assert.equal(
+        val.unavailable[name]?.message,
+        `tool ${name} is unavailable in a plugin UI call`,
+      );
+      assert.equal(val.unavailable[name]?.code, "tool-unavailable");
+    }
     assert.ok(proxyRef !== undefined, "proxy should have been created");
     assert.equal((proxyRef as PluginUiToolProxy).isStarted(), true);
 
@@ -286,7 +305,9 @@ test("proxy serializes calls in FIFO order, aborts queued calls without running 
 
     // Abort queued second call before first finishes
     ac2.abort();
-    await assert.rejects(p2, /Tool call aborted/);
+    const abortedQueued = await rejectionOf(p2);
+    assert.equal(abortedQueued.code, "aborted");
+    assert.match(abortedQueued.message, /Tool call aborted/);
 
     // Release first, third should run next
     releaseFirst?.();
@@ -305,7 +326,9 @@ test("proxy serializes calls in FIFO order, aborts queued calls without running 
     const pInFlight = proxy.call("slow_tool", { tag: "first" }, acInFlight.signal, undefined);
     await firstEntered;
     acInFlight.abort();
-    await assert.rejects(pInFlight, /Tool call aborted/);
+    const abortedInFlight = await rejectionOf(pInFlight);
+    assert.equal(abortedInFlight.code, "aborted");
+    assert.match(abortedInFlight.message, /Tool call aborted/);
     assert.equal(firstAborted, true);
 
     // Test dispose() rejecting queued calls and aborting in-flight call cleanly
@@ -327,12 +350,34 @@ test("proxy serializes calls in FIFO order, aborts queued calls without running 
     );
     await firstEntered;
     const disposePromise = proxy.dispose();
-    await assert.rejects(pQueued, /Plugin UI proxy session ended/);
+    const endedQueued = await rejectionOf(pQueued);
+    assert.equal(endedQueued.code, "proxy-ended");
+    assert.match(endedQueued.message, /Plugin UI proxy session ended/);
     await disposePromise;
     await pActive.catch(() => {});
   } finally {
     await proxy?.dispose();
     fx.cleanup();
+  }
+});
+
+// specs/plugin-ui.md#tool-proxy: a call rejected for an abort has message Tool call aborted and code aborted.
+test("a call with an already aborted signal rejects as aborted", async () => {
+  const proxy = new PluginUiToolProxy({
+    reportWarning: () => {},
+    cwd: "",
+    isProjectTrusted: false,
+    extensions: { sources: [], tools: [] },
+    builtinExtensions: [],
+  });
+  try {
+    const controller = new AbortController();
+    controller.abort(new Error("caller aborted"));
+    const rejection = await rejectionOf(proxy.call("any_tool", {}, controller.signal, undefined));
+    assert.equal(rejection.code, "aborted");
+    assert.equal(rejection.message, "Tool call aborted");
+  } finally {
+    await proxy.dispose();
   }
 });
 
@@ -575,13 +620,15 @@ test("extension load failure in proxy rejects only its tool and does not break d
       "scripts/fail-ext.ts",
       `
       let proxyErr = "";
+      let proxyErrCode = "";
       try {
         await tools.broken_ext_tool({});
       } catch (err) {
         proxyErr = err instanceof Error ? err.message : String(err);
+        proxyErrCode = err instanceof Error ? String((err as { code?: unknown }).code) : "";
       }
       const direct = await tools.DirectOk({});
-      export default { proxyErr, direct: direct.text };
+      export default { proxyErr, proxyErrCode, direct: direct.text };
       `,
     );
 
@@ -592,8 +639,9 @@ test("extension load failure in proxy rejects only its tool and does not break d
     );
     const reply = await feed.waitForReply("r-fail");
     assert.equal(reply.ok, true);
-    const val = reply.value as { proxyErr: string; direct: string };
+    const val = reply.value as { proxyErr: string; proxyErrCode: string; direct: string };
     assert.match(val.proxyErr, /Extension for tool "broken_ext_tool" failed to load in proxy/);
+    assert.equal(val.proxyErrCode, "proxy-failed");
     assert.equal(val.direct, "direct-ok");
 
     await ctrl.disposeProxy();
@@ -798,7 +846,7 @@ test("late MCP lookup still refuses tools that are not eligible", async (t) => {
     const errors = {};
     for (const name of ["mcp__slow__unallowed", "mcp__slow__hidden", "mcp__slow__inactive", "mcp__slow__schema"]) {
       try { await tools[name]({}); }
-      catch (err) { errors[name] = err.message; }
+      catch (err) { errors[name] = { message: err.message, code: err.code }; }
     }
     export default errors;
   `,
@@ -850,7 +898,10 @@ test("late MCP lookup still refuses tools that are not eligible", async (t) => {
     Object.fromEntries(
       ["mcp__slow__unallowed", ...allowed].map((name) => [
         name,
-        `tool ${name} is unavailable in a plugin UI call`,
+        {
+          message: `tool ${name} is unavailable in a plugin UI call`,
+          code: "tool-unavailable",
+        },
       ]),
     ),
   );

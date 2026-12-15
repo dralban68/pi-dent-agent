@@ -937,12 +937,15 @@ test("binds pi-dent-agent tools, validates args, declares only bound tools, and 
         toolErr = err instanceof Error ? err.name + ": " + err.message : String(err);
       }
 
-      const unavailable: Record<string, string> = {};
+      const unavailable: Record<string, { message: string; code: unknown }> = {};
       for (const name of ["read", "mcp", "Script", "AskUserQuestion"]) {
         try {
           await tools[name]({});
         } catch (err) {
-          unavailable[name] = err instanceof Error ? err.message : String(err);
+          unavailable[name] = {
+            message: err instanceof Error ? err.message : String(err),
+            code: err instanceof Error ? (err as { code?: unknown }).code : undefined,
+          };
         }
       }
 
@@ -971,7 +974,7 @@ test("binds pi-dent-agent tools, validates args, declares only bound tools, and 
       agentDetails: { taskId: string; cohort: string };
       validationErr: string;
       toolErr: string;
-      unavailable: Record<string, string>;
+      unavailable: Record<string, { message: string; code: unknown }>;
     };
 
     assert.equal(val.agentText, "done: hello");
@@ -992,14 +995,14 @@ test("binds pi-dent-agent tools, validates args, declares only bound tools, and 
     assert.match(val.validationErr, /^ToolError: Validation failed for tool "Echo"/);
     assert.equal(val.toolErr, "ToolError: agent failed on request");
 
-    // Unavailable session tools reject with the exact unavailable message.
-    assert.equal(val.unavailable.read, "tool read is unavailable in a plugin UI call");
-    assert.equal(val.unavailable.mcp, "tool mcp is unavailable in a plugin UI call");
-    assert.equal(val.unavailable.Script, "tool Script is unavailable in a plugin UI call");
-    assert.equal(
-      val.unavailable.AskUserQuestion,
-      "tool AskUserQuestion is unavailable in a plugin UI call",
-    );
+    // Unavailable session tools reject with the exact unavailable message and code.
+    for (const name of ["read", "mcp", "Script", "AskUserQuestion"]) {
+      assert.equal(
+        val.unavailable[name]?.message,
+        `tool ${name} is unavailable in a plugin UI call`,
+      );
+      assert.equal(val.unavailable[name]?.code, "tool-unavailable");
+    }
 
     // UI message arrived before reply.
     const msgs = feed.records.filter((r) => r.id === "r-tools" && r.type === "message");
