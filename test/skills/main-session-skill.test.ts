@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { USER_SESSION_MODE_LINE } from "../../lib/session-kind.ts";
+import { AGENT_SESSION_MODE_LINE, USER_SESSION_MODE_LINE } from "../../lib/session-kind.ts";
 
 /**
  * Main-session skill binding per specs/skill-tool.md#binding: with a
@@ -31,22 +31,16 @@ const factory = (
 type Handler = (event?: unknown, ctx?: unknown) => unknown;
 
 interface PromptEvent {
-  systemPrompt: string;
-  systemPromptOptions: { skills: Array<{ name: string }>; sections?: Record<string, string> };
+  systemPromptOptions: { skills: Array<{ name: string }>; sections: Record<string, string> };
 }
 
-/** A before_agent_start event whose prompt sections start as given (absent when omitted). */
-function promptEvent(sections?: Record<string, string>): PromptEvent {
-  const systemPromptOptions: PromptEvent["systemPromptOptions"] = { skills: [] };
-  if (sections !== undefined) systemPromptOptions.sections = sections;
-  return { systemPrompt: "Base", systemPromptOptions };
+/** A before_agent_start event in the host's normalized shape, its sections starting as given. */
+function promptEvent(sections: Record<string, string> = {}): PromptEvent {
+  return { systemPromptOptions: { skills: [], sections } };
 }
 
-/** The event's custom sections, which the handler must have created. */
 function sectionsOf(event: PromptEvent): Record<string, string> {
-  const sections = event.systemPromptOptions.sections;
-  assert.ok(sections !== undefined, "the handler leaves a sections map");
-  return sections;
+  return event.systemPromptOptions.sections;
 }
 
 interface StubPi {
@@ -135,7 +129,6 @@ test("a non-empty skill catalog registers Skill and writes available_skills whil
     stub.active = ["read", "Skill"];
     const active = promptEvent();
     assert.equal(await inject(active), undefined, "the handler returns no replacement prompt");
-    assert.equal(active.systemPrompt, "Base", "the system prompt is not replaced");
     assert.deepEqual(Object.keys(sectionsOf(active)), ["available_skills"]);
     assert.equal(sectionsOf(active).available_skills, "alpha — first skill\nbeta — second skill");
 
@@ -221,13 +214,16 @@ test("a session_mode section is written only when the session kind is known", as
     const event = promptEvent();
     assert.equal(await inject?.(event, { hasUI: true }), undefined);
     assert.deepEqual(sectionsOf(event), { session_mode: USER_SESSION_MODE_LINE });
+    const agent = promptEvent();
+    assert.equal(await inject?.(agent, { hasUI: false }), undefined);
+    assert.deepEqual(sectionsOf(agent), { session_mode: AGENT_SESSION_MODE_LINE });
   } finally {
     clearBootWindow(stub);
     restore();
   }
 });
 
-test("a stale available_skills, plugins or session_mode from an earlier turn is removed", async () => {
+test("a same-named section set by an earlier handler is replaced", async () => {
   const restore = makeProject({});
   const stub = makeStubPi();
   try {

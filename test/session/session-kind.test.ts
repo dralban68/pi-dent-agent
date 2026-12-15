@@ -16,7 +16,6 @@ import {
   AGENT_SESSION_MODE_LINE,
   SESSION_KIND_ENV,
   USER_SESSION_MODE_LINE,
-  appendSessionMode,
   sessionKindForMain,
 } from "../../lib/session-kind.ts";
 import { makeSessionTool } from "../../lib/tools.ts";
@@ -43,6 +42,13 @@ interface StubPi {
   pi: ExtensionAPI;
   handlers: Map<string, Handler[]>;
   active: string[];
+}
+
+/** A `before_agent_start` event in the host's normalized shape (specs/session-tool.md#prompt-sections). */
+function promptEvent(): {
+  systemPromptOptions: { skills: unknown[]; sections: Record<string, string> };
+} {
+  return { systemPromptOptions: { skills: [], sections: {} } };
 }
 
 function makeStubPi(): StubPi {
@@ -214,7 +220,7 @@ test("Session tool reports sessionKind and userInput for user, headless, and chi
   assert.equal(childRes.details.userInput, false);
 });
 
-test("main session lifecycle sets PI_DENT_SESSION_KIND, gates Schedule/AskUserQuestion, and appends mode line", async () => {
+test("main session lifecycle sets PI_DENT_SESSION_KIND, gates Schedule/AskUserQuestion, and writes the session_mode section", async () => {
   const { project, restore } = makeProject();
   const stub = makeStubPi();
   try {
@@ -225,33 +231,29 @@ test("main session lifecycle sets PI_DENT_SESSION_KIND, gates Schedule/AskUserQu
     assert.ok(startHandlers.length > 0);
     assert.ok(beforeHandlers.length > 0);
 
-    // User session (TUI): keeps AskUserQuestion & Schedule, sets env=user, appends user mode line.
+    // User session (TUI): keeps AskUserQuestion & Schedule, sets env=user, writes the user mode line.
     stub.active = ["read", "AskUserQuestion", "Schedule", "Bash"];
     const tuiCtx = makeCtx(project, true, "tui");
     for (const h of startHandlers) await h({ reason: "startup" }, tuiCtx);
     assert.equal(process.env[SESSION_KIND_ENV], "user");
     assert.deepEqual(stub.active, ["read", "AskUserQuestion", "Schedule", "Bash"]);
-    const userPrompt = (await beforeHandlers[0]?.({ systemPrompt: "Base" }, tuiCtx)) as
-      | { systemPrompt?: string }
-      | undefined;
-    assert.equal(userPrompt?.systemPrompt, appendSessionMode("Base", "user"));
-    assert.ok(userPrompt?.systemPrompt?.endsWith(USER_SESSION_MODE_LINE));
+    const userEvent = promptEvent();
+    assert.equal(await beforeHandlers[0]?.(userEvent, tuiCtx), undefined);
+    assert.equal(userEvent.systemPromptOptions.sections.session_mode, USER_SESSION_MODE_LINE);
 
     // Shutdown unsets PI_DENT_SESSION_KIND.
     for (const h of shutdownHandlers) await h({ reason: "quit" }, tuiCtx);
     assert.equal(process.env[SESSION_KIND_ENV], undefined);
 
-    // Agent session (print): removes AskUserQuestion & Schedule, sets env=agent, appends agent mode line.
+    // Agent session (print): removes AskUserQuestion & Schedule, sets env=agent, writes the agent mode line.
     stub.active = ["read", "AskUserQuestion", "Schedule", "Bash"];
     const printCtx = makeCtx(project, false, "print");
     for (const h of startHandlers) await h({ reason: "startup" }, printCtx);
     assert.equal(process.env[SESSION_KIND_ENV], "agent");
     assert.deepEqual(stub.active, ["read", "Bash"]);
-    const agentPrompt = (await beforeHandlers[0]?.({ systemPrompt: "Base" }, printCtx)) as
-      | { systemPrompt?: string }
-      | undefined;
-    assert.equal(agentPrompt?.systemPrompt, appendSessionMode("Base", "agent"));
-    assert.ok(agentPrompt?.systemPrompt?.endsWith(AGENT_SESSION_MODE_LINE));
+    const agentEvent = promptEvent();
+    assert.equal(await beforeHandlers[0]?.(agentEvent, printCtx), undefined);
+    assert.equal(agentEvent.systemPromptOptions.sections.session_mode, AGENT_SESSION_MODE_LINE);
 
     for (const h of shutdownHandlers) await h({ reason: "reload" }, printCtx);
     assert.equal(process.env[SESSION_KIND_ENV], undefined);
