@@ -53,7 +53,7 @@
     "jszip": "^3.10.2",
     "pi-anthropic-oauth": "0.3.11",
     "pi-dent-markdown": "0.5.4",
-    "pi-dent-purse": "0.2.6",
+    "pi-dent-purse": "0.2.7",
     "pi-dent-terms": "0.3.0",
     "pi-dent-web-fetch": "0.6.1",
     "pi-dent-web-search": "0.1.3",
