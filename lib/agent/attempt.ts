@@ -8,7 +8,7 @@ import type { SettleStatus } from "../task-row.ts";
  */
 
 export type StopReason = "stop" | "error" | "aborted" | "timeout";
-export type FailurePhase = "plan-resolution" | "startup" | "execution";
+export type FailurePhase = "registration" | "plan-resolution" | "startup" | "execution";
 
 /** Failure codes per specs/agent-tool.md#dispatch-plan, specs/agent-tool.md#child-session, and specs/agent-tool.md#result-contract. */
 export type PlanFailureCode =
@@ -22,7 +22,12 @@ export type PlanFailureCode =
   | "invalid-plan";
 type StartupFailureCode = "missing-runtime" | "missing-model";
 type ExecutionFailureCode = "invalid-turn" | "timeout" | "aborted" | "execution-error";
-export type FailureCode = PlanFailureCode | StartupFailureCode | ExecutionFailureCode;
+type RegistrationFailureCode = "registry-not-live";
+export type FailureCode =
+  | RegistrationFailureCode
+  | PlanFailureCode
+  | StartupFailureCode
+  | ExecutionFailureCode;
 
 const REFUSAL_PATTERN = /cannot assist with that request/i;
 const REFUSAL_MAX_LENGTH = 300;
