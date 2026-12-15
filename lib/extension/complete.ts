@@ -1,15 +1,11 @@
-/**
- * Model completions of extension jobs on the main thread (specs/extension-task-api.md#complete):
- * the completion limit per extension, the lookup, credentials, and stream call through the main
- * session's model registry, the time limit, and the answer sent back to the job's worker.
- */
+// specs/extension-task-api.md#complete
 
 import { usageOf } from "../task-ledger-wiring.ts";
 import { isPlainObject } from "../util.ts";
 import type { MessageUsage } from "../usage.ts";
 import { errorText } from "./thread.ts";
 
-/** specs/extension-task-api.md#complete: completions of one extension past their wait at a time. */
+// specs/extension-task-api.md#complete
 const COMPLETION_LIMIT = 4;
 
 /** The host model registry calls a completion makes (specs/extension-task-api.md#host-terms). */
@@ -19,20 +15,17 @@ export interface CompletionRegistry {
   streamSimple(model: object, context: unknown, options: unknown): { result(): Promise<unknown> };
 }
 
-/** The answer a completion sends to its worker. */
 export type CompletionAnswer = { ok: true; value: unknown } | { ok: false; error: string };
 
-/** What a completion needs of its job. */
 export interface CompletionJob {
   readonly extension: string;
-  /** Whether the job has had its first cancel or its outcome. */
+  // specs/extension-task-api.md#complete
   readonly stopping: boolean;
   answer(id: number, answer: CompletionAnswer): void;
   /** A final assistant message ended a stream call of the job (specs/extension-task-api.md#complete). */
   addUsage(usage: MessageUsage | undefined): void;
 }
 
-/** One completion request of a job's worker. */
 export interface CompletionRequest {
   id: number;
   provider: string;
@@ -47,7 +40,6 @@ class Completion {
   answered = false;
   counted = false;
   waiting = true;
-  /** Whether its stream call has started. */
   streaming = false;
   readonly job: CompletionJob;
   readonly request: CompletionRequest;
@@ -57,7 +49,6 @@ class Completion {
     this.request = request;
   }
 
-  /** The first answer wins. */
   answer(answer: CompletionAnswer): void {
     if (this.answered) return;
     this.answered = true;
@@ -69,7 +60,6 @@ class Completion {
   }
 }
 
-/** The `text` parts of a message's content, concatenated in order. */
 function textOf(content: unknown): string {
   if (!Array.isArray(content)) return "";
   let text = "";
@@ -92,19 +82,16 @@ function messageAnswer(message: Record<string, unknown>): CompletionAnswer {
   return { ok: true, value: { text: textOf(message.content), stopReason, message } };
 }
 
-/** The completions of one job table, limited per extension. */
 export class Completions {
   private readonly active = new Map<string, number>();
   private readonly queue: Completion[] = [];
   private readonly byJob = new Map<CompletionJob, Map<number, Completion>>();
   private readonly registry: () => CompletionRegistry | undefined;
 
-  /** `registry` is the main session's model registry, read at each call. */
   constructor(registry: () => CompletionRegistry | undefined) {
     this.registry = registry;
   }
 
-  /** A completion request reached the main thread. */
   request(job: CompletionJob, request: CompletionRequest): void {
     const completion = new Completion(job, request);
     if (job.stopping) {
@@ -118,13 +105,13 @@ export class Completions {
     this.pump();
   }
 
-  /** The worker aborted one completion through its `options.signal`. */
+  // specs/extension-task-api.md#complete
   abortOne(job: CompletionJob, id: number): void {
     const completion = this.byJob.get(job)?.get(id);
     if (completion !== undefined) this.stop(completion);
   }
 
-  /** A cancel of the job, or its outcome: abort every completion of it. */
+  // specs/extension-task-api.md#complete
   abortJob(job: CompletionJob): void {
     for (const completion of this.byJob.get(job)?.values() ?? []) this.stop(completion);
   }
@@ -137,8 +124,8 @@ export class Completions {
       if (at >= 0) this.queue.splice(at, 1);
       this.forget(completion);
     } else if (!completion.streaming) {
-      // Failed before its stream call: it stops counting now, not when its lookup or
-      // credentials return (specs/extension-task-api.md#complete).
+      // specs/extension-task-api.md#complete: it stops counting now, not when its lookup or
+      // credentials return.
       this.release(completion);
     }
   }
@@ -149,7 +136,6 @@ export class Completions {
     if (mine?.size === 0) this.byJob.delete(completion.job);
   }
 
-  /** Start every waiting completion whose extension is below the limit, in arrival order. */
   private pump(): void {
     for (let i = 0; i < this.queue.length;) {
       const completion = this.queue[i];
@@ -168,7 +154,6 @@ export class Completions {
     }
   }
 
-  /** The completion stops counting toward its extension's limit. */
   private release(completion: Completion): void {
     if (!completion.counted) return;
     completion.counted = false;
@@ -191,12 +176,11 @@ export class Completions {
           }, timeout);
     try {
       const prepared = await this.prepare(completion);
-      // An abort while prepare settled already answered and freed the slot: start no stream call.
+      // Why: an abort landing after prepare settled is already answered and slot-freed; start no stream call.
       if (prepared === undefined || completion.abort.signal.aborted) return;
       completion.streaming = true;
       await this.stream(completion, prepared);
     } catch (error) {
-      // What the registry read or the usage tally throws still answers the worker.
       completion.fail(`provider error: ${errorText(error)}`);
     } finally {
       clearTimeout(timer);
@@ -205,7 +189,6 @@ export class Completions {
     }
   }
 
-  /** Look the model up and resolve its credentials; none when the completion fails or is aborted. */
   private async prepare(
     completion: Completion,
   ): Promise<{ registry: CompletionRegistry; model: object } | undefined> {
@@ -237,7 +220,7 @@ export class Completions {
     return { registry, model };
   }
 
-  /** The stream call; its final assistant message counts as usage whatever the answer. */
+  // specs/extension-task-api.md#complete
   private async stream(
     completion: Completion,
     { registry, model }: { registry: CompletionRegistry; model: object },
@@ -254,7 +237,7 @@ export class Completions {
       completion.fail(`provider error: ${errorText(error)}`);
       return;
     }
-    // The stream call has ended: the completion stops counting before its answer is sent.
+    // specs/extension-task-api.md#complete
     this.release(completion);
     if (!isPlainObject(message)) {
       completion.fail("provider error: unknown error");
