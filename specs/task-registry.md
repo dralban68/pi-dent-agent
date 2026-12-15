@@ -21,7 +21,10 @@ nesting, and registry changes. Task kinds, status meaning, and the task tree are
   its creation until its attempt ends ([nesting](#nesting)). Registering into a task registry that is not
   live MUST fail the invocation as a tool error whose text is
   `<Tool> error: task registry is not live: the owning session has ended`, `<Tool>` being `Agent`,
-  `Script`, or `Bash`.
+  `Script`, or `Bash`. The tool error carries `code` `registry-not-live`: `Agent` carries it as a
+  `failureCode` ([agent-tool.md, result contract](agent-tool.md#result-contract)); `Bash` and
+  `Script` carry it as `details.code` ([bash-tool.md, timeout and delivery](bash-tool.md#timeout-delivery),
+  [script-tool.md, timeout and delivery](script-tool.md#timeout-delivery)).
 - A `Fleet` query dispatch ([fleet-tool.md, action `query`](fleet-tool.md#query)) MUST register its row
   (`kind` `agent`, `background` `false`) in a task registry of its own, attached to no row; its
   task-tree membership follows [task.md, task tree](task.md#task-tree).

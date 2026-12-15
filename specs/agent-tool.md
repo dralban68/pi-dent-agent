@@ -734,9 +734,15 @@ one record with no attempt (`status: "failed"`, `stopReason: "error"`, empty usa
 
 | `failurePhase`      | `failureCode` values                                                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"registration"`    | `registry-not-live`                                                                                                                                                      |
 | `"plan-resolution"` | `missing-tool-authority`, `missing-model`, `missing-model-class`, `ambiguous-model`, `unsupported-thinking`, `unguided-model`, `provider-not-configured`, `invalid-plan` |
 | `"startup"`         | `missing-runtime`, `missing-model`                                                                                                                                       |
 | `"execution"`       | `invalid-turn`, `timeout`, `aborted`, `execution-error`                                                                                                                  |
+
+The `"registration"` phase precedes any row: the registration failure of
+[task-registry.md, ownership](task-registry.md#ownership) registers no task row and accumulates
+no record; the tool error's `details` carries `failurePhase` `"registration"` and `failureCode`
+`registry-not-live`, and no `taskId`.
 
 Malformed `modelClasses` definitions follow [model-string.md, model classes](model-string.md#model-classes).
 
