@@ -29,7 +29,6 @@ const SCHEDULE_CUSTOM_TYPE = "pi-dent-schedule";
 /** A preview is cut to this many characters (specs/schedule-tool.md#list). */
 const PREVIEW_LENGTH = 120;
 
-/** The `action` values, in schema order. */
 export const SCHEDULE_ACTIONS = ["create", "list", "cancel"] as const;
 
 type ScheduleAction = (typeof SCHEDULE_ACTIONS)[number];
@@ -91,7 +90,6 @@ interface Schedule {
   count: number | undefined;
   occurrences: number;
   queued: boolean;
-  /** The due time of the queued occurrence, while `queued`. */
   queuedDueAt: number | undefined;
   /** Creation order within the session, for ties (specs/schedule-tool.md#schedule). */
   order: number;
@@ -99,7 +97,6 @@ interface Schedule {
   deliveryFailure: string | undefined;
 }
 
-/** What a session handler supplies to the runtime: the host and UI it may use. */
 export interface ScheduleWindow {
   /** Hands one scheduled message to the host `sendMessage` API (specs/schedule-tool.md#insertion). */
   send(message: ScheduledMessage): void;
@@ -130,10 +127,8 @@ export interface ScheduledMessage {
   details: { schedules: ScheduledOccurrence[] };
 }
 
-/** A clock and one-shot timer, injected so that tests need no real sleeps. */
 export interface ScheduleClock {
   now(): number;
-  /** Calls `tick` once after `ms`; the returned function cancels the call. */
   after(ms: number, tick: () => void): () => void;
 }
 
@@ -179,7 +174,7 @@ export interface ScheduleRuntime {
 }
 
 declare global {
-  // The extension module is evaluated again on every reload; this store is not.
+  // Why: the extension module is evaluated again on every reload; this store is not.
   var piDentScheduleStore: ScheduleStore | undefined;
 }
 
@@ -211,7 +206,6 @@ interface Firing {
   message: string;
   everySeconds: number | undefined;
   count: number | undefined;
-  /** `occurrences` after this firing, for a repeating schedule. */
   occurrence: number | undefined;
   final: "count" | "late" | undefined;
 }
@@ -219,7 +213,6 @@ interface Firing {
 /** What a firing leaves of its schedule, held back until the hand-off succeeds (specs/schedule-tool.md#insertion). */
 interface FiringPlan {
   firing: Firing;
-  /** The schedule's next due time, or `undefined` when this firing ends it. */
   nextDueAt: number | undefined;
 }
 
@@ -449,8 +442,8 @@ export function scheduleRuntime(settings: {
       runCheck(session);
       session.checkFailure = undefined;
     } catch (error) {
-      // A host query the check needs threw: the schedules are untouched, and the failure is
-      // shown once (specs/schedule-tool.md#schedule-status-line). The next check reads the live window again.
+      // specs/schedule-tool.md#schedule-status-line: a host query that throws leaves the schedules
+      // untouched; the next check reads the live window again.
       reportCheckFailure(session, error);
     }
     try {
@@ -684,9 +677,7 @@ export function scheduleRuntime(settings: {
       try {
         window.setStatus(undefined);
         // ast-grep-ignore: no-empty-catch -- teardown: UI gone at session shutdown
-      } catch {
-        // The UI is gone already.
-      }
+      } catch {}
     }
     session.window = undefined;
     if (options.reason === "reload") {

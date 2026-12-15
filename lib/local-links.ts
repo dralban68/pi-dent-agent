@@ -1,5 +1,4 @@
-// Local links (specs/package.md#local-links): symlinks in node_modules to sibling checkouts,
-// declared in the gitignored .local-links file of the package root.
+// specs/package.md#local-links
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { type Diagnostic, errorMessage, isPlainObject } from "./util.ts";
@@ -19,13 +18,12 @@ function namesPackage(path: string, name: string): boolean {
     manifest = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
     // ast-grep-ignore: no-catch-return-silently -- specs/package.md#local-links: the caller throws the "not a directory whose package.json names <name>" error for this line
   } catch {
-    // Missing, unreadable or not JSON: the caller reports the line as invalid.
     return false;
   }
   return isPlainObject(manifest) && manifest.name === name;
 }
 
-/** The links `text` declares; throws the specs/package.md#file-format error message of the first invalid line. */
+/** Throws per specs/package.md#file-format. */
 function parseLocalLinks(text: string): LocalLink[] {
   const links: LocalLink[] = [];
   for (const [index, raw] of text.split("\n").entries()) {
@@ -50,7 +48,6 @@ function parseLocalLinks(text: string): LocalLink[] {
   return links;
 }
 
-/** The links declared in `root`, undefined without a .local-links file; throws when it is invalid. */
 function readLocalLinks(root: string): LocalLink[] | undefined {
   const file = join(root, LOCAL_LINKS_FILE);
   if (!existsSync(file)) return undefined;
@@ -68,7 +65,6 @@ function resolved(path: string): string | undefined {
     return realpathSync(path);
     // ast-grep-ignore: no-catch-return-silently -- probe whose miss is the answer: a path that does not resolve is no link in place
   } catch {
-    // Absent or dangling: resolves to nothing, so the link is not in place.
     return undefined;
   }
 }
@@ -78,7 +74,6 @@ function linkInPlace(root: string, link: LocalLink): boolean {
   return target !== undefined && resolved(join(root, "node_modules", link.name)) === target;
 }
 
-/** Puts every declared link of `root` in place; returns the lines to print. Throws on an invalid file. */
 export function applyLocalLinks(root: string): string[] {
   const lines: string[] = [];
   for (const link of readLocalLinks(root) ?? []) {

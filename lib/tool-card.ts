@@ -2,18 +2,16 @@ import { Text } from "@earendil-works/pi-tui";
 import { cardText } from "./task-row.ts";
 import { shortenSessionDir } from "./util.ts";
 
-// The tool card of a `Bash` or `Script` call (specs/tool-card.md#shell).
+// specs/tool-card.md#shell
 
 const SOURCE_LINES = 5;
 const RESULT_LINES = 10;
 
-/** The slice of the host theme the card uses. */
 export interface CardTheme {
   fg(color: "toolTitle" | "toolOutput" | "muted", text: string): string;
   bold(text: string): string;
 }
 
-/** The slice of the host render context the card uses. */
 export interface CardContext {
   expanded: boolean;
   lastComponent?: unknown;
@@ -37,15 +35,12 @@ function lines(value: string): string[] {
   return trimmed === "" ? [] : trimmed.split("\n");
 }
 
-/**
- * Card text per specs/tool-card.md#shell: ANSI escape sequences and control characters other than line feeds and
- * tabs removed, then the agent directory substituted (specs/agent-tool.md#child-session).
- */
+/** Card text per specs/tool-card.md#shell (the agent directory per specs/agent-tool.md#child-session). */
 function strippedText(value: string): string {
   return shortenSessionDir(cardText(value));
 }
 
-/** specs/tool-card.md#call-section: the title line, then the source lines. */
+/** specs/tool-card.md#call-section */
 export function cardCallLines(
   call: CardCall,
   expanded: boolean,
@@ -63,7 +58,7 @@ export function cardCallLines(
   };
 }
 
-/** specs/tool-card.md#result-section: the count of hidden lines and the shown result lines. */
+/** specs/tool-card.md#result-section */
 export function cardResultLines(
   result: { content: readonly { type: string; text?: string }[] },
   expanded: boolean,
