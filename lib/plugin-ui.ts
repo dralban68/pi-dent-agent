@@ -30,6 +30,10 @@ import {
   type SessionToolInfo,
   type UiCallableTool,
 } from "./plugin-ui/callable-tool.ts";
+import {
+  suppliedPluginUiTools,
+  type PluginUiToolsEventPayload,
+} from "./plugin-ui/supplied-tools.ts";
 import { hostTagsOf, withHostTagCall, type TaskTags } from "./task-tags.ts";
 
 export {
@@ -38,6 +42,11 @@ export {
   PLUGIN_UI_EXCLUDED_TOOLS,
 } from "./plugin-ui/callable-tool.ts";
 export type { SessionToolInfo, UiCallableTool } from "./plugin-ui/callable-tool.ts";
+export { PLUGIN_UI_TOOLS_EVENT } from "./plugin-ui/supplied-tools.ts";
+export type {
+  PluginUiSuppliedTool,
+  PluginUiToolsEventPayload,
+} from "./plugin-ui/supplied-tools.ts";
 
 /**
  * Plugin UI protocol controller (specs/plugin-ui.md): handles `/dent-ui run`
@@ -95,6 +104,11 @@ export interface PluginUiToolDeps {
   reportWarning: (message: string) => void;
   /** Lazily creates the parent session's long-lived tool proxy on the first proxied call. */
   createProxy?: () => PluginUiToolProxy | undefined;
+  /**
+   * Emit `pi-dent:plugin-ui-tools:v1` so a listener may supply in-process definitions for proxied
+   * tools of a call (specs/plugin-ui.md#supplied-tools).
+   */
+  emitPluginUiTools?: (payload: PluginUiToolsEventPayload) => void;
 }
 
 export interface PluginUiCommandContext {
@@ -227,6 +241,7 @@ export class PluginUiController {
   // oxlint-disable-next-line max-lines-per-function -- accepted size debt: plugin UI run tools builder
   private buildRunTools(
     id: string,
+    namespace: string,
     ctx: PluginUiCommandContext,
     hostTags: TaskTags,
   ): ScriptRunTools | undefined {
@@ -255,6 +270,14 @@ export class PluginUiController {
       const proxiedSelection = selectTools(proxiedCandidates, allow);
       for (const tool of proxiedSelection.bound) proxiedMap.set(tool.name, tool);
     }
+
+    const supplied = suppliedPluginUiTools(
+      this.toolDeps.emitPluginUiTools,
+      { id, namespace, cwd: ctx.cwd },
+      proxiedMap,
+      (message) => this.reportWarning(message),
+    );
+    for (const [name, tool] of supplied) directMap.set(name, tool);
 
     const combined: CallableTool[] = [...directSelection.bound, ...proxiedMap.values()].toSorted(
       (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
@@ -610,7 +633,7 @@ export class PluginUiController {
       path: parsed.path,
       root: parsed.root,
     });
-    tools = overrideTools ?? this.buildRunTools(id, ctx, hostTags);
+    tools = overrideTools ?? this.buildRunTools(id, parsed.namespace, ctx, hostTags);
     const stateWorkspaceRoot =
       overrideStateDir === undefined ? ctx.cwd : join(overrideStateDir, "workspace");
     const stateUserRoot =
