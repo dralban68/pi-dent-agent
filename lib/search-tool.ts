@@ -632,9 +632,7 @@ function headerProvider(call: Call): (path: string) => SessionHeader | undefined
       }
     }
   }
-  // Why: the index stores paths with symbolic links resolved, so a file discovery asks
-  // about is resolved through its directory, once per directory: a regular file found so
-  // is the index's path; anything else misses and is read from disk.
+  // specs/session-index.md#schema; a file discovery asks about is resolved through its directory, once per directory: a regular file found so is the index's path; anything else misses and is read from disk.
   const realDirs = new Map<string, string>();
   const read = new Map<string, SessionHeader | undefined>();
   return (path) => {
@@ -760,7 +758,6 @@ function forestDirs(host: SearchHost, forest: Forest, project: boolean): string[
   const dirs = new Set<string>();
   if (project && host.sessionFile !== undefined) dirs.add(dirname(host.sessionFile));
   dirs.add(host.agentDirectory);
-  // Why: the invoking session's own agent directory is `host.agentDirectory`.
   if (host.sessionFile !== undefined) dirs.add(dirname(host.agentDirectory));
   for (const tree of forest.trees) {
     for (let index = 0; index < tree.length; index += 1) {
