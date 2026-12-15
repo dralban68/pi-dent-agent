@@ -374,25 +374,27 @@ read from that session's extension context at each call, and returns a promise:
 | `options.timeout`  | integer?     | The completion's time limit in milliseconds, from 1 to 2147483647 inclusive, counted from the moment the completion is past its wait for the completion limit (below). Absent: no time limit.       |
 
 Every failure rejects the promise with an `Error`, made in the worker, whose `message` is the text
-this section gives; `complete` never throws. A field of `request`, of `request.options`, or of
+this section gives and whose `code` is the code it gives. On a failure whose `message` ends in
+`<error>`, the `Error` also has a `detail`, that `<error>` text; on any other failure it has no
+`detail` property. `complete` never throws. A field of `request`, of `request.options`, or of
 `options` whose value is `undefined` is absent.
 
 The call first checks its arguments in the worker, in this order; the first failure rejects the
 promise, and nothing is sent:
 
-| Failure                                                                                                                                                                   | `message`                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `request` is not an object with a string `provider`, a string `id`, an object `context`, and an `options` that is absent or an object                                     | `invalid request: complete takes { provider, id, context, options? }, all cloneable` |
-| `request.options` holds a `signal`                                                                                                                                        | `invalid request: pass the signal as options.signal`                                 |
-| The structured clone algorithm refuses `request`                                                                                                                          | `invalid request: complete takes { provider, id, context, options? }, all cloneable` |
-| `options` is neither absent nor an object, or its `signal` is present and is not an `AbortSignal`, or its `timeout` is present and is not an integer from 1 to 2147483647 | `invalid options: complete takes { signal?, timeout? }`                              |
+| Failure                                                                                                                                                                   | `message`                                                                            | `code`            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------- |
+| `request` is not an object with a string `provider`, a string `id`, an object `context`, and an `options` that is absent or an object                                     | `invalid request: complete takes { provider, id, context, options? }, all cloneable` | `invalid-request` |
+| `request.options` holds a `signal`                                                                                                                                        | `invalid request: pass the signal as options.signal`                                 | `invalid-request` |
+| The structured clone algorithm refuses `request`                                                                                                                          | `invalid request: complete takes { provider, id, context, options? }, all cloneable` | `invalid-request` |
+| `options` is neither absent nor an object, or its `signal` is present and is not an `AbortSignal`, or its `timeout` is present and is not an integer from 1 to 2147483647 | `invalid options: complete takes { signal?, timeout? }`                              | `invalid-options` |
 
 A call that passes these checks when `options.signal` or the job's `signal` has already aborted
-rejects with `aborted` and sends nothing. Any other call sends the request to the main thread,
+rejects with `aborted`, code `aborted`, and sends nothing. Any other call sends the request to the main thread,
 and its promise settles with the first of these that the worker observes; the other is then
 ignored:
 
-- The abort of `options.signal` or of the job's `signal`: the promise rejects with `aborted` at
+- The abort of `options.signal` or of the job's `signal`: the promise rejects with `aborted`, code `aborted`, at
   once, without waiting for the main thread. For an abort of `options.signal`, the worker tells the
   main thread, and pi-dent MUST then abort that completion: its stream call when one has started,
   else its wait or its preparation, so that none starts.
@@ -402,15 +404,15 @@ ignored:
   `text` the `text` of its content parts of type `text`, concatenated in order. Any other answer
   rejects it:
 
-| Answer                                                                                                                       | `message`                                                                                                                                                         |
-| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The request reached the main thread after the job's first cancel or after its outcome                                        | `aborted`                                                                                                                                                         |
-| The completion was aborted for a cause other than its time limit, or its final assistant message's `stopReason` is `aborted` | `aborted`                                                                                                                                                         |
-| The completion's time limit passed                                                                                           | `timed out after <timeout> ms`, `<timeout>` the `options.timeout`                                                                                                 |
-| The model registry holds no model of that provider and ID                                                                    | `model not found: <provider>/<id>`                                                                                                                                |
-| The model's request credentials do not resolve                                                                               | `credentials failed: <error>`, `<error>` the registry's error text                                                                                                |
-| The stream call throws, or its final assistant message's `stopReason` is `error`                                             | `provider error: <error>`, `<error>` the `message` of what was thrown, or the assistant message's `errorMessage`, or `unknown error` when that is absent or empty |
-| The structured clone algorithm refuses the final assistant message that would resolve the promise                            | `unsendable message: <error>`, `<error>` the `message` of the clone failure                                                                                       |
+| Answer                                                                                                                       | `message`                                                                                                                                                         | `code`               |
+| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| The request reached the main thread after the job's first cancel or after its outcome                                        | `aborted`                                                                                                                                                         | `aborted`            |
+| The completion was aborted for a cause other than its time limit, or its final assistant message's `stopReason` is `aborted` | `aborted`                                                                                                                                                         | `aborted`            |
+| The completion's time limit passed                                                                                           | `timed out after <timeout> ms`, `<timeout>` the `options.timeout`                                                                                                 | `timed-out`          |
+| The model registry holds no model of that provider and ID                                                                    | `model not found: <provider>/<id>`                                                                                                                                | `model-not-found`    |
+| The model's request credentials do not resolve                                                                               | `credentials failed: <error>`, `<error>` the registry's error text                                                                                                | `credentials-failed` |
+| The stream call throws, or its final assistant message's `stopReason` is `error`                                             | `provider error: <error>`, `<error>` the `message` of what was thrown, or the assistant message's `errorMessage`, or `unknown error` when that is absent or empty | `provider-error`     |
+| The structured clone algorithm refuses the final assistant message that would resolve the promise                            | `unsendable message: <error>`, `<error>` the `message` of the clone failure                                                                                       | `unsendable-message` |
 
 On the main thread:
 
