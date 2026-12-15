@@ -2,7 +2,7 @@ import { Value } from "typebox/value";
 import type { McpFailure } from "./plugin-ui/mcp-failure.ts";
 import type { CallableTool } from "./script-tool-types.ts";
 
-// specs/script-tool.md#calling-tool: steps 2 to 4; step 1 runs in the script worker.
+// specs/script-tool.md#calling-tool
 
 // specs/script-tool.md#tool-declarations
 type ToolCallContent =

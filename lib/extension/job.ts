@@ -94,7 +94,7 @@ export class Job implements CompletionJob {
     return this.rows.filter((entry) => entry.row.status === "running");
   }
 
-  // Why: specs/extension-task-api.md#complete's answer table has no row for a final message the structured clone refuses; this answers `provider error: <error>`.
+  // specs/extension-task-api.md#gaps
   answer(id: number, answer: CompletionAnswer): void {
     const worker = this.worker;
     if (worker === undefined) return;

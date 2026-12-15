@@ -134,6 +134,9 @@ a link.
 
 ## 6. Specification gaps {#gaps}
 
+At `session_shutdown` each step of the entry's shutdown reports its own failure as
+`pi-dent: session shutdown: <what> failed` and the shutdown goes on; no section states this.
+
 The behavior of `pi update --extensions` on the package's dependencies is not specified, and
 neither is the effect of a bundled extension failing to load on the remaining entries.
 
