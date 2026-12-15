@@ -1,0 +1,25 @@
+id: error-has-code-ts
+valid:
+  - |
+    const error = Object.assign(new Error(message), { code });
+  - |
+    function invalidCwdError(): Error {
+      return Object.assign(new Error("readPluginInventory: cwd must be an absolute path"), {
+        code: "invalid-cwd",
+      });
+    }
+  - |
+    function invalidListenerError(): TypeError {
+      return Object.assign(new TypeError("onChange listener must be a function"), {
+        code: "invalid-listener",
+      });
+    }
+invalid:
+  - |
+    reject(new Error("aborted"));
+  - |
+    throw new Error();
+  - |
+    const error = Object.assign(new Error(message), { name: "AbortError" });
+  - |
+    throw new TypeError("onChange listener must be a function");

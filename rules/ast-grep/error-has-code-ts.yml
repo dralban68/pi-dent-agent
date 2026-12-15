@@ -1,0 +1,32 @@
+id: error-has-code-ts
+language: TypeScript
+severity: error
+files:
+  - lib/plugin-state.ts
+  - lib/plugin-inventory.ts
+message: An Error whose failure a program receives carries no code. Build it with this module's coded-error helper (invalidListenerError, invalidCwdError). See specs/AGENTS.md, Differences.
+note: >-
+  specs/AGENTS.md, Differences: a failure a program receives carries a code. lib/plugin-state.ts
+  builds every PluginStateError through its constructor and the onChange listener failure through
+  invalidListenerError; lib/plugin-inventory.ts builds its cwd failure through invalidCwdError.
+  Object.assign(new Error(...), { code }) is the compliant shape those helpers use. The wrapped
+  value for onError and the inventory's internal checks receive no program and carry an
+  ast-grep-ignore comment.
+rule:
+  any:
+    - pattern: new Error($$$)
+    - pattern: new TypeError($$$)
+  not:
+    inside:
+      stopBy: end
+      kind: call_expression
+      any:
+        - pattern: Object.assign(new Error($$$), $OBJ)
+        - pattern: Object.assign(new TypeError($$$), $OBJ)
+      has:
+        stopBy: end
+        any:
+          - kind: shorthand_property_identifier
+            regex: "^code$"
+          - kind: property_identifier
+            regex: "^code$"

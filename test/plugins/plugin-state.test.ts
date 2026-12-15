@@ -130,7 +130,7 @@ test("enforces validation rules, stable PluginStateError codes, and exact error 
 
     assert.throws(
       () => pluginStatePaths({ namespace: "../bad", scope: "workspace", workspaceRoot: fx.dir }),
-      expectCode("INVALID_NAMESPACE", 'Invalid plugin namespace: "../bad"'),
+      expectCode("invalid-namespace", 'Invalid plugin namespace: "../bad"'),
     );
     assert.throws(
       () =>
@@ -139,37 +139,37 @@ test("enforces validation rules, stable PluginStateError codes, and exact error 
           scope: "other" as "workspace",
           workspaceRoot: fx.dir,
         }),
-      expectCode("INVALID_SCOPE", 'Invalid plugin state scope: "other"'),
+      expectCode("invalid-scope", 'Invalid plugin state scope: "other"'),
     );
     assert.throws(
       () => pluginStatePaths({ namespace: "demo", scope: "workspace", workspaceRoot: "relative" }),
-      expectCode("INVALID_WORKSPACE_ROOT", "Workspace root must be an absolute path"),
+      expectCode("invalid-workspace-root", "Workspace root must be an absolute path"),
     );
 
     const ws: PluginStateTarget = { namespace: "demo", scope: "workspace", workspaceRoot: fx.dir };
     await assert.rejects(
       () => setPluginState(ws, "", 1),
-      expectCode("INVALID_KEY", "State key must be a non-empty string"),
+      expectCode("invalid-key", "State key must be a non-empty string"),
     );
     await assert.rejects(
       () => setPluginState(ws, "k".repeat(PLUGIN_STATE_KEY_MAX_LENGTH + 1), 1),
-      expectCode("INVALID_KEY", `State key exceeds ${PLUGIN_STATE_KEY_MAX_LENGTH} characters`),
+      expectCode("invalid-key", `State key exceeds ${PLUGIN_STATE_KEY_MAX_LENGTH} characters`),
     );
     await assert.rejects(
       () => setPluginState(ws, "a\0b", 1),
-      expectCode("INVALID_KEY", "State key must not contain null characters"),
+      expectCode("invalid-key", "State key must not contain null characters"),
     );
     await assert.rejects(
       () => setPluginState(ws, "k", undefined),
-      expectCode("INVALID_VALUE", "State value must be a JSON-compatible value"),
+      expectCode("invalid-value", "State value must be a JSON-compatible value"),
     );
     await assert.rejects(
       () => setPluginState(ws, "k", Number.NaN),
-      expectCode("INVALID_VALUE", "State value must be a JSON-compatible value"),
+      expectCode("invalid-value", "State value must be a JSON-compatible value"),
     );
     await assert.rejects(
       () => setPluginState(ws, "k", "x".repeat(PLUGIN_STATE_VALUE_CAP_BYTES - 1)),
-      expectCode("VALUE_TOO_LARGE", `State value exceeds ${PLUGIN_STATE_VALUE_CAP_BYTES} bytes`),
+      expectCode("value-too-large", `State value exceeds ${PLUGIN_STATE_VALUE_CAP_BYTES} bytes`),
     );
 
     // Scope total size cap (5 MiB): write 20 keys of ~260 KiB each, then 21st exceeds 5,242,880 bytes.
@@ -179,7 +179,7 @@ test("enforces validation rules, stable PluginStateError codes, and exact error 
     }
     await assert.rejects(
       () => setPluginState(ws, "overflow", chunk),
-      expectCode("STORE_TOO_LARGE", `State store exceeds ${PLUGIN_STATE_SCOPE_CAP_BYTES} bytes`),
+      expectCode("store-too-large", `State store exceeds ${PLUGIN_STATE_SCOPE_CAP_BYTES} bytes`),
     );
   } finally {
     fx.cleanup();
@@ -196,7 +196,7 @@ test("reports corrupt and unreadable store files with scope/namespace (no absolu
 
     const isCorruptWithoutPath = (err: unknown): boolean =>
       err instanceof PluginStateError &&
-      err.code === "STORE_CORRUPT" &&
+      err.code === "store-corrupt" &&
       err.message.startsWith("Plugin state store is corrupt (workspace/demo):") &&
       !err.message.includes(fx.dir);
 
@@ -211,7 +211,7 @@ test("reports corrupt and unreadable store files with scope/namespace (no absolu
     writeFileSync(paths.storeFile, JSON.stringify({ version: 2, entries: {} }), "utf8");
     await assert.rejects(() => getPluginState(ws, "a"), isCorruptWithoutPath);
 
-    // Unreadable store file (directory at state.json path -> EISDIR) reports STORE_UNREADABLE without path.
+    // Unreadable store file (directory at state.json path -> EISDIR) reports store-unreadable without path.
     const dirTarget: PluginStateTarget = {
       namespace: "dir-store",
       scope: "workspace",
@@ -223,7 +223,7 @@ test("reports corrupt and unreadable store files with scope/namespace (no absolu
       () => getPluginState(dirTarget, "a"),
       (err: unknown) =>
         err instanceof PluginStateError &&
-        err.code === "STORE_UNREADABLE" &&
+        err.code === "store-unreadable" &&
         err.message.startsWith("Plugin state store unreadable (workspace/dir-store):") &&
         !err.message.includes(fx.dir),
     );
@@ -264,7 +264,7 @@ test("watchPluginState start semantics: sync target/listener checks, no initial 
             onErrorCalled = true;
           },
         ),
-      (err: unknown) => err instanceof PluginStateError && err.code === "INVALID_NAMESPACE",
+      (err: unknown) => err instanceof PluginStateError && err.code === "invalid-namespace",
     );
     assert.throws(
       () =>
@@ -275,7 +275,10 @@ test("watchPluginState start semantics: sync target/listener checks, no initial 
             onErrorCalled = true;
           },
         ),
-      { name: "TypeError", message: "onChange listener must be a function" },
+      (err: unknown) =>
+        err instanceof TypeError &&
+        err.message === "onChange listener must be a function" &&
+        (err as { code?: string }).code === "invalid-listener",
     );
     assert.equal(onErrorCalled, false);
 
@@ -291,7 +294,7 @@ test("watchPluginState start semantics: sync target/listener checks, no initial 
       w1.close();
     }
 
-    // Corrupt store at watch start reports STORE_CORRUPT to onError and recovers when repaired.
+    // Corrupt store at watch start reports store-corrupt to onError and recovers when repaired.
     const badWs: PluginStateTarget = {
       namespace: "corrupt-start",
       scope: "workspace",
@@ -313,7 +316,7 @@ test("watchPluginState start semantics: sync target/listener checks, no initial 
         await new Promise((r) => setTimeout(r, 20));
       }
       assert.ok(errs[0] instanceof PluginStateError);
-      assert.equal((errs[0] as PluginStateError).code, "STORE_CORRUPT");
+      assert.equal((errs[0] as PluginStateError).code, "store-corrupt");
 
       // Repair file -> watcher reports the entries now present.
       writeFileSync(
@@ -521,7 +524,7 @@ test("dent.state is bound for plugin scripts and UI calls, absent for inline scr
   }
 });
 
-test("resolves relative userStateRoot to absolute paths, recovers stale locks, enforces LOCK_TIMEOUT, and isolates Script tool cwd", async () => {
+test("resolves relative userStateRoot to absolute paths, recovers stale locks, enforces lock-timeout, and isolates Script tool cwd", async () => {
   const fx = makeTempWorkspace();
   try {
     // H5: relative userStateRoot resolves to an absolute path and matches in-process watchers.
@@ -550,7 +553,7 @@ test("resolves relative userStateRoot to absolute paths, recovers stale locks, e
       watcher.close();
     }
 
-    // H4 / M4: LOCK_TIMEOUT on fresh lock, and stale-lock recovery on >30s old lock.
+    // H4 / M4: lock-timeout on fresh lock, and stale-lock recovery on >30s old lock.
     const lockTarget: PluginStateTarget = {
       namespace: "lock-test",
       scope: "workspace",
@@ -565,7 +568,7 @@ test("resolves relative userStateRoot to absolute paths, recovers stale locks, e
       () => setPluginState(lockTarget, "a", 1),
       (err: unknown) =>
         err instanceof PluginStateError &&
-        err.code === "LOCK_TIMEOUT" &&
+        err.code === "lock-timeout" &&
         err.message === "Timed out waiting for plugin state lock (workspace/lock-test)",
     );
 
