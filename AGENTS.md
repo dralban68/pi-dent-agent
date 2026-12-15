@@ -35,6 +35,9 @@ What each anti-slop check catches, and where its accepted debt lives:
 
 ## Rules
 
+- A comment in source is a spec citation, a `Why:` reason no spec states, or a tool directive
+  (`dev:cite-specs`, Comments in code); `pnpm sg` enforces it. An ast-grep rule's message ends
+  with the doc and section that hold its rule.
 - pi-dent owns its identifiers ([specs/AGENTS.md](specs/AGENTS.md)).
 - One host: the pi extension. No embedded-host concepts.
 - The entry is `index.ts`, the first row of [package.md, entry list](specs/package.md#entry-list).

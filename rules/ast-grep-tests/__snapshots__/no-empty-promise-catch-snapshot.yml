@@ -2,76 +2,76 @@ id: no-empty-promise-catch
 snapshots:
   "promise.catch(() => void 0);\n":
     labels:
-      - source: promise.catch(() => void 0)
-        style: primary
-        start: 0
-        end: 27
+    - source: promise.catch(() => void 0)
+      style: primary
+      start: 0
+      end: 27
   "promise.catch(() => {\n  // Best effort.\n});\n":
     labels:
-      - source: |-
-          promise.catch(() => {
-            // Best effort.
-          })
-        style: primary
-        start: 0
-        end: 42
+    - source: |-
+        promise.catch(() => {
+          // Best effort.
+        })
+      style: primary
+      start: 0
+      end: 42
   "promise.catch(() => {});\n":
     labels:
-      - source: promise.catch(() => {})
-        style: primary
-        start: 0
-        end: 23
+    - source: promise.catch(() => {})
+      style: primary
+      start: 0
+      end: 23
   "promise.catch((error) => null);\n":
     labels:
-      - source: promise.catch((error) => null)
-        style: primary
-        start: 0
-        end: 30
+    - source: promise.catch((error) => null)
+      style: primary
+      start: 0
+      end: 30
   "promise.catch((error) => undefined);\n":
     labels:
-      - source: promise.catch((error) => undefined)
-        style: primary
-        start: 0
-        end: 35
+    - source: promise.catch((error) => undefined)
+      style: primary
+      start: 0
+      end: 35
   "promise.catch(function () {});\n":
     labels:
-      - source: promise.catch(function () {})
-        style: primary
-        start: 0
-        end: 29
+    - source: promise.catch(function () {})
+      style: primary
+      start: 0
+      end: 29
   "promise.catch(function named() {});\n":
     labels:
-      - source: promise.catch(function named() {})
-        style: primary
-        start: 0
-        end: 34
+    - source: promise.catch(function named() {})
+      style: primary
+      start: 0
+      end: 34
   "promise.then((value) => value, () => {});\n":
     labels:
-      - source: promise.then((value) => value, () => {})
-        style: primary
-        start: 0
-        end: 40
+    - source: promise.then((value) => value, () => {})
+      style: primary
+      start: 0
+      end: 40
   "promise.then((value) => value, (error) => undefined);\n":
     labels:
-      - source: promise.then((value) => value, (error) => undefined)
-        style: primary
-        start: 0
-        end: 52
+    - source: promise.then((value) => value, (error) => undefined)
+      style: primary
+      start: 0
+      end: 52
   "promise.then((value) => value, (error) => void 0);\n":
     labels:
-      - source: promise.then((value) => value, (error) => void 0)
-        style: primary
-        start: 0
-        end: 49
+    - source: promise.then((value) => value, (error) => void 0)
+      style: primary
+      start: 0
+      end: 49
   "promise.then((value) => value, function () {});\n":
     labels:
-      - source: promise.then((value) => value, function () {})
-        style: primary
-        start: 0
-        end: 46
+    - source: promise.then((value) => value, function () {})
+      style: primary
+      start: 0
+      end: 46
   "promise.then(undefined, () => {});\n":
     labels:
-      - source: promise.then(undefined, () => {})
-        style: primary
-        start: 0
-        end: 33
+    - source: promise.then(undefined, () => {})
+      style: primary
+      start: 0
+      end: 33

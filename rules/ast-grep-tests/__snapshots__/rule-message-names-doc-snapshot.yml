@@ -1,0 +1,170 @@
+id: rule-message-names-doc
+snapshots:
+  "id: c\nmessage: This catch clause holds no statement.\n":
+    labels:
+    - source: "message: This catch clause holds no statement."
+      style: primary
+      start: 6
+      end: 52
+    - source: message
+      style: secondary
+      start: 6
+      end: 13
+    - source: |
+        id: c
+        message: This catch clause holds no statement.
+      style: secondary
+      start: 0
+      end: 53
+    - source: |
+        id: c
+        message: This catch clause holds no statement.
+      style: secondary
+      start: 0
+      end: 53
+    - source: |
+        id: c
+        message: This catch clause holds no statement.
+      style: secondary
+      start: 0
+      end: 53
+  "id: d\nmessage: See the docs.\n":
+    labels:
+    - source: "message: See the docs."
+      style: primary
+      start: 6
+      end: 28
+    - source: message
+      style: secondary
+      start: 6
+      end: 13
+    - source: |
+        id: d
+        message: See the docs.
+      style: secondary
+      start: 0
+      end: 29
+    - source: |
+        id: d
+        message: See the docs.
+      style: secondary
+      start: 0
+      end: 29
+    - source: |
+        id: d
+        message: See the docs.
+      style: secondary
+      start: 0
+      end: 29
+  "id: f\nmessage: See a.md, b. Then more text with no doc\n":
+    labels:
+    - source: "message: See a.md, b. Then more text with no doc"
+      style: primary
+      start: 6
+      end: 54
+    - source: message
+      style: secondary
+      start: 6
+      end: 13
+    - source: |
+        id: f
+        message: See a.md, b. Then more text with no doc
+      style: secondary
+      start: 0
+      end: 55
+    - source: |
+        id: f
+        message: See a.md, b. Then more text with no doc
+      style: secondary
+      start: 0
+      end: 55
+    - source: |
+        id: f
+        message: See a.md, b. Then more text with no doc
+      style: secondary
+      start: 0
+      end: 55
+  "id: g\n\"message\": No doc here.\n":
+    labels:
+    - source: "\"message\": No doc here."
+      style: primary
+      start: 6
+      end: 29
+    - source: "\"message\""
+      style: secondary
+      start: 6
+      end: 15
+    - source: |
+        id: g
+        "message": No doc here.
+      style: secondary
+      start: 0
+      end: 30
+    - source: |
+        id: g
+        "message": No doc here.
+      style: secondary
+      start: 0
+      end: 30
+    - source: |
+        id: g
+        "message": No doc here.
+      style: secondary
+      start: 0
+      end: 30
+  "id: h\nseverity: error\n":
+    labels:
+    - source: |
+        id: h
+        severity: error
+      style: primary
+      start: 0
+      end: 22
+    - source: |
+        id: h
+        severity: error
+      style: secondary
+      start: 0
+      end: 22
+    - source: |
+        id: h
+        severity: error
+      style: secondary
+      start: 0
+      end: 22
+    - source: id
+      style: secondary
+      start: 0
+      end: 2
+    - source: "id: h"
+      style: secondary
+      start: 0
+      end: 5
+  "id: k\nmessage: See a.md, b. Then more text with no doc.\n":
+    labels:
+    - source: "message: See a.md, b. Then more text with no doc."
+      style: primary
+      start: 6
+      end: 55
+    - source: message
+      style: secondary
+      start: 6
+      end: 13
+    - source: |
+        id: k
+        message: See a.md, b. Then more text with no doc.
+      style: secondary
+      start: 0
+      end: 56
+    - source: |
+        id: k
+        message: See a.md, b. Then more text with no doc.
+      style: secondary
+      start: 0
+      end: 56
+    - source: |
+        id: k
+        message: See a.md, b. Then more text with no doc.
+      style: secondary
+      start: 0
+      end: 56
