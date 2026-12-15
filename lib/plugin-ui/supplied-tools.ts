@@ -35,16 +35,11 @@ export interface PluginUiSuppliedTool {
   ) => Promise<AgentToolResult<unknown>>;
 }
 
-/** An entry of the payload before its shape is checked. */
+/** An entry's fields, each read once when the payload is read (specs/plugin-ui.md#supplied-tools). */
 interface SuppliedEntry {
   name: string;
-  execute: (
-    toolCallId: string,
-    args: unknown,
-    signal: AbortSignal | undefined,
-    onUpdate: AgentToolUpdateCallback<unknown> | undefined,
-    ctx: ExtensionToolContext,
-  ) => Promise<unknown>;
+  execute: (...args: unknown[]) => unknown;
+  prepare: ((raw: Record<string, unknown>) => unknown) | undefined;
 }
 
 /** One warning naming the event and the reason (specs/plugin-ui.md#supplied-tools). */
@@ -52,10 +47,35 @@ function warn(reportWarning: (message: string) => void, reason: string): void {
   reportWarning(`${PLUGIN_UI_TOOLS_EVENT} ${reason}`);
 }
 
-function isUsableEntry(value: unknown): value is SuppliedEntry {
-  return (
-    isPlainObject(value) && typeof value.name === "string" && typeof value.execute === "function"
-  );
+function isFunction(value: unknown): value is (...args: unknown[]) => unknown {
+  return typeof value === "function";
+}
+
+/** Read an entry's fields once; undefined, after one warning, when it is not usable. */
+function snapshotEntry(
+  entry: unknown,
+  warnSkip: (reason: string) => void,
+): SuppliedEntry | undefined {
+  if (!isPlainObject(entry)) {
+    warnSkip("a supplied tool definition is not an object: it was skipped");
+    return undefined;
+  }
+  const name: unknown = entry.name;
+  const execute: unknown = entry.execute;
+  const prepare: unknown = entry.prepareArguments;
+  if (typeof name !== "string") {
+    warnSkip("a supplied tool definition has no string name: it was skipped");
+    return undefined;
+  }
+  if (!isFunction(execute)) {
+    warnSkip(`supplied tool ${name} has no execute function: it was skipped`);
+    return undefined;
+  }
+  return {
+    name,
+    execute: (...args) => execute.apply(entry, args),
+    prepare: isFunction(prepare) ? (raw) => prepare.call(entry, raw) : undefined,
+  };
 }
 
 /**
@@ -69,7 +89,8 @@ function suppliedCallable(proxied: SessionToolInfo, entry: SuppliedEntry): UiCal
     description: proxied.description,
     parameters: proxied.parameters,
     ...(proxied.outputSchema === undefined ? {} : { outputSchema: proxied.outputSchema }),
-    run: (toolCallId, validated, signal, ctx) =>
+    ...(entry.prepare === undefined ? {} : { prepare: entry.prepare }),
+    run: async (toolCallId, validated, signal, ctx) =>
       entry.execute(toolCallId, validated, signal, undefined, ctx),
   });
 }
@@ -106,23 +127,17 @@ export function suppliedPluginUiTools(
     warn(reportWarning, "payload tools is not an array: no supplied tool was bound");
     return supplied;
   }
-  for (const entry of entries) {
-    if (!isPlainObject(entry) || typeof entry.name !== "string") {
-      warn(reportWarning, "a supplied tool definition has no string name: it was skipped");
-      continue;
-    }
-    if (!isUsableEntry(entry)) {
-      warn(reportWarning, `supplied tool ${entry.name} has no execute function: it was skipped`);
-      continue;
-    }
+  for (const raw of entries) {
+    const entry = snapshotEntry(raw, (reason) => warn(reportWarning, reason));
+    if (entry === undefined) continue;
     const proxiedTool = proxied.get(entry.name);
     // A name that is not one of the call's proxied tools binds nothing and draws no warning.
     if (proxiedTool === undefined) continue;
-    if (supplied.has(entry.name)) {
-      warn(reportWarning, `tool ${entry.name} was supplied already: it was skipped`);
+    if (supplied.has(proxiedTool.name)) {
+      warn(reportWarning, `tool ${proxiedTool.name} was supplied already: it was skipped`);
       continue;
     }
-    supplied.set(entry.name, suppliedCallable(proxiedTool, entry));
+    supplied.set(proxiedTool.name, suppliedCallable(proxiedTool, entry));
   }
   return supplied;
 }
