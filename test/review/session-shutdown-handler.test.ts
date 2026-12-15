@@ -3,12 +3,16 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import extension from "../../index.ts";
+import { isolateTaskLedger } from "../support/task-ledger-env.ts";
 
 /**
- * The session_shutdown handler of index.ts reports a failing table step with the step's name
- * from specs/package.md#session-shutdown and level warning, without rejecting.
+ * The session_shutdown handler of index.ts: the steps of specs/package.md#session-shutdown run
+ * in table order, each only when its condition holds, a failing step is reported once through
+ * the host's `notify` and the handler goes on. Observed through the host fake's notifications
+ * and the fleet store's database file, what another connection of the store sees.
  */
 
 type Handler = (event?: unknown, ctx?: unknown) => unknown;
@@ -18,10 +22,11 @@ interface Notification {
   level: string | undefined;
 }
 
-function makeProject(): { project: string; restore: () => void } {
+function makeProject(): { project: string; fleetDb: string; restore: () => void } {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-session-shutdown-handler-"));
   const home = join(root, "home");
   const project = join(root, "project");
+  const fleetDb = join(root, "fleet.sqlite");
   mkdirSync(join(home, ".pi", "pi-dent"), { recursive: true });
   mkdirSync(join(project, ".pi", "pi-dent"), { recursive: true });
   mkdirSync(join(root, "tmp"), { recursive: true });
@@ -31,10 +36,12 @@ function makeProject(): { project: string; restore: () => void } {
   const prevCwd = process.cwd();
   process.env.HOME = home;
   process.env.TMPDIR = join(root, "tmp");
-  process.env.PI_DENT_FLEET_DB = join(root, "fleet.sqlite");
+  process.env.PI_DENT_FLEET_DB = fleetDb;
   process.chdir(project);
+  const restoreLedger = isolateTaskLedger(home);
   return {
     project,
+    fleetDb,
     restore: () => {
       process.chdir(prevCwd);
       if (prevHome === undefined) delete process.env.HOME;
@@ -43,6 +50,7 @@ function makeProject(): { project: string; restore: () => void } {
       else process.env.TMPDIR = prevTmpdir;
       if (prevDb === undefined) delete process.env.PI_DENT_FLEET_DB;
       else process.env.PI_DENT_FLEET_DB = prevDb;
+      restoreLedger();
       rmSync(root, { recursive: true, force: true });
     },
   };
@@ -70,39 +78,272 @@ function makePi(): { pi: ExtensionAPI; handlers: Map<string, Handler[]> } {
   return { pi, handlers };
 }
 
-test("a failing session_shutdown step reports its table name at warning level", async () => {
-  const { project, restore } = makeProject();
+function makeCtx(
+  project: string,
+  notifications: Notification[],
+  opts: { sessionId?: string | undefined; sessionFileThrows?: boolean },
+): ExtensionContext {
+  const sessionFile = join(project, "session.jsonl");
+  return {
+    cwd: project,
+    mode: "print",
+    hasUI: false,
+    ui: {
+      notify: (message: string, level: string | undefined) =>
+        notifications.push({ message, level }),
+      setWidget: () => {},
+      setStatus: () => {},
+      custom: () => {},
+      select: async () => undefined,
+      confirm: async () => false,
+      input: async () => undefined,
+    },
+    sessionManager: {
+      getSessionId: () => opts.sessionId,
+      getEntries: () => [],
+      getHeader: () => null,
+      getSessionFile: opts.sessionFileThrows
+        ? () => {
+            throw new Error("session file gone");
+          }
+        : () => sessionFile,
+      getSessionDir: () => project,
+      getBranch: () => [],
+    },
+    model: undefined,
+    thinkingLevel: undefined,
+    modelRegistry: { getAll: () => [], getAvailable: () => [] },
+    isIdle: () => true,
+    abort: () => {},
+    compact: () => {},
+    getContextUsage: () => undefined,
+  } as unknown as ExtensionContext;
+}
+
+async function fire(
+  handlers: Map<string, Handler[]>,
+  event: string,
+  payload: unknown,
+  ctx: ExtensionContext,
+): Promise<void> {
+  const list = handlers.get(event) ?? [];
+  assert.ok(list.length > 0, `a ${event} handler is registered`);
+  for (const handler of list) await handler(payload, ctx);
+}
+
+/** What another connection of the fleet store sees once the handler is done with it. */
+function readFleet<T>(dbPath: string, body: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(dbPath);
+  try {
+    return body(db);
+  } finally {
+    db.close();
+  }
+}
+
+/** A message queued for the session by another boot window, still pending at shutdown. */
+function queuePendingMessage(dbPath: string, sessionId: string): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.prepare(
+      `INSERT INTO fleet_messages
+         (sender_session_id, target_session_id, boot_id, kind, subject, body,
+          deliver, abort, correlation_id, status, rejection_reason,
+          created_at, delivered_at, deliver_text)
+       VALUES ('peer-session', ?, 'peer-boot', 'send', NULL, 'ping',
+          'followUp', 0, NULL, 'pending', NULL,
+          ?, NULL, NULL)`,
+    ).run(sessionId, Date.now());
+  } finally {
+    db.close();
+  }
+}
+
+function shutdownReports(notifications: Notification[]): Notification[] {
+  return notifications.filter((call) => call.message.startsWith("pi-dent: session shutdown: "));
+}
+
+// Why: no async shutdown step can be made to reject through the stub host: "disposing plugin MCP
+// servers" catches each server's error inside its own disposer (specs/plugin.md#mcp-servers), and
+// "disposing the plugin UI tool proxy" disposes only a proxy a plugin UI call created
+// (specs/plugin-ui.md#lifecycle); making either reject would need on-disk plugin scaffolding,
+// not a host fake.
+test("a failing step is reported once in the table's words and the steps after it still run", async () => {
+  // specs/package.md#session-shutdown
+  const { project, fleetDb, restore } = makeProject();
   try {
     const { pi, handlers } = makePi();
     extension(pi);
     const notifications: Notification[] = [];
-    const ctx = {
-      cwd: project,
-      ui: {
-        notify: (message: string, level: string | undefined) =>
-          notifications.push({ message, level }),
-        setStatus: () => {},
-      },
-      sessionManager: {
-        getSessionId: () => "shutdown-session",
-        getSessionFile: () => {
-          throw new Error("session file gone");
-        },
-      },
-    } as unknown as ExtensionContext;
-    const shutdownHandlers = handlers.get("session_shutdown") ?? [];
-    assert.ok(shutdownHandlers.length > 0, "a session_shutdown handler is registered");
-    for (const handler of shutdownHandlers) await handler({ reason: "quit" }, ctx);
-    const reported = notifications.filter((call) =>
-      call.message.startsWith("pi-dent: session shutdown: "),
+    const startCtx = makeCtx(project, notifications, { sessionId: "shutdown-session" });
+    await fire(handlers, "session_start", { reason: "startup" }, startCtx);
+    assert.equal(
+      readFleet(
+        fleetDb,
+        (db) =>
+          db
+            .prepare("SELECT COUNT(*) AS n FROM fleet_sessions WHERE session_id = ?")
+            .get("shutdown-session")?.n,
+      ),
+      1,
+      "the session is a fleet endpoint after session_start",
     );
-    assert.deepEqual(reported, [
+    queuePendingMessage(fleetDb, "shutdown-session");
+
+    // The agent-directory step's input throws; the endpoint steps after it must still run.
+    const endCtx = makeCtx(project, notifications, {
+      sessionId: "shutdown-session",
+      sessionFileThrows: true,
+    });
+    await fire(handlers, "session_shutdown", { reason: "quit" }, endCtx);
+
+    assert.deepEqual(shutdownReports(notifications), [
       {
         message:
           "pi-dent: session shutdown: closing the session's agent directory failed: session file gone",
         level: "warning",
       },
     ]);
+    // specs/session-store.md#membership-lifecycle: a session that ends has its record deleted at
+    // once, by the boot window that owns it — the step after the failed one ran.
+    assert.equal(
+      readFleet(
+        fleetDb,
+        (db) =>
+          db
+            .prepare("SELECT COUNT(*) AS n FROM fleet_sessions WHERE session_id = ?")
+            .get("shutdown-session")?.n,
+      ),
+      0,
+      "the failed step did not skip unregistering the fleet endpoint",
+    );
+    // specs/fleet-tool.md#status: the deleted record's pending message ends `rejected`, with the
+    // reason set.
+    assert.deepEqual(
+      {
+        ...readFleet(fleetDb, (db) =>
+          db
+            .prepare(
+              "SELECT status, rejection_reason FROM fleet_messages WHERE target_session_id = ?",
+            )
+            .get("shutdown-session"),
+        ),
+      },
+      { status: "rejected", rejection_reason: "target session ended before delivery" },
+    );
+  } finally {
+    restore();
+  }
+});
+
+test("a shutdown whose steps all succeed reports nothing", async () => {
+  // specs/package.md#session-shutdown
+  const { project, fleetDb, restore } = makeProject();
+  try {
+    const { pi, handlers } = makePi();
+    extension(pi);
+    const notifications: Notification[] = [];
+    const ctx = makeCtx(project, notifications, { sessionId: "clean-session" });
+    await fire(handlers, "session_start", { reason: "startup" }, ctx);
+    await fire(handlers, "session_shutdown", { reason: "quit" }, ctx);
+    assert.deepEqual(shutdownReports(notifications), []);
+    assert.equal(
+      readFleet(
+        fleetDb,
+        (db) =>
+          db
+            .prepare("SELECT COUNT(*) AS n FROM fleet_sessions WHERE session_id = ?")
+            .get("clean-session")?.n,
+      ),
+      0,
+      "the quit unregistered the endpoint",
+    );
+  } finally {
+    restore();
+  }
+});
+
+test("a reload keeps the session's fleet record idle and its pending messages", async () => {
+  // specs/session-store.md#membership-lifecycle, specs/fleet-tool.md#status
+  const { project, fleetDb, restore } = makeProject();
+  try {
+    const { pi, handlers } = makePi();
+    extension(pi);
+    const notifications: Notification[] = [];
+    const ctx = makeCtx(project, notifications, { sessionId: "reload-session" });
+    await fire(handlers, "session_start", { reason: "startup" }, ctx);
+    queuePendingMessage(fleetDb, "reload-session");
+
+    await fire(handlers, "session_shutdown", { reason: "reload" }, ctx);
+
+    assert.deepEqual(shutdownReports(notifications), []);
+    assert.deepEqual(
+      {
+        ...readFleet(fleetDb, (db) =>
+          db
+            .prepare("SELECT state, owner_boot FROM fleet_sessions WHERE session_id = ?")
+            .get("reload-session"),
+        ),
+      },
+      { state: "idle", owner_boot: null },
+      "the reload released the endpoint: the record stays, idle and owner-less",
+    );
+    assert.equal(
+      readFleet(
+        fleetDb,
+        (db) =>
+          db
+            .prepare(
+              "SELECT status, rejection_reason FROM fleet_messages WHERE target_session_id = ?",
+            )
+            .get("reload-session")?.status,
+      ),
+      "pending",
+      "a reload leaves the session's pending messages untouched",
+    );
+  } finally {
+    restore();
+  }
+});
+
+test("a session with no ID runs none of the ID-conditioned steps", async () => {
+  // specs/package.md#session-shutdown
+  const { project, fleetDb, restore } = makeProject();
+  try {
+    const { pi, handlers } = makePi();
+    extension(pi);
+    // Another session's record, in the store but not this boot window's: the schema exists once
+    // the boot window opened, and the record must survive this session's shutdown untouched.
+    const store = new DatabaseSync(fleetDb);
+    try {
+      store
+        .prepare(
+          `INSERT INTO fleet_sessions
+           (session_id, cwd, repo_root, state, updated_at, turns_json,
+            owner_pid, owner_boot, owner_started, agents_dir, hidden, parent_session_id)
+         VALUES ('other-session', ?, NULL, 'idle', ?, '[]', ?, NULL, ?, NULL, 0, NULL)`,
+        )
+        .run(project, Date.now(), process.pid, Date.now());
+    } finally {
+      store.close();
+    }
+    const notifications: Notification[] = [];
+    // No session ID anywhere: the ID-conditioned steps (ending open questions, ending the
+    // session's schedules, closing the session's agent directory, releasing or unregistering the
+    // fleet endpoint) must not run, though the session file throws.
+    const ctx = makeCtx(project, notifications, { sessionId: undefined, sessionFileThrows: true });
+    await fire(handlers, "session_shutdown", { reason: "quit" }, ctx);
+
+    assert.deepEqual(shutdownReports(notifications), []);
+    assert.deepEqual(
+      {
+        ...readFleet(fleetDb, (db) =>
+          db.prepare("SELECT state FROM fleet_sessions WHERE session_id = ?").get("other-session"),
+        ),
+      },
+      { state: "idle" },
+      "no endpoint changed: the other session's record is untouched",
+    );
   } finally {
     restore();
   }

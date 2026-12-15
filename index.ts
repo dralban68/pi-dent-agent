@@ -167,11 +167,7 @@ function shutdownFailure(what: string, error: unknown): string {
   return `pi-dent: session shutdown: ${what} failed: ${errorMessage(error)}`;
 }
 
-export function shutdownStep(
-  what: string,
-  run: () => void,
-  report: (message: string) => void,
-): void {
+function shutdownStep(what: string, run: () => void, report: (message: string) => void): void {
   try {
     run();
   } catch (error) {
@@ -179,7 +175,7 @@ export function shutdownStep(
   }
 }
 
-export async function shutdownStepAsync(
+async function shutdownStepAsync(
   what: string,
   run: () => void | Promise<void>,
   report: (message: string) => void,
