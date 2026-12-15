@@ -376,7 +376,7 @@ A plugin's context is the text of its root `context.md` file, read once into the
   where `<namespace>` is the plugin's namespace verbatim and `<text>` its plugin context. No other
   text is added.
 
-- Main session: on every turn, the blocks are the content of the `plugins` prompt section
+- Main session: on every run, the blocks are the content of the `plugins` prompt section
   ([session-tool.md, main-session prompt sections](session-tool.md#prompt-sections)), whether or not
   the main session binds `Skill`. With no blocks, the section is absent.
 - Child session: the blocks' place in the child system prompt is owned by
