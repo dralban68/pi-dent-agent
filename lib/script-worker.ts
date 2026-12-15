@@ -35,7 +35,7 @@ import { createJiti } from "jiti";
 
 interface ScriptWorkerData {
   code: string;
-  /** Synthetic filename anchoring module resolution and error reporting. */
+  /** specs/script-tool.md#execution-model: synthetic filename anchoring module resolution and error reporting. */
   filename: string;
   cwd: string;
   input: unknown;
@@ -52,7 +52,7 @@ interface ScriptWorkerData {
   uiCall?: boolean;
   /** Plugin namespace when running a plugin script (specs/plugin-state.md#dent-state). */
   pluginNamespace?: string;
-  /** Workspace root for `dent.state` (defaults to `cwd`). */
+  /** specs/plugin-state.md#dent-state: workspace root for `dent.state` (defaults to `cwd`). */
   stateWorkspaceRoot?: string;
   stateUserRoot?: string;
 }
@@ -61,17 +61,13 @@ const port = parentPort;
 if (!port) throw new Error("script-worker must run inside a Worker");
 const data: ScriptWorkerData = workerData;
 
-// --- exit interception ------------------------------------------------------
-// `process.exit` settles the run as `exit-called` and ends the script's own flow
-// (specs/script-tool.md#execution-model). The worker MUST NOT die with it: the runner kills the script's
-// spawned tree after settlement (specs/script-tool.md#timeout-delivery), and only this thread's libuv loop
-// reaps those children — a thread that is blocked or gone leaves them behind as
-// zombies of the host process. So the exit throws, the worker's own level
-// swallows it, and the loop stays up until the runner terminates the worker;
-// the script's timers are guarded so none of its code runs meanwhile.
+// specs/script-tool.md#execution-model: the worker MUST NOT die with `process.exit` — only this
+// thread's libuv loop reaps the children the runner kills at settlement
+// (specs/script-tool.md#timeout-delivery); a thread that is blocked or gone leaves them behind as
+// zombies of the host process. So the exit throws, the worker's own level swallows it, and the
+// loop stays up until the runner terminates the worker.
 let exitCalled = false;
 
-/** Ends the script's flow at `process.exit`; the worker alone catches it. */
 class ScriptExit extends Error {}
 
 const isScriptExit = (value: unknown): boolean => value instanceof ScriptExit;
@@ -82,9 +78,7 @@ const closeStateWatchers = (): void => {
     try {
       watcher.close();
       // ast-grep-ignore: no-empty-catch -- teardown: closing state watchers at exit
-    } catch {
-      // Best effort.
-    }
+    } catch {}
   }
   activeStateWatchers.clear();
 };
@@ -96,20 +90,15 @@ const postExit = (code?: number): never => {
   try {
     port.postMessage({ type: "exit-called", code: code ?? 0 });
     // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
-  } catch {
-    // Port closed.
-  }
+  } catch {}
   throw new ScriptExit("pi-dent: process.exit");
 };
 
-// --- stdout/stderr capture ---------------------------------------------------
 const post = (type: "stdout" | "stderr" | "state-onChange-failed", chunk: string) => {
   try {
     port.postMessage({ type, chunk });
     // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
-  } catch {
-    // Port closed.
-  }
+  } catch {}
 };
 const captureWrite =
   (type: "stdout" | "stderr") =>
@@ -123,7 +112,6 @@ const captureWrite =
     if (typeof cb === "function") queueMicrotask(() => cb());
     return true;
   };
-/** Tags the capture streams the entry proxy serves as `process.stdout`/`stderr`. */
 const captureTag = Symbol("pi-dent.captureStream");
 const captureStream = (type: "stdout" | "stderr") => {
   const stream = new Writable({
@@ -147,20 +135,19 @@ const scriptConsole = new Console({
   stderr: captureStream("stderr"),
 });
 
-// --- unhandled rejection ----------------------------------------------------
-// The runner settles `threw` from this message and the tool renders it
-// (specs/script-tool.md#execution-model), so the text is never duplicated onto the captured stderr.
+// specs/script-tool.md#execution-model: the runner settles `threw` from this message and the tool
+// renders it, so the text is never duplicated onto the captured stderr.
 const reportError = (
   err: { name: unknown; message: unknown; stack?: unknown },
   thrown: unknown = err,
 ) => {
   closeStateWatchers();
-  // The MCP failure fields the thrown value or its `cause` chain carries, for the run's reply
-  // (specs/plugin-ui.md#ui-feed).
+  // specs/plugin-ui.md#ui-feed: the MCP failure fields the thrown value or its `cause` chain
+  // carries, for the run's reply.
   const failure = mcpFailureFields(thrown);
   try {
-    // name/message/stack are user-controllable (a thrown Error may carry a
-    // non-string stack); coerce so the tool always renders text (specs/script-tool.md#result-contract).
+    // specs/script-tool.md#result-contract: name/message/stack are user-controllable (a thrown
+    // Error may carry a non-string stack); coerce so the tool always renders text.
     port.postMessage({
       type: "error",
       message: String(err.message),
@@ -174,19 +161,17 @@ const reportError = (
           }),
     });
     // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
-  } catch {
-    // Port closed.
-  }
+  } catch {}
 };
 process.on("unhandledRejection", (reason) => {
-  // The exit has settled the run; its sentinel is not a script failure.
+  // Why: the exit has settled the run; its sentinel is not a script failure.
   if (exitCalled || isScriptExit(reason)) return;
   const err = reason instanceof Error ? reason : new Error(String(reason));
   reportError(err, reason);
 });
 process.on("uncaughtException", (thrown: unknown) => {
-  // The sentinel leaves a timer or another callback when the script calls
-  // process.exit outside its own flow: the loop must keep running (specs/script-tool.md#timeout-delivery).
+  // specs/script-tool.md#timeout-delivery: the sentinel leaves a timer or another callback when the
+  // script calls process.exit outside its own flow; the loop must keep running.
   if (exitCalled || isScriptExit(thrown)) return;
   reportError(thrown instanceof Error ? thrown : new Error(String(thrown)), thrown);
 });
@@ -312,9 +297,7 @@ const sendUiMessage = (payload: unknown): void => {
   try {
     port.postMessage({ type: "ui-message", json });
     // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
-  } catch {
-    // Port closed.
-  }
+  } catch {}
 };
 const makeStateScopeBinding = (namespace: string, scope: PluginStateScope) => {
   const target: PluginStateTarget =
@@ -385,11 +368,10 @@ function defineWritable(target: object, name: string, value: unknown): void {
 defineWritable(globalThis, "tools", scriptTools);
 defineWritable(globalThis, "dent", scriptDent);
 
-// --- cwd-observing process proxy --------------------------------------------
 let cwd = data.cwd;
-// Node's chdir rejects a missing directory (ENOENT, from statSync) and a non-
-// directory (ENOTDIR) instead of silently adopting a bogus cwd, which would
-// make later relative fs calls fail somewhere unrelated (specs/script-tool.md#execution-model).
+// specs/script-tool.md#execution-model: Node's chdir rejects a missing directory (ENOENT, from
+// statSync) and a non-directory (ENOTDIR) instead of silently adopting a bogus cwd, which would
+// make later relative fs calls fail somewhere unrelated.
 const changeDir = (directory: string): void => {
   const next = resolve(cwd, directory);
   if (!statSync(next).isDirectory()) {
@@ -405,15 +387,14 @@ const scriptProcess = new Proxy(process, {
     if (property === "chdir") return changeDir;
     if (property === "stdout") return captureStream("stdout");
     if (property === "stderr") return captureStream("stderr");
-    // process.exit is intercepted without terminating the host process; the
-    // main thread terminates the worker on receipt (specs/script-tool.md#execution-model).
+    // specs/script-tool.md#execution-model: process.exit is intercepted without terminating the
+    // host process; the main thread terminates the worker on receipt.
     if (property === "exit") return postExit;
     const value = Reflect.get(target, property, target);
     return typeof value === "function" ? value.bind(target) : value;
   },
 });
 
-// --- globalThis proxy: input binding + process -------------------------------
 const scriptGlobal = new Proxy(globalThis, {
   get(target, property, receiver) {
     if (property === "process") return scriptProcess;
@@ -423,10 +404,9 @@ const scriptGlobal = new Proxy(globalThis, {
   },
 });
 
-// --- relative fs paths follow the script cwd ---------------------------------
-// Path-first functions: the first argument is a path (or a file descriptor,
-// which resolvePathArg passes through unchanged). `symlink` is excluded: its
-// first argument is the link target, passed unchanged (specs/script-tool.md#execution-model).
+// specs/script-tool.md#execution-model: path-first functions — the first argument is a path (or
+// a file descriptor, which resolvePathArg passes through unchanged); `symlink` is excluded because
+// its first argument is the link target, passed unchanged.
 const FS_PATH_FIRST = new Set([
   "access",
   "accessSync",
@@ -496,8 +476,8 @@ const FS_PATH_FIRST = new Set([
   "writeFile",
   "writeFileSync",
 ]);
-// Two-path functions: the second argument is also a path. For `symlink` the
-// second argument is the link path; the first (target) stays unchanged.
+// specs/script-tool.md#execution-model: two-path functions also resolve the second argument; for
+// `symlink` that second argument is the link path while the first (target) stays unchanged.
 const FS_PATH_SECOND = new Set([
   "copyFile",
   "copyFileSync",
@@ -511,8 +491,8 @@ const FS_PATH_SECOND = new Set([
   "symlinkSync",
 ]);
 
-// Glob functions take a glob pattern, not a path: the pattern is left unchanged
-// and the `cwd` option defaults to the script cwd (specs/script-tool.md#execution-model).
+// specs/script-tool.md#execution-model: glob functions take a pattern, not a path — the pattern
+// is left unchanged and the `cwd` option defaults to the script cwd.
 const FS_GLOB = new Set(["glob", "globSync"]);
 
 function resolvePathArg(value: unknown): unknown {
@@ -526,7 +506,6 @@ const isCallable = (value: unknown): value is (...args: unknown[]) => unknown =>
 const isOptionsObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** fs arguments with every relative path argument resolved against the script cwd. */
 function withResolvedPathArgs(name: string, args: unknown[]): unknown[] {
   const next = [...args];
   if (next.length > 0 && FS_PATH_FIRST.has(name)) next[0] = resolvePathArg(next[0]);
@@ -534,7 +513,6 @@ function withResolvedPathArgs(name: string, args: unknown[]): unknown[] {
   return next;
 }
 
-/** Glob arguments: pattern unchanged, `cwd` option defaulted to the script cwd. */
 function withGlobCwd(args: unknown[]): unknown[] {
   const next = [...args];
   const options = next[1];
@@ -543,7 +521,7 @@ function withGlobCwd(args: unknown[]): unknown[] {
     next[1] = { ...options, cwd: given === undefined ? cwd : resolvePathArg(given) };
     return next;
   }
-  // fs.glob(pattern, cb): options must sit before the callback.
+  // Why: fs.glob(pattern, cb): options must sit before the callback.
   if (typeof options === "function") next.splice(1, 0, { cwd });
   else if (options === undefined) {
     if (next.length > 1) next[1] = { cwd };
@@ -553,8 +531,8 @@ function withGlobCwd(args: unknown[]): unknown[] {
 }
 
 /**
- * The export key jiti's transform sets on a module it failed to parse. Built from two parts: jiti
- * never writes to its filesystem cache a module whose source contains the key literally.
+ * Why: jiti's transform sets this key on a module it failed to parse, and never writes to its
+ * filesystem cache a module whose source contains the key literally — hence built from two parts.
  */
 const JITI_ERROR_KEY = "__JITI_" + "ERROR__";
 
@@ -580,7 +558,6 @@ function jitiCompileError(exports: unknown): SyntaxError | undefined {
  */
 type TopLevelReturnOutcome = { returned: false } | { returned: true; value: unknown };
 
-/** The wrapper's outcome; anything unexpected counts as no top-level `return`. */
 function topLevelReturnOutcome(value: unknown): TopLevelReturnOutcome {
   if (!isOptionsObject(value)) return { returned: false };
   const returned = value.returned;
@@ -611,10 +588,9 @@ function hasTopLevelAwait(body: string): boolean {
 }
 
 /**
- * Wrap one fs function so relative paths follow the script cwd, carrying over
- * the original's own properties (`realpath.native`, the `promisify.custom`
- * symbol) so `fs.realpathSync.native` and `promisify(fs.exists)` still work.
- * Function-valued properties resolve their arguments the same way.
+ * specs/script-tool.md#execution-model: wrap one fs function so relative paths follow the script
+ * cwd, carrying over the original's own properties (`realpath.native`, the `promisify.custom`
+ * symbol); function-valued properties resolve their arguments the same way.
  */
 function wrapFsFunction(
   name: string,
@@ -660,8 +636,8 @@ void (async () => {
   ): ((...args: unknown[]) => unknown) => {
     const wrapper = (...args: unknown[]) =>
       Reflect.apply(original, undefined, [guardTimerCallback(args[0]), ...args.slice(1)]);
-    // `util.promisify(setTimeout)` keeps its own form; after the exit its promise
-    // simply never settles.
+    // specs/script-tool.md#execution-model: `util.promisify(setTimeout)` keeps its own form; after
+    // the exit its promise simply never settles.
     const promisified = Reflect.get(original, TIMER_PROMISIFY);
     if (isCallable(promisified)) {
       Reflect.set(wrapper, TIMER_PROMISIFY, (...args: unknown[]) =>
@@ -685,15 +661,15 @@ void (async () => {
   // jiti, createRequire(import.meta.url), process.getBuiltinModule, and ESM
   // named imports (via syncBuiltinESMExports below).
   const realFs: Record<string, unknown> = nativeRequire("node:fs");
-  // node:fs/promises exports the SAME object as fs.promises (one builtin
-  // module, two specifiers), so patching either view patches both.
+  // Why: node:fs/promises exports the SAME object as fs.promises (one builtin module, two
+  // specifiers), so patching either view patches both.
   const realFsPromises: Record<string, unknown> = nativeRequire("node:fs/promises");
   const realChildProcess: Record<string, unknown> = nativeRequire("node:child_process");
   const realPath: Record<string, unknown> = nativeRequire("node:path");
   const realTimers: Record<string, unknown> = nativeRequire("node:timers");
-  // node:timers/promises hands back a promise or an async iterable instead of a handle, so the
-  // pending timers of a script's own import would settle after the exit and run its code
-  // (specs/script-tool.md#execution-model): a value it produced never settles once the exit has happened.
+  // specs/script-tool.md#execution-model: node:timers/promises hands back a promise or an async
+  // iterable instead of a handle, so the pending timers of a script's own import would settle
+  // after the exit and run its code; a value it produced never settles once the exit has happened.
   const realTimerPromises: Record<string, unknown> = nativeRequire("node:timers/promises");
   guardTimers(globalThis);
   guardTimers(realTimers);
@@ -711,10 +687,9 @@ void (async () => {
         },
       );
     });
-  /** An async iterable whose `next()` never settles once the exit has happened. */
   const guardAsyncIterable = (value: unknown): unknown => {
-    // The module returns an async generator, which is its own iterator: `next` is patched on
-    // that object, so `return`, `throw` and the prototype chain stay as they were.
+    // Why: the module returns an async generator, which is its own iterator — `next` is patched
+    // on that object, so `return`, `throw` and the prototype chain stay as they were.
     if (!isOptionsObject(value)) return value;
     const next: unknown = Reflect.get(value, "next");
     if (!isCallable(next)) return value;
@@ -738,13 +713,13 @@ void (async () => {
   }
   const scheduler = realTimerPromises.scheduler;
   if (isOptionsObject(scheduler) && isCallable(scheduler.wait)) {
-    // `scheduler.wait` needs the scheduler as its receiver.
+    // Why: `scheduler.wait` needs the scheduler as its receiver.
     Reflect.set(scheduler, "wait", guardTimerPromise(scheduler.wait, scheduler));
   }
 
-  // fs: every relative path argument resolves against the script cwd
-  // (specs/script-tool.md#execution-model). `symlink` remains FS_PATH_SECOND-only, so its first argument
-  // (the link target) is passed unchanged, as before.
+  // specs/script-tool.md#execution-model: every relative path argument resolves against the
+  // script cwd; `symlink` remains FS_PATH_SECOND-only, so its first argument (the link target) is
+  // passed unchanged.
   for (const name of new Set([...FS_PATH_FIRST, ...FS_PATH_SECOND, ...FS_GLOB])) {
     const sync = realFs[name];
     if (isCallable(sync)) realFs[name] = wrapFsFunction(name, sync, realFs);
@@ -771,10 +746,9 @@ void (async () => {
   defineWritable(realProcess, "cwd", () => cwd);
   defineWritable(realProcess, "chdir", changeDir);
   defineWritable(realProcess, "exit", scriptExit);
-  // stdout/stderr: patch the `write` method ON THE REAL STREAM OBJECTS rather
-  // than replacing the properties — the worker realm's internals read private
-  // symbols such as `process.stdout[kStdioWantsMoreDataCallback]`, which a
-  // bare replacement object would drop.
+  // Why: patch the `write` method on the real stream objects rather than replacing the
+  // properties — the worker realm's internals read private symbols such as
+  // `process.stdout[kStdioWantsMoreDataCallback]`, which a bare replacement object would drop.
   const patchWrite = (
     stream: typeof process.stdout | typeof process.stderr,
     type: "stdout" | "stderr",
@@ -784,26 +758,21 @@ void (async () => {
   patchWrite(realProcess.stdout, "stdout");
   patchWrite(realProcess.stderr, "stderr");
 
-  // --- child_process PID tracking -------------------------------------------
-  // Spawned children are owned by the host runtime; their PIDs and whether each
-  // leads its own process group are reported so the main thread can terminate
-  // the process tree on timeout/abort/kill.
+  // specs/script-tool.md#timeout-delivery: spawned children are owned by the host runtime; their
+  // PIDs and whether each leads its own process group are reported so the main thread can
+  // terminate the process tree on timeout/abort/kill.
   const trackChild = (child: ChildProcess, detached: boolean): ChildProcess => {
     const pid = child.pid;
     if (typeof pid === "number") {
       try {
         port.postMessage({ type: "child-pid", pid, detached });
         // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
-      } catch {
-        // Port closed.
-      }
+      } catch {}
       child.once("exit", () => {
         try {
           port.postMessage({ type: "child-exit", pid });
           // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
-        } catch {
-          // Port closed.
-        }
+        } catch {}
       });
     }
     return child;
@@ -821,7 +790,6 @@ void (async () => {
   // the full 4-element form.
   interface ChildStdio {
     stdio: unknown;
-    /** The child's stdout/stderr became capture pipes through this resolution. */
     pipes: { stdout: boolean; stderr: boolean };
   }
   const isHostStdElement = (element: unknown): boolean =>
@@ -872,23 +840,22 @@ void (async () => {
     if (forward.stdout) attach(child.stdout, "stdout");
     if (forward.stderr) attach(child.stderr, "stderr");
   };
-  // Spawned children must lead their own process group so the runner can
-  // terminate the whole tree with kill(-pid) (specs/script-tool.md#timeout-delivery). On POSIX, default
-  // detached: true when the caller did not set it; an explicit caller value is
-  // kept. Processes also default cwd to the script's cwd when not set
-  // (specs/script-tool.md#execution-model). Options can be the 2nd or 3rd argument; exec/execFile may take a
-  // callback in place of options; options may be omitted entirely.
-  // Returns the rewritten arguments plus the effective detached value, which
-  // drives the exec/execFile spawn latch below, and which stdio pipes of the
-  // child the wrapper must forward into the capture.
+  // specs/script-tool.md#timeout-delivery: spawned children must lead their own process group so
+  // the runner can terminate the whole tree with kill(-pid). On POSIX, default detached: true when
+  // the caller did not set it; an explicit caller value is kept. Processes also default cwd to the
+  // script's cwd when not set (specs/script-tool.md#execution-model). Options can be the 2nd or 3rd
+  // argument; exec/execFile may take a callback in place of options; options may be omitted
+  // entirely. Returns the rewritten arguments plus the effective detached value, which drives the
+  // exec/execFile spawn latch below, and which stdio pipes of the child the wrapper must forward
+  // into the capture.
   const withDetachedDefault = (
     method: string,
     args: unknown[],
   ): { args: unknown[]; detached: boolean; forward: { stdout: boolean; stderr: boolean } } => {
     const next = [...args];
-    // Options occupy the slot immediately before the optional callback: index 1
-    // or 2 for spawn/fork/execFile, index 1 only for exec. A callback may also
-    // stand in place of options (execFile(f, cb), exec(cmd, cb)).
+    // Why: options occupy the slot immediately before the optional callback — index 1 or 2 for
+    // spawn/fork/execFile, index 1 only for exec; a callback may also stand in place of options
+    // (execFile(f, cb), exec(cmd, cb)).
     const optionSlots = method === "exec" ? [1] : [1, 2];
     let optionsIndex = -1;
     let options: Record<string, unknown> | undefined;
@@ -910,16 +877,16 @@ void (async () => {
         newOptions.cwd = cwd;
         optionsModified = true;
       } else if (typeof newOptions.cwd === "string") {
-        // A relative caller `cwd` resolves against the script cwd, not the
-        // host process cwd (specs/script-tool.md#execution-model).
+        // specs/script-tool.md#execution-model: a relative caller `cwd` resolves against the
+        // script cwd, not the host process cwd.
         const resolvedCwd = resolvePathArg(newOptions.cwd);
         if (resolvedCwd !== newOptions.cwd) {
           newOptions.cwd = resolvedCwd;
           optionsModified = true;
         }
       }
-      // A caller-supplied `env` keeps the session's agent directory and temp
-      // variables unless it names them itself (specs/script-tool.md#timeout-delivery).
+      // specs/script-tool.md#timeout-delivery: a caller-supplied `env` keeps the session's agent
+      // directory and temp variables unless it names them itself.
       const callerEnv = newOptions.env;
       if (isOptionsObject(callerEnv)) {
         const injected: Record<string, string> = {};
@@ -951,7 +918,7 @@ void (async () => {
         const callerStdio = newOptions.stdio;
         if (callerStdio === undefined || callerStdio === null) {
           if (newOptions.silent === true) {
-            // node already pipes the child's stdio; forward those pipes.
+            // Why: node already pipes the child's stdio; forward those pipes.
             forward.stdout = true;
             forward.stderr = true;
           } else {
@@ -987,9 +954,9 @@ void (async () => {
         forward,
       };
     }
-    // No options argument: insert before the first callback so the options stay
-    // in the slot Node reads (options after a callback are re-interpreted and
-    // dropped). With no callback, append after the last fixed argument.
+    // Why: with no options argument, insert before the first callback so the options stay in the
+    // slot Node reads (options after a callback are re-interpreted and dropped); with no callback,
+    // append after the last fixed argument.
     const callbackIndex = next.findIndex((arg) => typeof arg === "function");
     const insertAt =
       callbackIndex === -1 ? Math.min(next.length, optionSlots.length) : callbackIndex;
@@ -1011,13 +978,12 @@ void (async () => {
     }
     return { args: next, detached: newOptions.detached === true, forward };
   };
-  // exec/execFile build the low-level spawn options from a fixed field
-  // allowlist that drops `detached`, so Node never detaches them no matter what
-  // the options object says. Patch this worker realm's ChildProcess.spawn
-  // (workers have their own realm; the host is unaffected) so the single child
-  // spawned by an exec/execFile call still leads its own process group while
-  // the wrapper holds `execDetached` set; the latch carries the caller's
-  // effective detached value, so an explicit `detached: false` is respected.
+  // Why: exec/execFile build the low-level spawn options from a fixed field allowlist that drops
+  // `detached`, so Node never detaches them no matter what the options object says. Patch this
+  // worker realm's ChildProcess.spawn (workers have their own realm; the host is unaffected) so
+  // the single child spawned by an exec/execFile call still leads its own process group while the
+  // wrapper holds `execDetached` set; the latch carries the caller's effective detached value, so
+  // an explicit `detached: false` is respected.
   let execDetached = false;
   const childSpawn = Reflect.get(ChildProcess.prototype, "spawn");
   if (typeof childSpawn === "function") {
@@ -1032,8 +998,8 @@ void (async () => {
       },
     );
   }
-  // Originals captured BEFORE patching: the wrappers below must call the
-  // native functions, not the patched exports (avoiding infinite recursion).
+  // Why: originals captured BEFORE patching — the wrappers below must call the native functions,
+  // not the patched exports (avoiding infinite recursion).
   const isChildProcessFactory = (value: unknown): value is (...args: unknown[]) => ChildProcess =>
     typeof value === "function";
   const spawnOriginals = new Map<string, (...args: unknown[]) => ChildProcess>();
@@ -1049,16 +1015,16 @@ void (async () => {
       );
     };
   }
-  // Async spawn-family wrappers: default `detached` so each child leads its
-  // own process group, report the PID for tree termination, and resolve the
-  // child's stdio so the host's streams never reach it (specs/script-tool.md#timeout-delivery).
+  // specs/script-tool.md#timeout-delivery: async spawn-family wrappers default `detached` so each
+  // child leads its own process group, report the PID for tree termination, and resolve the
+  // child's stdio so the host's streams never reach it.
   const promisifyCustom = Symbol.for("nodejs.util.promisify.custom");
   for (const [name, original] of spawnOriginals) {
     const wrapper = (...args: unknown[]) => {
       const applied = withDetachedDefault(name, args);
       let child: ChildProcess;
       if (name === "exec" || name === "execFile") {
-        // The native call spawns synchronously; keep the latch scoped.
+        // Why: the native call spawns synchronously; keep the latch scoped.
         execDetached = applied.detached;
         try {
           child = trackChild(original(...applied.args), applied.detached);
@@ -1098,8 +1064,8 @@ void (async () => {
   // scriptConsole.
   Reflect.set(globalThis, "console", scriptConsole);
 
-  // ESM named imports (`import { readFileSync } from "node:fs"`) must observe
-  // the patched functions too (specs/script-tool.md#execution-model).
+  // specs/script-tool.md#execution-model: ESM named imports
+  // (`import { readFileSync } from "node:fs"`) must observe the patched functions too.
   syncBuiltinESMExports();
 
   // Fresh compilation every call (specs/script-tool.md#execution-model): no module cache and no on-disk
@@ -1110,10 +1076,9 @@ void (async () => {
     alias: data.aliases,
   });
 
-  // fs / child_process / path need no interception here: the real builtin
-  // module objects were patched in place above, so every require — entry script,
-  // relative helper module, createRequire, process.getBuiltinModule — already
-  // returns the cwd-observing, tracked modules.
+  // Why: fs / child_process / path need no interception here — the real builtin module objects
+  // were patched in place above, so every require (entry script, relative helper module,
+  // createRequire, process.getBuiltinModule) already returns the cwd-observing, tracked modules.
   const scriptRequire = new Proxy(jiti, {
     apply(target, thisArg, args) {
       const [specifier] = args;
@@ -1122,10 +1087,10 @@ void (async () => {
     },
   });
 
-  // jiti's transform rewrites dynamic `import()` to `jitiImport(...)`; provide
-  // the binding so `await import(...)` works. node builtins resolve through
-  // the ESM loader, whose named exports were re-linked by
-  // syncBuiltinESMExports above, so they observe the patched modules (specs/script-tool.md#execution-model).
+  // specs/script-tool.md#execution-model: jiti's transform rewrites dynamic `import()` to
+  // `jitiImport(...)`; provide the binding so `await import(...)` works. node builtins resolve
+  // through the ESM loader, whose named exports were re-linked by syncBuiltinESMExports above, so
+  // they observe the patched modules.
   const jitiImport = async (specifier: string): Promise<unknown> => {
     if (specifier === "process" || specifier === "node:process") return scriptProcess;
     return jiti.import(specifier);
@@ -1178,20 +1143,18 @@ void (async () => {
       globalThis: scriptGlobal,
       global: scriptGlobal,
     };
-    // Async function bodies never yield completion values, so a bare final
-    // expression is only observable when the code runs as a plain script.
-    // A plain script rejects a top-level `await`, a top-level `return`, and a
-    // `var` that redeclares a binding name; those run in the async-IIFE wrapper
-    // instead (completion falls back to undefined, which
-    // specs/script-tool.md#module-contract requires for a `return`). The probe
-    // above decides the top-level `await` case by compiling, so `await` in a
-    // comment, string, template, regex, or nested function keeps the plain
-    // script path.
+    // specs/script-tool.md#module-contract: async function bodies never yield completion values,
+    // so a bare final expression is only observable when the code runs as a plain script. A plain
+    // script rejects a top-level `await`, a top-level `return`, and a `var` that redeclares a
+    // binding name; those run in the async-IIFE wrapper instead (completion falls back to
+    // undefined, which the section requires for a `return`). The probe above decides the top-level
+    // `await` case by compiling, so `await` in a comment, string, template, regex, or nested
+    // function keeps the plain script path.
     const strict = '"use strict";';
     const names = Object.keys(bindings).filter((n) => n !== "globalThis" && n !== "global");
-    // The user code sits in its own block, so its own `const`/`let`/`function`/
-    // `class` declaration of a binding name shadows the prologue; a block keeps
-    // the script's completion value (specs/script-tool.md#module-contract).
+    // specs/script-tool.md#module-contract: the user code sits in its own block, so its own
+    // `const`/`let`/`function`/`class` declaration of a binding name shadows the prologue; a block
+    // keeps the script's completion value.
     const prologue =
       `${strict}\n` +
       `const __piDent = __piDentBindings;\n` +
@@ -1211,12 +1174,11 @@ void (async () => {
     let topLevelReturn: TopLevelReturnOutcome | undefined;
     let completion: unknown;
     if (script === undefined) {
-      // A top-level `return` stops the async wrapper, so its operand is what the
-      // wrapper settles with; a body that ends normally returns the sentinel
-      // instead, which tells the run that no top-level `return` executed
-      // (specs/script-tool.md#module-contract). Its name is random per run, so a
-      // script cannot collide with it, and the strict wrapper denies
-      // `arguments.callee`, through which a script could read the name.
+      // specs/script-tool.md#module-contract: a top-level `return` stops the async wrapper, so its
+      // operand is what the wrapper settles with; a body that ends normally returns the sentinel
+      // instead, which tells the run that no top-level `return` executed. Its name is random per
+      // run, so a script cannot collide with it, and the strict wrapper denies `arguments.callee`,
+      // through which a script could read the name.
       const normal = `__piDentNormal_${crypto.randomUUID().replaceAll("-", "")}`;
       const wrapped =
         `"use strict"; const ${normal} = Symbol("normal"); return (async () => {\n` +
@@ -1235,9 +1197,8 @@ void (async () => {
       Reflect.set(globalThis, "__piDentBindings", bindings);
       try {
         completion = script.runInThisContext();
-        // The strict directive and CJS export plumbing leak as the completion
-        // value when the final statement is not an expression (specs/script-tool.md#module-contract:
-        // undefined then).
+        // specs/script-tool.md#module-contract: the strict directive and CJS export plumbing leak
+        // as the completion value when the final statement is not an expression (undefined then).
         if (completion === "use strict" || completion === moduleObj.exports) {
           completion = undefined;
         }
@@ -1246,13 +1207,12 @@ void (async () => {
       }
     }
     const exportsValue: unknown = moduleObj.exports;
-    // jiti reports a parse failure as a module exporting JITI_ERROR_KEY, not as a throw.
+    // Why: jiti reports a parse failure as a module exporting JITI_ERROR_KEY, not as a throw.
     const compileError = jitiCompileError(exportsValue);
     if (compileError !== undefined) throw compileError;
     if (topLevelReturn !== undefined && topLevelReturn.returned) {
-      // A top-level `return` executed: its operand is the return value, ahead of a
-      // default export, `module.exports`, and the completion value
-      // (specs/script-tool.md#module-contract).
+      // specs/script-tool.md#module-contract: a top-level `return` executed — its operand is the
+      // return value, ahead of a default export, `module.exports`, and the completion value.
       mod = { default: topLevelReturn.value };
     } else if (
       exportsValue !== null &&
@@ -1261,10 +1221,10 @@ void (async () => {
     ) {
       mod = { default: exportsValue.default };
     } else if (
-      // `module.exports = <primitive or null>`: the value itself is the return
-      // value. Reading a property from a primitive (`"default" in 5`) throws an
-      // internal TypeError, and functions are not structured-cloneable, so a
-      // plain `module.exports = function` keeps the completion-value fallback.
+      // specs/script-tool.md#module-contract: `module.exports = <primitive or null>` — the value
+      // itself is the return value. Reading a property from a primitive (`"default" in 5`) throws
+      // an internal TypeError, and functions are not structured-cloneable, so a plain
+      // `module.exports = function` keeps the completion-value fallback.
       (exportsValue === null ||
         (typeof exportsValue !== "object" && typeof exportsValue !== "function")) &&
       exportsValue !== undefined
@@ -1284,12 +1244,12 @@ void (async () => {
     return;
   }
   closeStateWatchers();
-  // A script that caught the exit's error reaches its own end; its run already
-  // settled as exit-called, so there is no result to report.
+  // Why: a script that caught the exit's error reaches its own end; its run already settled as
+  // exit-called, so there is no result to report.
   if (exitCalled) return;
-  // Plugin UI calls classify the raw return value before structured cloning,
-  // so non-cloneable values (functions, symbols) are never turned into strings
-  // and `undefined` maps to `null` (specs/plugin-ui.md#ui-feed).
+  // specs/plugin-ui.md#ui-feed: plugin UI calls classify the raw return value before structured
+  // cloning, so non-cloneable values (functions, symbols) are never turned into strings and
+  // `undefined` maps to `null`.
   if (data.uiCall === true) {
     const rawExported: unknown = mod?.default;
     let uiReturn: { ok: true; json: string } | { ok: false; error: string };
@@ -1308,17 +1268,13 @@ void (async () => {
     try {
       port.postMessage({ type: "result", uiReturn });
       // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
-    } catch {
-      // Port closed.
-    }
+    } catch {}
     return;
   }
-  // specs/script-tool.md#module-contract: a return value that cannot be structured-cloned degrades, without
-  // failing the run, to the `<non-cloneable: <error>>` marker string. The check
-  // happens here, where the original value still exists. A value that clones
-  // (a class instance becomes a plain object) keeps its original for rendering:
-  // the render must show the real prototype (specs/script-tool.md#result-contract), so it happens before
-  // the clone below.
+  // specs/script-tool.md#module-contract: the check happens here, where the original value still
+  // exists. A value that clones (a class instance becomes a plain object) keeps its original for
+  // rendering — the render must show the real prototype (specs/script-tool.md#result-contract) —
+  // so it happens before the clone below.
   let exported: unknown = mod?.default;
   try {
     structuredClone(exported);
@@ -1338,7 +1294,5 @@ void (async () => {
           : rendered.jsonValue,
     });
     // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
-  } catch {
-    // Port closed.
-  }
+  } catch {}
 })();
