@@ -564,7 +564,7 @@ function jitiCompileError(exports: unknown): SyntaxError | undefined {
   const field = (key: string): string => String(Reflect.get(info, key) ?? "").trim();
   const where = `${field("filename")}:${field("line")}:${field("column")}`;
   const message = field("message");
-  // ast-grep-ignore: error-has-code-ts -- the script's parse error goes to the threw settlement, which the spec gives no code
+  // ast-grep-ignore: error-has-code-ts -- the script's parse error goes to the threw settlement (specs/script-tool.md#module-contract); no program receives this Error
   const error = new SyntaxError(`${message} (${where})`);
   error.stack = `SyntaxError: ${error.message}\n    at ${where}`;
   return error;

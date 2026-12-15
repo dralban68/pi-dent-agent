@@ -15,7 +15,14 @@ const nonJsonValueMessage = (value: unknown, label: string): string =>
     ? `${label} must be a JSON-compatible value — it was a function; export the value itself (call the function top-level and return or export default its result)`
     : `${label} must be a JSON-compatible value (got ${typeof value})`;
 export const serializeUiJson = (value: unknown, label: string): string => {
-  if (!isJsonCompatible(value)) {
+  let compatible: boolean;
+  try {
+    compatible = isJsonCompatible(value);
+  } catch {
+    // Why: a property getter that throws makes the value not JSON-compatible.
+    throw codedError("invalid-value", nonJsonValueMessage(value, label));
+  }
+  if (!compatible) {
     throw codedError("invalid-value", nonJsonValueMessage(value, label));
   }
   let json: string | undefined;
@@ -57,7 +64,6 @@ export const classifyUiReturn = (rawExported: unknown): UiReturnOutcome => {
   try {
     return { ok: true, json: serializeUiJson(rawExported, "Return value") };
   } catch (err) {
-    // Why: a value whose property getter throws is not JSON-compatible, so its error classifies invalid-value.
     return {
       ok: false,
       error: err instanceof Error ? err.message : String(err),

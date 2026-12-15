@@ -290,6 +290,19 @@ test("payload failures carry invalid-value and value-too-large, thrown and retur
     });
     assert.equal(returnedLarge.ok, false);
     assert.equal(returnedLarge.code, "value-too-large");
+
+    fx.writeScript(
+      "scripts/return-getter.ts",
+      'export default { get a() { throw new Error("g-boom"); } };',
+    );
+    const returnedGetter = await runOnce(ctrl, feed, fx.dir, {
+      ...base,
+      id: "return-getter",
+      path: "scripts/return-getter.ts",
+    });
+    assert.equal(returnedGetter.ok, false);
+    assert.equal(returnedGetter.code, "invalid-value");
+    assert.match(String(returnedGetter.error), /^Return value must be a JSON-compatible value/);
   } finally {
     fx.cleanup();
   }

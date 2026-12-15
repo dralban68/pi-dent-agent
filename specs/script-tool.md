@@ -689,9 +689,8 @@ Keep `Bash` for running existing programs (builds, tests, git, CLIs); run JavaSc
 
 ## 11. Specification gaps {#gaps}
 
-- A tool-call message naming a tool outside the bound tools, reachable only by a script posting
-  the worker's internal messages itself, rejects with `tool <name> is not bound` and `code`
-  `tool-unavailable`; [calling a tool](#calling-tool) does not define it.
+- The rejection of a tool-call message naming a tool outside the bound tools, reachable only by a
+  script posting the worker's internal messages itself, is unspecified.
 - The size of a tool log is unbounded: results, image data included, are written as the host
   returned them.
 - Whether the host can open a tool log as a session of its own, beyond what `Search` reads
