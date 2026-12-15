@@ -733,7 +733,7 @@ export default function (pi: ExtensionAPI) {
       shutdownStepAsync(what, run, reportShutdown);
     step("aborting the session recap", () => recap.abort());
     await stepAsync("disposing plugin MCP servers", () => pluginMcp.dispose());
-    // Every open question ends with the shutdown result (specs/ask-user-question-tool.md#no-answers), whatever fails later in this handler.
+    // specs/ask-user-question-tool.md#no-answers
     const questionSessionId = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
     if (questionSessionId) {
       step("ending open questions", () => questions.sessionShutdown(questionSessionId));
@@ -743,8 +743,7 @@ export default function (pi: ExtensionAPI) {
     step("stopping the task feed", () => taskFeed?.stop());
     step("stopping the task detail feed", () => taskDetail?.stop());
     step("closing the task browser", () => closeTaskBrowser?.());
-    // Ending the main session clears the widget (specs/task.md#task-tree-widget); the UI
-    // may already be gone at shutdown.
+    // specs/task.md#task-tree-widget
     step("stopping the task tree widget", () => taskWidget?.stop());
     taskWidget = taskFeed = fleetFeed = undefined;
     // specs/agent-tool.md#usage: the usage status line ends with the session, a reload's too.
