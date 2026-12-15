@@ -3,14 +3,14 @@ import type { PluginEntry } from "./plugins.ts";
 import { type SessionKind, sessionModeLine } from "./session-kind.ts";
 
 /** The `<key> — <description>` catalog lines joined by `\n` (specs/skill-tool.md#binding). */
-export function skillCatalogLines(skills: readonly SkillEntry[]): string {
+function skillCatalogLines(skills: readonly SkillEntry[]): string {
   return skills
     .map((skill) => `${skill.name} — ${skill.description.replace(/(?:\r\n|[\r\n])+/g, " ")}`)
     .join("\n");
 }
 
 /** The plugin context blocks in admission order, joined by `\n\n` (specs/plugin.md#plugin-context). */
-export function pluginContextBlocks(plugins: readonly PluginEntry[]): string {
+function pluginContextBlocks(plugins: readonly PluginEntry[]): string {
   return plugins
     .filter((plugin) => plugin.context !== undefined)
     .map(
