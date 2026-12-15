@@ -191,6 +191,13 @@ function listPluginScripts(root: string, diagnostics: Diagnostic[]): InventoryRe
   return files.toSorted(byCodeUnit).map((file) => ({ name: file, description: null, file }));
 }
 
+/** The cwd failure a program receives, coded (specs/plugin.md#plugin-inventory; specs/AGENTS.md, Differences). */
+function invalidCwdError(): Error {
+  return Object.assign(new Error("readPluginInventory: cwd must be an absolute path"), {
+    code: "invalid-cwd",
+  });
+}
+
 /**
  * The plugin inventory (specs/plugin.md#shape and specs/plugin.md#script-listing) of `cwd`, read anew: the layers with
  * their states, the merged `plugins` entries as candidates with their diagnostics, and the
@@ -200,7 +207,7 @@ function listPluginScripts(root: string, diagnostics: Diagnostic[]): InventoryRe
 // oxlint-disable-next-line max-lines-per-function -- accepted size debt: plugin inventory reader
 export function readPluginInventory(cwd: string): PluginInventory {
   if (typeof cwd !== "string" || !isAbsolute(cwd)) {
-    throw new Error("readPluginInventory: cwd must be an absolute path");
+    throw invalidCwdError();
   }
   const paths = configLayerPaths(cwd);
   const { config, layerLoads, bundledEnvDiagnostics } = readConfigDetailed(cwd);
@@ -237,6 +244,7 @@ export function readPluginInventory(cwd: string): PluginInventory {
     (plugin, message) => {
       const candidate = candidateOfPlugin.get(plugin);
       if (candidate === undefined) {
+        // ast-grep-ignore: error-has-code-ts -- internal check for a state that cannot occur; no program receives it
         throw new Error(`plugin inventory: no candidate for plugin ${plugin.name}`);
       }
       candidate.diagnostics.push({ level: "warning", message });
@@ -253,6 +261,7 @@ export function readPluginInventory(cwd: string): PluginInventory {
     if (candidate.plugin === undefined || candidate.manifest === undefined) {
       const skip = candidate.diagnostics.at(-1);
       if (skip === undefined) {
+        // ast-grep-ignore: error-has-code-ts -- internal check for a state that cannot occur; no program receives it
         throw new Error(
           `plugin inventory: candidate ${candidate.key} skipped without a diagnostic`,
         );
@@ -270,6 +279,7 @@ export function readPluginInventory(cwd: string): PluginInventory {
     const plugin = candidate.plugin;
     const entries = composed.get(plugin);
     if (entries === undefined) {
+      // ast-grep-ignore: error-has-code-ts -- internal check for a state that cannot occur; no program receives it
       throw new Error(`plugin inventory: no catalog entries for plugin ${plugin.name}`);
     }
     // specs/plugin.md#script-listing's diagnostics are the candidate's last (specs/plugin.md#shape).

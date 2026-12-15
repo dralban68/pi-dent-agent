@@ -25,16 +25,16 @@ const WATCH_POLL_MS = 200;
 export type PluginStateScope = "workspace" | "user";
 
 export type PluginStateErrorCode =
-  | "INVALID_NAMESPACE"
-  | "INVALID_SCOPE"
-  | "INVALID_WORKSPACE_ROOT"
-  | "INVALID_KEY"
-  | "INVALID_VALUE"
-  | "VALUE_TOO_LARGE"
-  | "STORE_TOO_LARGE"
-  | "STORE_UNREADABLE"
-  | "STORE_CORRUPT"
-  | "LOCK_TIMEOUT";
+  | "invalid-namespace"
+  | "invalid-scope"
+  | "invalid-workspace-root"
+  | "invalid-key"
+  | "invalid-value"
+  | "value-too-large"
+  | "store-too-large"
+  | "store-unreadable"
+  | "store-corrupt"
+  | "lock-timeout";
 
 export class PluginStateError extends Error {
   readonly code: PluginStateErrorCode;
@@ -102,13 +102,13 @@ function isValidNamespace(name: unknown): name is string {
 function validateTarget(target: PluginStateTarget): void {
   if (!isPlainObject(target) || !isValidNamespace(target.namespace)) {
     throw new PluginStateError(
-      "INVALID_NAMESPACE",
+      "invalid-namespace",
       `Invalid plugin namespace: ${JSON.stringify(isPlainObject(target) ? target.namespace : undefined)}`,
     );
   }
   if (target.scope !== "workspace" && target.scope !== "user") {
     throw new PluginStateError(
-      "INVALID_SCOPE",
+      "invalid-scope",
       `Invalid plugin state scope: ${JSON.stringify(target.scope)}`,
     );
   }
@@ -116,42 +116,42 @@ function validateTarget(target: PluginStateTarget): void {
     target.scope === "workspace" &&
     (typeof target.workspaceRoot !== "string" || !isAbsolute(target.workspaceRoot))
   ) {
-    throw new PluginStateError("INVALID_WORKSPACE_ROOT", "Workspace root must be an absolute path");
+    throw new PluginStateError("invalid-workspace-root", "Workspace root must be an absolute path");
   }
 }
 
 function validateKey(key: unknown): string {
   if (typeof key !== "string" || key.length === 0) {
-    throw new PluginStateError("INVALID_KEY", "State key must be a non-empty string");
+    throw new PluginStateError("invalid-key", "State key must be a non-empty string");
   }
   if (key.length > PLUGIN_STATE_KEY_MAX_LENGTH) {
     throw new PluginStateError(
-      "INVALID_KEY",
+      "invalid-key",
       `State key exceeds ${PLUGIN_STATE_KEY_MAX_LENGTH} characters`,
     );
   }
   if (key.includes("\0")) {
-    throw new PluginStateError("INVALID_KEY", "State key must not contain null characters");
+    throw new PluginStateError("invalid-key", "State key must not contain null characters");
   }
   return key;
 }
 
 function validateValueJson(value: unknown): string {
   if (!isJsonCompatible(value)) {
-    throw new PluginStateError("INVALID_VALUE", "State value must be a JSON-compatible value");
+    throw new PluginStateError("invalid-value", "State value must be a JSON-compatible value");
   }
   let json: string | undefined;
   try {
     json = JSON.stringify(value);
   } catch {
-    throw new PluginStateError("INVALID_VALUE", "State value must be a JSON-compatible value");
+    throw new PluginStateError("invalid-value", "State value must be a JSON-compatible value");
   }
   if (typeof json !== "string") {
-    throw new PluginStateError("INVALID_VALUE", "State value must be a JSON-compatible value");
+    throw new PluginStateError("invalid-value", "State value must be a JSON-compatible value");
   }
   if (Buffer.byteLength(json, "utf8") > PLUGIN_STATE_VALUE_CAP_BYTES) {
     throw new PluginStateError(
-      "VALUE_TOO_LARGE",
+      "value-too-large",
       `State value exceeds ${PLUGIN_STATE_VALUE_CAP_BYTES} bytes`,
     );
   }
@@ -231,7 +231,7 @@ async function readStoreFileRaw(storeFile: string, label: string): Promise<strin
       if (code === "ENOENT") return undefined;
       if (attempt === 0 && (code === "EPERM" || code === "EBUSY")) continue;
       throw new PluginStateError(
-        "STORE_UNREADABLE",
+        "store-unreadable",
         `Plugin state store unreadable (${label}): ${code ?? errorMessage(error)}`,
       );
     }
@@ -249,19 +249,19 @@ async function readStoreEntries(storeFile: string, label: string): Promise<Parse
     parsed = JSON.parse(raw);
   } catch (error) {
     throw new PluginStateError(
-      "STORE_CORRUPT",
+      "store-corrupt",
       `Plugin state store is corrupt (${label}): ${errorMessage(error)}`,
     );
   }
   if (!isPlainObject(parsed) || parsed.version !== PLUGIN_STATE_VERSION) {
     throw new PluginStateError(
-      "STORE_CORRUPT",
+      "store-corrupt",
       `Plugin state store is corrupt (${label}): expected version ${PLUGIN_STATE_VERSION} object`,
     );
   }
   if (!isPlainObject(parsed.entries)) {
     throw new PluginStateError(
-      "STORE_CORRUPT",
+      "store-corrupt",
       `Plugin state store is corrupt (${label}): entries must be a plain object`,
     );
   }
@@ -269,7 +269,7 @@ async function readStoreEntries(storeFile: string, label: string): Promise<Parse
   for (const [k, v] of Object.entries(parsed.entries)) {
     if (!isJsonCompatible(v)) {
       throw new PluginStateError(
-        "STORE_CORRUPT",
+        "store-corrupt",
         `Plugin state store is corrupt (${label}): entry ${JSON.stringify(k)} is not a JSON value`,
       );
     }
@@ -324,7 +324,7 @@ async function withStoreLock<T>(
       }
       if (Date.now() >= deadline) {
         throw new PluginStateError(
-          "LOCK_TIMEOUT",
+          "lock-timeout",
           `Timed out waiting for plugin state lock (${label})`,
         );
       }
@@ -349,7 +349,7 @@ async function writeStoreAtomic(
   const serialized = JSON.stringify({ version: PLUGIN_STATE_VERSION, entries });
   if (Buffer.byteLength(serialized, "utf8") > PLUGIN_STATE_SCOPE_CAP_BYTES) {
     throw new PluginStateError(
-      "STORE_TOO_LARGE",
+      "store-too-large",
       `State store exceeds ${PLUGIN_STATE_SCOPE_CAP_BYTES} bytes`,
     );
   }
@@ -464,6 +464,13 @@ function snapshotOf(entries: Record<string, unknown>): Map<string, string> {
   return map;
 }
 
+/** The listener failure a program receives, coded (specs/plugin-state.md#watching; specs/AGENTS.md, Differences). */
+function invalidListenerError(): TypeError {
+  return Object.assign(new TypeError("onChange listener must be a function"), {
+    code: "invalid-listener",
+  });
+}
+
 /**
  * Watch a plugin state store across processes (specs/plugin-state.md#watching).
  * Invalid targets and non-function listeners throw synchronously. Existing keys
@@ -478,7 +485,7 @@ export function watchPluginState(
 ): PluginStateWatcher {
   const paths = pluginStatePaths(target);
   if (typeof listener !== "function") {
-    throw new TypeError("onChange listener must be a function");
+    throw invalidListenerError();
   }
   const label = storeLabel(target);
 
@@ -495,6 +502,7 @@ export function watchPluginState(
   const reportError = (error: unknown): void => {
     if (onError === undefined) return;
     try {
+      // ast-grep-ignore: error-has-code-ts -- wraps a thrown value for onError as specs/plugin-state.md#watching states; it carries no code of its own
       onError(error instanceof Error ? error : new Error(errorMessage(error)));
     } catch (reportFailure) {
       process.stderr.write(
