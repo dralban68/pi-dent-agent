@@ -65,7 +65,7 @@ export const bashParameterSchema = Type.Object(
   {
     command: Type.String({
       pattern: "\\S",
-      description: `Shell command text: one line or several, passed to the shell unchanged. Its output is captured to a file by default: do not cut it with \`| tail\`, \`| head\` or \`| grep\`. At least one character that is not white space.`,
+      description: `Shell command text: one line or several, passed to the shell unchanged. At least one character that is not white space.`,
     }),
     timeout: Type.Optional(
       Type.Integer({
@@ -702,7 +702,7 @@ export function makeBashTool(deps: BashToolDeps) {
     name: "Bash",
     label: "Bash",
     description:
-      "`Bash` output is captured to a file by default: never cut it with `| tail`, `| head` or `| grep` or redirect it, and `read` or `rg` that file instead of rerunning the command. Run a shell command as a task, in the foreground or, with `background: true`, as a background task that returns at once with a task ID, keeps running, and notifies you when it settles (in a user session, prefer `background: true` for long-running commands so you do not block user input). Output is written to a file and to the task's output feed; long output shows a bounded excerpt of its last lines. An omitted `timeout` gives a foreground call 600000 ms and imposes none on a background call. Do not start processes with & or nohup: use background: true. Temporary files go under $TMPDIR, the session's tmp folder, never /tmp; create them with mktemp \"$TMPDIR/name.XXXXXX\", since a bare mktemp may ignore $TMPDIR. Read a file, or a range of its lines, with `read` and its `offset` and `limit`, not with `cat`, `head`, `tail` or `sed -n`. For `python -c`, `node -e`, `jq`, `awk` or `sed` one-liners, long pipelines and data processing, use `Script` instead when it is available.",
+      "`Bash` output is captured to a file by default: never redirect it, and `read` or `rg` that file instead of rerunning the command. Run a shell command as a task, in the foreground or, with `background: true`, as a background task that returns at once with a task ID, keeps running, and notifies you when it settles (in a user session, prefer `background: true` for long-running commands so you do not block user input). Output is written to a file and to the task's output feed; long output shows a bounded excerpt of its last lines. An omitted `timeout` gives a foreground call 600000 ms and imposes none on a background call. Do not start processes with & or nohup: use background: true. Temporary files go under $TMPDIR, the session's tmp folder, never /tmp; create them with mktemp \"$TMPDIR/name.XXXXXX\", since a bare mktemp may ignore $TMPDIR. Read a file, or a range of its lines, with `read` and its `offset` and `limit`, not with `cat`, `head`, `tail` or `sed -n`. For `python -c`, `node -e`, `jq`, `awk` or `sed` one-liners, long pipelines and data processing, use `Script` instead when it is available.",
     promptSnippet: "Run a shell command as a task, in the foreground or background",
     parameters: bashParameterSchema,
     // oxlint-disable-next-line max-lines-per-function -- accepted size debt: Bash tool execute

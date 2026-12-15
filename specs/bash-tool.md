@@ -21,12 +21,12 @@ The parameter schema is a JSON object schema with `type: "object"` and
 | `description` | string?           | UI label for the call.                                                                                                                                                                                      |
 
 The `command` description MUST be exactly
-``Shell command text: one line or several, passed to the shell unchanged. Its output is captured to a file by default: do not cut it with `| tail`, `| head` or `| grep`. At least one character that is not white space.``
+`Shell command text: one line or several, passed to the shell unchanged. At least one character that is not white space.`
 
 An empty or whitespace-only `description` is treated as absent.
 
 The tool's `description` MUST begin with the sentence
-`` `Bash` output is captured to a file by default: never cut it with `| tail`, `| head` or `| grep` or redirect it, and `read` or `rg` that file instead of rerunning the command. ``
+`` `Bash` output is captured to a file by default: never redirect it, and `read` or `rg` that file instead of rerunning the command. ``
 It MUST contain the sentence
 `Do not start processes with & or nohup: use background: true.`
 It MUST also contain the sentence
