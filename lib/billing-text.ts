@@ -9,20 +9,12 @@ import {
   providerState,
 } from "./billing-entry.ts";
 
-/**
- * Billing text per specs/billing.md#billing-text, specs/billing.md#guidance-billing, specs/billing.md#billing-report: time zone and time
- * stamps, number rendering, per-model annotations, the billing note, and the
- * `Session` billing report. Everything here is composed from pi-dent's own words,
- * ids, and formatted numbers.
- */
+// specs/billing.md#billing-text, specs/billing.md#guidance-billing, specs/billing.md#billing-report
 
-/** Held billing as the text functions read it: one entry per provider, and the local zone. */
 export interface BillingView {
   zone: string;
   entries: ReadonlyMap<string, BillingEntry>;
 }
-
-// ---------------------------------------------------------------- providers
 
 /** Billing providers of a set of provider components (specs/billing.md#providers): distinct, ascending. */
 export function billingProviders(providers: Iterable<string>): string[] {
@@ -32,8 +24,6 @@ export function billingProviders(providers: Iterable<string>): string[] {
 function compareAscii(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
-
-// ---------------------------------------------------------------- zone
 
 const ZONE_PATTERN = /^[A-Za-z0-9_+/-]{1,64}$/u;
 
@@ -90,7 +80,6 @@ function pad(n: number, width = 2): string {
   return String(n).padStart(width, "0");
 }
 
-/** Local date, time, and offset of an epoch-millisecond instant in a zone. */
 function localFields(ms: number, zone: string): LocalFields {
   const parts: Record<string, number> = {};
   for (const p of formatterFor(zone).formatToParts(new Date(ms))) {
@@ -123,7 +112,6 @@ export function minuteStamp(ms: number, zone: string): string {
   return `${utc.slice(0, 16)}Z (${localText}${local.offset})`;
 }
 
-/** Local time stamp: the instant rounded down to the second, `YYYY-MM-DDTHH:MM:SS±HH:MM` in `zone`. */
 export function localStampIn(ms: number, zone: string): string {
   const rounded = Math.floor(ms / 1000) * 1000;
   const local = localFields(rounded, zone);
@@ -136,8 +124,6 @@ export function secondStamp(ms: number, zone: string): string {
   const utc = new Date(rounded).toISOString();
   return `${utc.slice(0, 19)}Z (${localStampIn(rounded, zone)})`;
 }
-
-// ---------------------------------------------------------------- numbers and text
 
 /** Decimal rendering to `places` places (specs/billing.md#billing-text). */
 export function decimal(value: number, places: number): string {
@@ -162,8 +148,6 @@ export function sanitizeText(value: string): string | null {
   text = text.trimEnd();
   return text === "" ? null : text;
 }
-
-// ---------------------------------------------------------------- windows
 
 /** Window name (specs/billing.md#billing-text). */
 export function windowName(window: LimitWindow): string {
@@ -215,8 +199,6 @@ function alarmingClauses(windows: readonly LimitWindow[], zone: string): string[
     })
     .map(({ text }) => text);
 }
-
-// ---------------------------------------------------------------- annotation
 
 const EMPTY_RECORD: ModelRecord = {
   input: null,
@@ -292,14 +274,10 @@ export function billingAnnotation(
   return parts.length === 0 ? "" : ` [${parts.join("; ")}]`;
 }
 
-// ---------------------------------------------------------------- billing note
-
 /** Billing note (specs/billing.md#billing-note). */
 export function billingNote(view: BillingView): string {
   return `Choose by stated use first; among models suited to a task, prefer the cheaper, counting a discount (×) while it lasts. Prices are USD per million input/output tokens; times UTC, local ${view.zone} in parentheses. Requests to an exhausted provider or model fail until its reset. Providers without limit data are marked unknown or untracked.`;
 }
-
-// ---------------------------------------------------------------- report
 
 export interface ModelRef {
   provider: string;

@@ -1,5 +1,5 @@
-// Fails on an ast-grep suppression comment that states no reason. Whether a suppression still
-// covers a hit is ast-grep's own report: the `sg` script runs it with `--error=unused-suppression`.
+// Why: whether a suppression still covers a hit is ast-grep's report (`--error=unused-suppression`
+// in the `sg` script), not this check's.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,15 +7,12 @@ import { fileURLToPath } from "node:url";
 const ROOTS = ["index.ts", "lib", "scripts"];
 const SKIP_DIRS = new Set(["node_modules", "test", "perf", ".pi"]);
 const SOURCE = /\.[cm]?[jt]sx?$/;
-// A suppression comment, then its form: `: <id>[, <id>…] -- <reason>`. Like ast-grep's
-// `is_suppression_comment`, any comment counts when the marker is its first alphabetic text:
-// after a `//` or `/*` opener, non-letters only may precede it, so `///`, `/*` and `/**` count.
+// Why: ast-grep counts any comment whose first alphabetic text is the marker, so `///`, `/*` and
+// `/**` count too.
 const SUPPRESSION = /(?:\/\/|\/\*)[^A-Za-z]*ast-grep-ignore\b(.*)$/;
 const FORM = /^:\s*([\w-]+(?:\s*,\s*[\w-]+)*)\s+--\s+\S/;
-// A comment that names the marker with a misspelling: `ast-grep-<word>:` other than `ast-grep-ignore`.
 const MISSPELLED = /(?:\/\/|\/\*)[^A-Za-z]*ast-grep-(?!ignore\b)[\w-]*\s*:/;
 
-/** The problems in one file's text: one `file:line: message` per offending comment. */
 export function suppressionProblems(file: string, text: string): string[] {
   const problems: string[] = [];
   text.split("\n").forEach((line, index) => {
@@ -28,7 +25,7 @@ export function suppressionProblems(file: string, text: string): string[] {
       }
       return;
     }
-    // A one-line block comment closes with `*/`; strip it, or its `*` counts as the reason.
+    // Why: a one-line `/* */` comment ends in `*/`; strip it, or its `*` counts as the reason.
     if (FORM.test((match[1] ?? "").replace(/\s*\*\/$/, ""))) return;
     problems.push(
       `${file}:${index + 1}: ast-grep-ignore needs the form "<rule-id> -- <reason>": state why the failure needs no report`,

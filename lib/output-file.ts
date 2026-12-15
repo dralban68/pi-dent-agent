@@ -7,21 +7,16 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { safeName } from "./util.ts";
 
-/**
- * A task's output file (specs/script-tool.md#timeout-delivery, used by `Bash` too,
- * specs/bash-tool.md#output-capture): `<agentDir>/output/<safeTaskId>.log`, where
- * `<agentDir>` is the agent directory of the session that invoked the task
- * (specs/agent-tool.md#child-session). It lives inside that directory, so the
- * retention sweep deletes it with it (specs/agent-tool.md#retention-sweep), and nothing else removes it.
- */
+// specs/script-tool.md#timeout-delivery, specs/bash-tool.md#output-capture,
+// specs/agent-tool.md#child-session, specs/agent-tool.md#retention-sweep: the file is
+// `<agentDir>/output/<safeTaskId>.log`, inside the invoking session's agent directory.
 
-/** Create `<agentDir>/output/`, and `<agentDir>` itself, when absent; never fails. */
 export function ensureOutputDir(agentDir: string): void {
   try {
     mkdirSync(join(agentDir, "output"), { recursive: true });
     // ast-grep-ignore: no-empty-catch -- specs/script-tool.md#timeout-delivery
   } catch {
-    // A failure to create the directory never fails the call (specs/script-tool.md#timeout-delivery).
+    // specs/script-tool.md#timeout-delivery
   }
 }
 
@@ -31,18 +26,16 @@ export function outputPathsFor(agentDir: string, taskId: string): { outputPath: 
 
 const OUTPUT_LOG_NAME = /^[A-Za-z0-9._-]+\.log$/;
 
-/** Scan bounds of the read hint (specs/script-tool.md#timeout-delivery). */
+// specs/script-tool.md#timeout-delivery
 const HINT_MAX_ENTRIES = 10000;
 const HINT_MAX_DEPTH = 16;
 
 interface HintScan {
   baseName: string;
-  /** Directory entries read so far, against HINT_MAX_ENTRIES. */
   entries: number;
   found: string[];
 }
 
-/** The entries of `dir`, read one at a time; the directory is closed when iteration ends. */
 function* readEntries(dir: string): Generator<Dirent> {
   let handle: Dir;
   try {
@@ -59,27 +52,20 @@ function* readEntries(dir: string): Generator<Dirent> {
     }
     // ast-grep-ignore: no-empty-catch -- hint scan: a read error ends the directory's entries
   } catch {
-    // A read error ends the directory's entries.
   } finally {
     try {
       handle.closeSync();
       // ast-grep-ignore: no-empty-catch -- handle already closed
-    } catch {
-      // Already closed.
-    }
+    } catch {}
   }
 }
 
-/** Count one directory entry read by the scan; `false` once the bound is passed. */
 function countEntry(scan: HintScan): boolean {
   scan.entries++;
   return scan.entries <= HINT_MAX_ENTRIES;
 }
 
-/**
- * Scan a visited directory (the root, or an `.agents` folder) and the folders
- * below it. Returns `false` when a bound stops the scan, `true` otherwise.
- */
+// specs/script-tool.md#timeout-delivery
 function scanDir(dir: string, depth: number, scan: HintScan): boolean {
   if (depth > HINT_MAX_DEPTH) return false;
   for (const entry of readEntries(dir)) {
@@ -95,7 +81,6 @@ function scanDir(dir: string, depth: number, scan: HintScan): boolean {
   return true;
 }
 
-/** Collect the matching files directly inside an `output` folder; same result shape as scanDir. */
 function scanOutput(dir: string, depth: number, scan: HintScan): boolean {
   if (depth > HINT_MAX_DEPTH) return false;
   for (const file of readEntries(dir)) {
@@ -105,11 +90,7 @@ function scanOutput(dir: string, depth: number, scan: HintScan): boolean {
   return true;
 }
 
-/**
- * The `read` error hint of specs/script-tool.md#timeout-delivery: the failed `read`
- * result with its `Did you mean <path>?` line, or `undefined` when it does not apply.
- * `root` is the session's search root; `undefined` means no hint.
- */
+// specs/script-tool.md#timeout-delivery
 export function readErrorHint(
   event: ToolResultEvent,
   root: string | undefined,
@@ -142,9 +123,7 @@ export function readErrorHint(
   }
 }
 
-/**
- * Register the read hint on a session's `tool_result` events (specs/script-tool.md#timeout-delivery). `root` gives the session's search root at each event.
- */
+// specs/script-tool.md#timeout-delivery
 export function registerReadErrorHint(
   pi: Pick<ExtensionAPI, "on">,
   root: () => string | undefined,

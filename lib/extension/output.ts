@@ -1,13 +1,7 @@
-/**
- * The output of a job worker's standard stream as lines (specs/extension-task-api.md#worker): one
- * text per stream, whatever the writes that carried it, split at LF, CRLF, and CR. A CR that ends
- * the text received so far waits for the next text to tell whether an LF follows it.
- */
+// specs/extension-task-api.md#worker
 export class StreamLines {
-  /** The text after the last complete line break, a trailing CR included. */
   private rest = "";
 
-  /** The lines whose line break `text` completes. */
   push(text: string): string[] {
     const all = this.rest + text;
     const lines: string[] = [];
@@ -28,10 +22,7 @@ export class StreamLines {
     return lines;
   }
 
-  /**
-   * The unfinished line, once, when it is not empty; a CR left at its end ends it, since no LF can
-   * follow any more.
-   */
+  // specs/extension-task-api.md#worker
   finish(): string | undefined {
     const rest = this.rest;
     this.rest = "";

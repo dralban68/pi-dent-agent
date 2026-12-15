@@ -43,17 +43,12 @@ import {
 } from "./session-transcript.ts";
 import { isPlainObject } from "./util.ts";
 
-// ---------------------------------------------------------------------------
-// Constants and terms
-// ---------------------------------------------------------------------------
-
 /** The tool name (specs/search-tool.md#registration); the own-calls rule of specs/search-tool.md#candidates names it exactly. */
 const SEARCH_TOOL_NAME = "Search";
 
 /** The default `find` limit (specs/search-tool.md#parameter-schema). */
 const FIND_LIMIT = 20;
 
-/** The most bytes one chunk of a direct read consumes before the call yields. */
 const READ_CHUNK_BYTES = 1048576;
 
 /** The step limit `pageRows`: the rows one candidate page asks the index for (specs/search-tool.md#step-limits). */
@@ -150,7 +145,6 @@ export function stepLimitsOf(lowered: LoweredStepLimits | undefined): StepLimits
 /** The slots of a loaded session one narrowing probe answers for (specs/search-tool.md#evaluation). */
 const PROBE_AHEAD = 256;
 
-/** The most slots one evaluation window pulls before it evaluates them. */
 const WINDOW_SLOTS = 32;
 
 /** The milliseconds of work a call does before it yields to the event loop (specs/search-tool.md#abort). */
@@ -159,7 +153,7 @@ const YIELD_MS = 40;
 /** The milliseconds one item's evaluation may run before the limit ends it (specs/search-tool.md#evaluation). */
 const ITEM_LIMIT_MS = 1000;
 
-/** How often a wait for a regular-expression result re-checks abort and the deadline. */
+// specs/search-tool.md#abort
 const REGEX_POLL_MS = 5;
 
 /** The characters of text before a match position that a snippet includes (specs/search-tool.md#result). */
@@ -200,27 +194,19 @@ type SearchOrder = "newest" | "oldest";
 
 /** One session a call reaches (specs/search-tool.md#reach). */
 export interface Reached {
-  /** The session key relative to the invoking session. */
   key: string;
-  /** The session file's absolute path, symbolic links not resolved. */
   path: string;
-  /** The session file's path with symbolic links resolved. */
   resolvedPath: string;
-  /** The session header; undefined for a session without a session file. */
   header: SessionHeader | undefined;
-  /** The `<stem>`s from the root of its tree down to this member; empty for the root. */
   stems: string[];
-  /** The index of its tree in the call's forest; 0 is the invoking session's tree. */
   tree: number;
 }
 
-/** The forest of reached sessions: the invoking session's tree, then one tree per project member. */
 export interface Forest {
   trees: Reached[][];
   invoking: Reached;
 }
 
-/** Compare two strings by UTF-16 code units. */
 export function compareStrings(one: string, other: string): number {
   if (one < other) return -1;
   if (one > other) return 1;
@@ -233,23 +219,15 @@ export interface SearchHost {
   sessionFile: string | undefined;
   /** The session's agent directory (specs/agent-tool.md#child-session). */
   agentDirectory: string;
-  /** Whether the invoking session is a main session. */
   main: boolean;
 }
 
-/**
- * A checkpoint of one call, reported so that a test can advance an injected clock
- * at a known point instead of sleeping. It reports no specified behavior.
- */
 export interface SearchProgress {
   phase: "start" | "sizes" | "cover" | "read" | "evaluate" | "decide";
-  /** The session key, for `cover`, `read`, and `evaluate`. */
   key?: string;
-  /** For `cover`: whether the session is covered afterwards. */
   covered?: boolean;
 }
 
-/** The settings a validated call runs with. */
 export interface Settings {
   query: string | undefined;
   regex: boolean;
@@ -273,12 +251,9 @@ export interface Settings {
 /** How one session of a call is covered (specs/search-tool.md#coverage). */
 type CoverState = "pending" | "catchup" | "direct" | "uncovered" | "lost";
 
-/** One session of a call, with what covering it produced. */
 export interface Cover {
   session: Reached;
-  /** The session file's modification time, milliseconds since the epoch; undefined without a file. */
   mtime: number | undefined;
-  /** The session file's size when the call started; undefined without a session file. */
   size: number | undefined;
   state: CoverState;
   fileId: number | undefined;
@@ -288,9 +263,7 @@ export interface Cover {
   lines: number | undefined;
   items: readonly TranscriptItem[] | undefined;
   onLineage: ReadonlySet<string> | undefined;
-  /** Entry IDs of the lineage of the entries terminated when the call started, when recomputed. */
   lineageIds: ReadonlySet<string> | undefined;
-  /** True when the call dropped the session after covering it (a stale row, a lost index). */
   dropped: boolean;
   /** The index generation when the catch-up completed (specs/search-tool.md#coverage). */
   generation: number;
@@ -305,7 +278,6 @@ export interface Slot {
   line: number;
   part: string | undefined;
   kind: ItemKind;
-  /** The tool name with `A–Z` lowercased, for a `tool_call` or `tool_result` item; else null. */
   tool: string | null;
   isError: boolean;
   onLineage: boolean;
@@ -313,11 +285,8 @@ export interface Slot {
   narrowedOut: boolean;
   /** True while the narrowing of the item is still to be probed, before it is read (specs/search-tool.md#evaluation). */
   unprobed?: boolean | undefined;
-  /** The index row of a catch-up session's item; absent for a direct read. */
   row: IndexItemRow | undefined;
-  /** The item of a direct read; absent for a catch-up session's item. */
   item: TranscriptItem | undefined;
-  /** The file ID of a catch-up session's item; absent for a direct read. */
   fileId: number | undefined;
 }
 
@@ -339,20 +308,16 @@ export interface ShownHit {
 export interface Query {
   pattern: string;
   flags: string;
-  /** True when the pattern is the query verbatim; false when it is the escaped literal. */
   regex: boolean;
-  /** The printable trigrams every candidate must contain; empty when the call cannot narrow. */
   trigrams: readonly string[];
 }
 
-/** The state of one call. */
 export interface Call {
   settings: Settings;
   action: SearchAction;
   host: SearchHost;
   zone: string;
   now: () => number;
-  /** Yield to the event loop when this call has done enough work since its last yield. */
   pace: () => Promise<void>;
   progress: ((event: SearchProgress) => void) | undefined;
   signal: AbortSignal | undefined;
@@ -370,13 +335,9 @@ export interface Call {
   query: Query | undefined;
   /** The item `after` names, when the call continues from one (specs/search-tool.md#result). */
   after: Slot | undefined;
-  /** The cover of the session the key of `after` names, when it is a session of the call. */
   afterCover: Cover | undefined;
-  /** True when the session the key of `after` names turned out not to be a session of the call. */
   afterLost: boolean;
-  /** True when the session the key of `after` names was covered again by a direct read. */
   afterRecovered: boolean;
-  /** The candidate sources of a `find` call, so that a lost session can be dropped from them. */
   sources: Source[];
   evaluator: PatternEvaluator | undefined;
   /** The header provider of this call's discovery, built once (specs/search-tool.md#abort). */
@@ -415,7 +376,6 @@ export function note(call: Call, event: SearchProgress): void {
   call.progress?.(event);
 }
 
-/** A turn of the event loop: timers, I/O callbacks, and other sessions proceed. */
 function yieldTurn(): Promise<void> {
   return new Promise((resolveTurn) => {
     setImmediate(resolveTurn);
@@ -432,16 +392,12 @@ export function makePacer(): () => Promise<void> {
   };
 }
 
-/** The current instant of the monotonic clock, in milliseconds. */
 function nowMs(): number {
   return performance.now();
 }
 
-// ---------------------------------------------------------------------------
-// specs/search-tool.md#coverage: covering
-// ---------------------------------------------------------------------------
+// specs/search-tool.md#coverage
 
-/** A session file's size and modification time, milliseconds rounded down. */
 interface Stamp {
   size: number;
   mtime: number;
@@ -505,23 +461,17 @@ export async function coversOf(
   return orderedCovers;
 }
 
-/** A read of a session file in chunks, so the call yields between them. */
 type ChunkedRead =
   | { kind: "read"; read: SessionRead }
   | { kind: "stopped" }
   | { kind: "unreadable" };
 
-/** What one chunked read is bounded by. */
 interface ReadOptions {
-  /** The file position to read up to, not including: the size observed when the call started. */
   to: number;
-  /** The most lines to use; no bound when absent. */
   maxLines?: number | undefined;
-  /** The instant at which the read stops; no bound when absent. */
   deadline?: number | undefined;
   chunkBytes: number;
   call: Call;
-  /** The session key the progress reports carry. */
   key: string;
 }
 
@@ -565,7 +515,6 @@ export async function readSessionChunked(path: string, options: ReadOptions): Pr
       if (kept.length === 0) break;
       const read = readSessionBytes(kept, { from, line, previousTime, seenIds: seen });
       if (read.consumed === from) {
-        // No complete line in the window: one line is longer than the chunk.
         if (window.length < length) break;
         want = Math.min(want * 2, options.to - from);
         if (want <= window.length) break;
@@ -596,11 +545,6 @@ export async function readSessionChunked(path: string, options: ReadOptions): Pr
   }
 }
 
-/**
- * The bytes of one chunk a read may use when it is bounded by a number of lines:
- * the chunk up to and including the line feed that ends line `maxLines`. Without
- * a bound, the chunk itself.
- */
 function cutLines(window: Buffer, firstLine: number, maxLines: number | undefined): Buffer {
   if (maxLines === undefined) return window;
   const allowed = maxLines - (firstLine - 1);
@@ -616,7 +560,6 @@ function cutLines(window: Buffer, firstLine: number, maxLines: number | undefine
   }
 }
 
-/** Cover one session by a direct read, or leave it uncovered when the deadline ends first. */
 export async function coverDirectly(
   call: Call,
   cover: Cover,
@@ -641,8 +584,7 @@ export async function coverDirectly(
     return;
   }
   if (outcome.kind === "unreadable" || outcome.read.header === undefined) {
-    // A file the call cannot open, or that is not readable as a session file, is not
-    // a session of the call (specs/search-tool.md#coverage).
+    // specs/search-tool.md#coverage
     cover.state = "lost";
     return;
   }
@@ -684,9 +626,7 @@ async function coverOne(call: Call, cover: Cover, known: KnownFiles): Promise<vo
     await coverDirectly(call, cover, call.coveringDeadline);
     return;
   }
-  // The file at the index path may have been replaced since its rows were read:
-  // the fast path may compare `generation` only against the file there now
-  // (specs/search-tool.md#sessions).
+  // specs/search-tool.md#sessions
   const refreshed = index.refreshNow();
   refreshIndexState(call);
   const knownRow = known.get(cover.session.resolvedPath);
@@ -697,7 +637,6 @@ async function coverOne(call: Call, cover: Cover, known: KnownFiles): Promise<vo
     knownRow.consumed === cover.size &&
     knownRow.mtime === cover.mtime
   ) {
-    // The catch-up would change nothing: the file is unchanged since the row was written.
     cover.state = "catchup";
     cover.fileId = knownRow.fileId;
     cover.consumed = knownRow.consumed;
@@ -720,13 +659,11 @@ async function coverOne(call: Call, cover: Cover, known: KnownFiles): Promise<vo
     }
     const file = row.value;
     if (file === undefined) {
-      // The file is absent or not a session file: it is not a session of the call.
       cover.state = "lost";
       return;
     }
     if (file.consumed > (cover.size ?? 0)) {
-      // The consumed bytes hold entries terminated after the call started, so the
-      // lineage column cannot be used as it stands (specs/search-tool.md#coverage): read the file.
+      // specs/search-tool.md#coverage
       await coverDirectly(call, cover, call.coveringDeadline);
       return;
     }
@@ -774,7 +711,6 @@ export async function coverSessions(
   }
 }
 
-/** The `files` rows of the call's sessions, with the index generation they were read at. */
 interface KnownFiles extends ReadonlyMap<string, IndexFileRow> {
   generation: number;
 }
@@ -823,9 +759,7 @@ export async function resetStaleRow(
   refreshIndexState(call);
 }
 
-// ---------------------------------------------------------------------------
-// specs/search-tool.md#find: candidates and order
-// ---------------------------------------------------------------------------
+// specs/search-tool.md#find
 
 /** True when `value` is an item kind (specs/session-transcript.md#transcript-items). */
 function isItemKind(value: string): value is ItemKind {
@@ -867,7 +801,6 @@ function compareCallOrder(one: Slot, other: Slot, newest: boolean): number {
   return newest ? -base : base;
 }
 
-/** The slot of one index row of a catch-up session. */
 function slotOfRow(
   cover: Cover,
   row: IndexItemRow,
@@ -911,7 +844,6 @@ function pushSlotOf(
   if (slot !== undefined) slots.push(slot);
 }
 
-/** The slot of one item of a direct read. */
 function slotOfItem(cover: Cover, item: TranscriptItem): Slot {
   let toolName: string | null = null;
   if (item.kind === "tool_call" || item.kind === "tool_result") {
@@ -935,17 +867,11 @@ function slotOfItem(cover: Cover, item: TranscriptItem): Slot {
   };
 }
 
-// ---------------------------------------------------------------------------
-// specs/search-tool.md#evaluation: candidate sources
-// ---------------------------------------------------------------------------
+// specs/search-tool.md#evaluation
 
-/** One source of candidates in the call's order. */
 export interface Source {
-  /** The next slot in the call's order, without consuming it; undefined when exhausted. */
   peek(): Promise<Slot | undefined>;
-  /** Consume the slot `peek` returned. */
   take(): Slot | undefined;
-  /** True when the source contributes nothing more. */
   readonly dropped: boolean;
   /** True when the source stopped because the time budget or the abort ended it (specs/search-tool.md#evaluation). */
   readonly stopped: boolean;
@@ -955,7 +881,6 @@ export interface Source {
   reach(): number;
 }
 
-/** A list of slots in the call's order: one directly read session, or one loaded catch-up session. */
 class SlotListSource implements Source {
   private readonly slots: Slot[];
   private cursor = 0;
@@ -995,7 +920,6 @@ class SlotListSource implements Source {
     return head;
   }
 
-  /** The head and up to `count - 1` slots after it, in the call's order. */
   upcoming(count: number): Slot[] {
     const ahead: Slot[] = [];
     if (this.head !== undefined) ahead.push(this.head);
@@ -1134,9 +1058,7 @@ class FileSource implements Source {
     const fileId = this.cover.fileId;
     if (index === undefined || fileId === undefined) return;
     await call.pace();
-    // The session is loaded whole: no row cap may cut it silently, whatever its
-    // item count (specs/search-tool.md#evaluation). The mode choice in `sourcesOf` bounds which
-    // sessions come here.
+    // specs/search-tool.md#evaluation
     const filter: CandidateFilter = {
       newest: this.newest,
       bound: this.newest ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY,
@@ -1144,8 +1066,7 @@ class FileSource implements Source {
       fileIds: [fileId],
       ...sqlFiltersOf(call),
     };
-    // A literal query with a printable trigram narrows before anything is read
-    // back from the session file (specs/search-tool.md#evaluation).
+    // specs/search-tool.md#evaluation
     const trigrams = call.query?.trigrams ?? [];
     if (trigrams.length > 0) {
       filter.trigrams = trigrams;
@@ -1156,9 +1077,7 @@ class FileSource implements Source {
     if (!outcome.ok) return;
     let unprobed = false;
     if (outcome.value.overflow) {
-      // More matches in the index than `narrowFirst` admits: the session's own rows,
-      // whose narrowing is probed as the call reaches them (`probeAhead`), so the
-      // cost follows the hits shown rather than the index's matches (specs/search-tool.md#evaluation).
+      // specs/search-tool.md#evaluation
       filter.narrowFirst = undefined;
       filter.trigrams = undefined;
       outcome = index.candidatePage(filter);
@@ -1232,14 +1151,8 @@ class ScanSource implements Source {
   private stopFlag = false;
   /** True when the call narrows by trigrams (specs/search-tool.md#evaluation). */
   private readonly narrowed: boolean;
-  /**
-   * The collection of a call whose SQL filters may be sparse: undefined before it
-   * runs, `dense` once it found more rows than it keeps, `done` once it answered.
-   */
   private collection: "dense" | "done" | undefined;
-  /** The far end of the current window's time range, until its pages are done. */
   private windowLow: number | undefined;
-  /** True once no further window exists: the remaining items are one open range. */
   private lastWindow = false;
   private groupTime: number | undefined;
   private groupQueue: GroupChunkStart[] = [];
@@ -1250,8 +1163,7 @@ class ScanSource implements Source {
     this.call = call;
     this.newest = call.settings.order === "newest";
     this.narrowed = (call.query?.trigrams.length ?? 0) > 0;
-    // Paging starts at the `after` item's position, so that the cost of page N does
-    // not grow with N (specs/search-tool.md#result).
+    // specs/search-tool.md#result
     const after = call.after;
     const start = after === undefined ? undefined : after.time;
     this.bound = start ?? (this.newest ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
@@ -1336,9 +1248,7 @@ class ScanSource implements Source {
       const total = this.call.index?.fileCount();
       if (total !== undefined && total.ok) this.fileTotal = total.value;
     }
-    // The statement always names the call's files, so rows of other sessions are
-    // dropped inside SQLite and never probed or built (specs/search-tool.md#evaluation). Where the
-    // files are a large part of the index the time order still leads the read.
+    // specs/search-tool.md#evaluation
     filter.fileIds = fileIds;
     const total = this.fileTotal;
     if (total === undefined || fileIds.length * 4 > total) filter.fileIdsFilterOnly = true;
@@ -1360,8 +1270,7 @@ class ScanSource implements Source {
       return;
     }
     if (this.first && this.narrowed) {
-      // The trigram matches of the whole index, when there are few: the rows are
-      // selected by them in one page and the source is done (specs/search-tool.md#evaluation).
+      // specs/search-tool.md#evaluation
       this.first = false;
       const filter = this.filter(PAGE_ROWS);
       if (filter.fileIds !== undefined && filter.fileIds.length === 0) {
@@ -1398,7 +1307,6 @@ class ScanSource implements Source {
         return;
       }
       if (this.windowLow === undefined && !this.lastWindow) {
-        // The far end of the next window: the time of its last item in the call's order.
         const boundary = index.windowBoundary(this.newest, this.bound, call.limits.windowRows);
         refreshIndexState(call);
         if (!boundary.ok) {
@@ -1434,7 +1342,6 @@ class ScanSource implements Source {
           this.done = true;
           return;
         }
-        // Nothing in the window passes: on to the next one.
         this.windowLow = undefined;
         if (low !== undefined) this.bound = this.newest ? low - 1 : low + 1;
         continue;
@@ -1444,13 +1351,10 @@ class ScanSource implements Source {
       let rows = page.rows;
       let matched = page.matched;
       if (page.rows.length >= PAGE_ROWS) {
-        // A full page was cut by its limit, so the boundary time's group is
-        // completed before the scan moves past it (specs/search-tool.md#evaluation).
+        // specs/search-tool.md#evaluation
         const group = await this.completeGroup(page.rows, boundaryTime, page.matched);
         if (this.stopFlag) return;
         if (group.groupWalk) {
-          // The boundary time's group is above the cap: the page's own rows at that
-          // time are dropped, and the group is walked in the call's order instead.
           rows = page.rows.filter((row) => row.time !== boundaryTime);
         } else {
           rows = group.rows;
@@ -1459,7 +1363,6 @@ class ScanSource implements Source {
         this.bound = this.newest ? boundaryTime - 1 : boundaryTime + 1;
         if (boundaryTime === low) this.windowLow = undefined;
       } else {
-        // A short page holds every row of the window that passes: the window is used up.
         this.windowLow = undefined;
         if (this.lastWindow) this.done = true;
         else if (low !== undefined) this.bound = this.newest ? low - 1 : low + 1;
@@ -1584,8 +1487,7 @@ class ScanSource implements Source {
     const page = candidatePageOf(call, index, filter);
     if (page === undefined) return { rows: [...rows], matched, groupWalk: false };
     if (page.rows.length >= call.limits.groupRows) {
-      // A very large group: walk it file by file in the call's order, one bounded
-      // chunk at a time, without the page's own rows at this time (specs/search-tool.md#evaluation).
+      // specs/search-tool.md#evaluation
       this.groupTime = time;
       this.groupQueue = this.groupFiles();
       return { groupWalk: true };
@@ -1682,9 +1584,7 @@ class ScanSource implements Source {
     }
     let rows = fetched;
     if (fetched.length >= call.limits.groupChunkRows) {
-      // Keep the chunk on whole lines; the rest of the file continues from the
-      // boundary line in the next chunk. A chunk that is all one line goes on
-      // inside that line, after its last item (specs/search-tool.md#step-limits).
+      // specs/search-tool.md#step-limits
       const edge = fetched[fetched.length - 1];
       if (edge !== undefined) {
         const kept = fetched.filter((row) => row.line !== edge.line);
@@ -1731,7 +1631,6 @@ class ScanSource implements Source {
     if (cover.fileId !== undefined) this.droppedFiles.add(cover.fileId);
   }
 
-  /** The slots of one page, in the call's order. */
   private slotsOf(rows: readonly IndexItemRow[], matched: ReadonlySet<number> | undefined): Slot[] {
     const slots: Slot[] = [];
     for (const row of rows) {
@@ -1861,11 +1760,8 @@ async function checkAllCoversOnce(call: Call): Promise<void> {
   await recheckCovers(call, false);
 }
 
-/** The sources of a call: catch-up sessions loaded or scanned, and every directly read session. */
 async function sourcesOf(call: Call): Promise<Source[]> {
   const newest = call.settings.order === "newest";
-  // A source whose bounds are unknown must always be loaded: the bound that cannot
-  // exclude it is the one beyond every item time in the call's order.
   const unknown = newest ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
   await checkAllCoversOnce(call);
   const sources: Source[] = [];
@@ -1874,12 +1770,8 @@ async function sourcesOf(call: Call): Promise<Source[]> {
   );
   let lines = 0;
   for (const cover of catchUp) lines += cover.lines ?? 0;
-  // The sessions are loaded whole, however many items they hold: `fileModeLines`
-  // keeps a call from loading thousands of sessions, never a session's own rows.
   if (catchUp.length > 0 && lines <= call.limits.fileModeLines) {
-    // A call with few sessions loads them whole, row by row through the
-    // (file_id, line, part) index, so its cost does not depend on the sessions it
-    // does not search and no row of them is cut off (specs/search-tool.md#evaluation).
+    // specs/search-tool.md#evaluation
     for (const cover of catchUp) {
       const bounds = timeBoundsOf(call, cover);
       const reach = bounds === undefined ? unknown : newest ? bounds.max : bounds.min;
@@ -1898,9 +1790,7 @@ async function sourcesOf(call: Call): Promise<Source[]> {
   return sources;
 }
 
-// ---------------------------------------------------------------------------
-// specs/search-tool.md#matching: matching, and the interruptible regular expression
-// ---------------------------------------------------------------------------
+// specs/search-tool.md#matching
 
 /** The literal pattern of a query: each of `\ ^ $ . * + ? ( ) [ ] { } |` preceded by `\` (specs/search-tool.md#matching). */
 function literalPattern(query: string): string {
@@ -1918,9 +1808,7 @@ function flagsOf(caseSensitive: boolean): string {
 
 /** The evaluator a `find` call uses for a regular expression (specs/search-tool.md#matching). */
 export interface PatternEvaluator {
-  /** The match positions of `texts`, in order; an item the limit ended has `undefined`. */
   evaluate(texts: readonly string[], stop: () => boolean): Promise<EvalOutcome>;
-  /** Release the worker. */
   close(): void;
 }
 
@@ -1958,8 +1846,7 @@ class RegexEvaluator implements PatternEvaluator {
   private start(): Worker {
     const existing = this.worker;
     if (existing !== undefined) return existing;
-    // The JavaScript entry loads search-worker.ts, with no inherited Node command-line options
-    // (specs/package.md#installation).
+    // specs/package.md#installation
     const worker = new Worker(new URL("./worker-entry.mjs", import.meta.url), {
       execArgv: [],
       argv: [new URL("./search-worker.ts", import.meta.url).href],
@@ -1993,7 +1880,6 @@ class RegexEvaluator implements PatternEvaluator {
     notify?.();
   }
 
-  /** Wait up to `ms` for a message, or for the worker to fail. */
   private wait(ms: number): Promise<void> {
     return new Promise((resolveWait) => {
       const timer = setTimeout(() => {
@@ -2029,11 +1915,7 @@ class RegexEvaluator implements PatternEvaluator {
     }
   }
 
-  /**
-   * The match positions of `texts`, in order; an item the limit ended has
-   * `undefined`, and a window the budget or the abort ended carries the positions
-   * it reached. The worker is terminated and a fresh one started after each limit.
-   */
+  // specs/search-tool.md#matching
   async evaluate(texts: readonly string[], stop: () => boolean): Promise<EvalOutcome> {
     const positions: Array<number | undefined> = [];
     let index = 0;
@@ -2089,9 +1971,7 @@ class RegexEvaluator implements PatternEvaluator {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Rendering (specs/search-tool.md#result)
-// ---------------------------------------------------------------------------
+// specs/search-tool.md#result
 
 // A maximal run of white space and of U+0000-U+001F and U+007F-U+009F (specs/search-tool.md#result).
 // eslint-disable-next-line no-control-regex
@@ -2128,7 +2008,6 @@ export interface HitLineParts {
   offLineage: boolean;
   length: number;
   at: number | undefined;
-  /** The snippet, or undefined when the line carries none. */
   snippet: string | undefined;
 }
 
@@ -2180,18 +2059,14 @@ function shownHitOf(slot: Slot, item: TranscriptItem, at?: number | undefined): 
   };
 }
 
-// ---------------------------------------------------------------------------
-// specs/search-tool.md#evaluation: evaluation
-// ---------------------------------------------------------------------------
+// specs/search-tool.md#evaluation
 
-/** What one window of candidates is prepared with. */
 type Prepared =
   | { kind: "skip" }
   | { kind: "hit"; item: TranscriptItem }
   | { kind: "evaluate"; item: TranscriptItem }
   | { kind: "stale"; fileId: number | undefined };
 
-/** The item of one slot, read back from its session file when the slot is an index row. */
 function itemOf(call: Call, slot: Slot): { item: TranscriptItem } | { stale: true } | undefined {
   const existing = slot.item;
   if (existing !== undefined) return { item: existing };
@@ -2253,7 +2128,6 @@ async function prepareSlot(call: Call, slot: Slot, query: Query | undefined): Pr
   return { kind: "evaluate", item: read.item };
 }
 
-/** The outcome of a `find` evaluation. */
 export type FindEvaluation =
   | {
       kind: "evaluation";
@@ -2285,21 +2159,16 @@ export type FindOutcome = Extract<FindEvaluation, { kind: "evaluation" }>;
  */
 class Merger {
   private readonly newest: boolean;
-  /** The sources not loaded yet, with the time each can reach, in call order, from `pendingAt` on. */
   private readonly pending: { source: Source; reach: number }[];
   private pendingAt = 0;
-  /** The loaded sources with a head, as a binary heap in the call's order of the heads. */
   private readonly heap: MergeEntry[] = [];
-  /** The load order of the next source, which breaks ties of equal heads. */
   private loads = 0;
   /**
    * The exhausted scan, which is still asked at each step: its `peek` sees the
    * abort and the budget (specs/search-tool.md#abort, specs/search-tool.md#evaluation).
    */
   private readonly polled: Source[] = [];
-  /** True when the abort or the time budget ended the merge before it loaded every source it needed. */
   private halted = false;
-  /** True once a source stopped for the budget or the abort. */
   private sourceStopped = false;
   /** True when the call is aborted or its time budget has expired (specs/search-tool.md#abort, specs/search-tool.md#evaluation). */
   private readonly halt: () => boolean;
@@ -2312,7 +2181,6 @@ class Merger {
       .toSorted((one, other) => (newest ? other.reach - one.reach : one.reach - other.reach));
   }
 
-  /** The next slot of the call's order, or undefined when every source is exhausted. */
   async next(): Promise<Slot | undefined> {
     for (const source of this.polled) await this.peekOf(source);
     if (this.sourceStopped) return;
@@ -2325,8 +2193,7 @@ class Merger {
       const head = top === undefined ? undefined : top.slot.time;
       const matters = head === undefined || (this.newest ? reach >= head : reach <= head);
       if (!matters) return this.takeTop(top);
-      // Loading the sources one by one can take seconds over thousands of
-      // sessions: each load first sees the abort and the budget (specs/search-tool.md#abort).
+      // specs/search-tool.md#abort
       if (this.halt()) {
         this.halted = true;
         return;
@@ -2345,7 +2212,6 @@ class Merger {
     }
   }
 
-  /** Add a source while the merge runs: every slot it holds follows the slots already taken. */
   add(source: Source): void {
     const reach = source.reach();
     let at = this.pendingAt;
@@ -2361,7 +2227,6 @@ class Merger {
     return this.halted || this.sourceStopped;
   }
 
-  /** A source's head, noting a stop. */
   private async peekOf(source: Source): Promise<Slot | undefined> {
     if (source.stopped) {
       this.sourceStopped = true;
@@ -2373,12 +2238,10 @@ class Merger {
     return slot;
   }
 
-  /** An exhausted source is asked again only when it is a scan, for its stop. */
   private setAside(source: Source): void {
     if (source instanceof ScanSource) this.polled.push(source);
   }
 
-  /** The heap's top with its head checked again, or undefined when no loaded source has one. */
   private async validTop(): Promise<MergeEntry | undefined> {
     for (;;) {
       const top = this.heap[0];
@@ -2396,7 +2259,6 @@ class Merger {
     }
   }
 
-  /** Take the top's head: the source's next head is read when it reaches the top again. */
   private takeTop(top: MergeEntry | undefined): Slot | undefined {
     if (top === undefined) return;
     return top.source.take();
@@ -2452,7 +2314,6 @@ class Merger {
   }
 }
 
-/** A loaded source of the merge with its head when it was last read. */
 interface MergeEntry {
   source: Source;
   slot: Slot;
@@ -2480,7 +2341,6 @@ export async function evaluate(call: Call): Promise<FindEvaluation> {
   let stopped = false;
   let more = false;
   let unmatched = 0;
-  /** The last slot the call has handled, from which a recovered after session is merged. */
   let reached = call.after;
   const recover = async (cover: Cover): Promise<void> => {
     call.afterRecovered = true;
@@ -2501,8 +2361,7 @@ export async function evaluate(call: Call): Promise<FindEvaluation> {
     refreshIndexState(call);
     const generation = call.index?.generation;
     if (generation !== undefined && generation !== seenGeneration) {
-      // The index file was opened anew: each session keeps its cover only if the
-      // new file still holds its rows (specs/search-tool.md#coverage).
+      // specs/search-tool.md#coverage
       seenGeneration = generation;
       await recheckCovers(call, true);
     }
@@ -2537,9 +2396,7 @@ export async function evaluate(call: Call): Promise<FindEvaluation> {
     const positions = await evaluateWindow(call, prepared, literal, stop);
     if (isAborted(call)) return { kind: "aborted" };
     if (positions.kind === "failed") return positions;
-    // Every item of the window whose evaluation finished is decided, and its hit
-    // or its unmatched count is kept even when the budget ends the window early:
-    // the run of decided items of specs/search-tool.md#evaluation ends at the first undecided one.
+    // specs/search-tool.md#evaluation
     let cursor = 0;
     let undecided = false;
     for (let index = 0; index < window.length; index += 1) {
@@ -2554,8 +2411,6 @@ export async function evaluate(call: Call): Promise<FindEvaluation> {
           dropCover(call, cover);
           if (cover === call.afterCover && !call.afterRecovered) {
             await recover(cover);
-            // The direct read holds the session's items from this slot on: the rest
-            // of the window is merged with them again, without the session's rows.
             const rest = window
               .slice(index + 1)
               .filter((other) => coverOfSlot(call, other) !== cover);
@@ -2579,7 +2434,6 @@ export async function evaluate(call: Call): Promise<FindEvaluation> {
         hit = shownHitOf(slot, entry.item);
       } else if (entry.kind === "evaluate") {
         if (cursor >= positions.positions.length) {
-          // The stop of the window ended this item's evaluation: it is not decided.
           undecided = true;
           break;
         }
@@ -2671,7 +2525,6 @@ export async function recoverAfterSession(
 /** The covers of a call by session key and path, built once per covers list (specs/search-tool.md#abort). */
 const coversBySession = new WeakMap<readonly Cover[], Map<string, Cover>>();
 
-/** The cover a slot belongs to, when its session is a session of the call. */
 function coverOfSlot(call: Call, slot: Slot): Cover | undefined {
   let byKey = coversBySession.get(call.covers);
   if (byKey === undefined) {
@@ -2770,10 +2623,8 @@ function printableTrigramsOf(query: string): string[] {
   return trigrams;
 }
 
-/** Characters after `\` that start an escape other than an identity escape: a class, an anchor, a code, a reference. */
 const ESCAPE_LETTER = /[A-Za-z0-9]/;
 
-/** The characters of an escape's payload that the extractor skips after `\` and a letter or digit. */
 const ESCAPE_PAYLOAD = /[A-Za-z0-9{}<>,_]/;
 
 /**
@@ -2792,7 +2643,6 @@ function regexTrigrams(pattern: string): string[] {
     if (run.length >= 3) runs.push(run);
     run = "";
   };
-  /** The index after a quantifier at `at`, or `at` when none starts there. */
   const quantifierEnd = (at: number): number => {
     const ch = pattern[at];
     let next = at;
@@ -2802,10 +2652,8 @@ function regexTrigrams(pattern: string): string[] {
       if (close < 0 || !/^\{\d+(,\d*)?\}$/.test(pattern.slice(at, close + 1))) return at;
       next = close + 1;
     } else return at;
-    // A lazy quantifier carries a `?` of its own.
     return pattern[next] === "?" ? next + 1 : next;
   };
-  /** The index after the group or class that starts at `at`. */
   const skipNested = (at: number): number => {
     let depth = 0;
     let inClass = false;
@@ -2845,7 +2693,6 @@ function regexTrigrams(pattern: string): string[] {
     if (ch === "\\") {
       const escaped = pattern[index + 1] ?? "";
       if (escaped === "" || ESCAPE_LETTER.test(escaped)) {
-        // A class, an anchor, a code point, or a reference: not a known literal.
         end();
         next = index + 2;
         while (next < pattern.length && ESCAPE_PAYLOAD.test(pattern[next] ?? "")) next += 1;
@@ -2873,11 +2720,9 @@ function regexTrigrams(pattern: string): string[] {
     }
     const quantifier = pattern[next];
     if (quantifier === "+") {
-      // At least once: the run may end with it, and the next run starts afresh.
       run += literal;
       end();
     } else {
-      // Optional or counted: left out, and the run ends before it.
       end();
     }
     index = after;
