@@ -30,7 +30,7 @@ script execution and termination by [script-tool.md](script-tool.md).
   and starting no script on the first failure:
   1. `id` is already the `id` of an executing plugin UI call: `error` `UI call "<id>" is already running`,
      `code` `duplicate-id`.
-  2. `namespace` is not a string (`error` `Invalid plugin namespace`), or resolves to no plugin
+  2. `namespace` is not a non-empty string (`error` `Invalid plugin namespace`), or resolves to no plugin
      ([plugin admission](#plugin-admission)); both carry `code` `plugin-not-found`, or the code
      [plugin admission](#plugin-admission) gives.
   3. `root` is not a string, or does not equal the resolved plugin's plugin root
@@ -166,7 +166,7 @@ payload cap is 262,144 bytes.
   Repeated lookups of the same name MUST return the same function during the run.
   On invocation, the call MUST wait for the host to register that name before applying the same
   eligibility, validation, and execution rules as for a bound tool. A name excluded by
-  `script.tools.allow` MUST reject as unavailable without waiting. The host and proxy registration
+  `script.tools.allow` MUST reject without waiting as the unavailable rejection above states. The host and proxy registration
   waits share one 12,000 ms deadline from invocation. Cancelling the call MUST stop the wait.
   While the host registration wait runs, the call MUST probe the status of its owning server — the
   server `/mcp` names for that tool ([tool proxy](#tool-proxy)) — through the proxy session's
@@ -365,10 +365,10 @@ executes that definition in-process instead of through the proxy.
 The UI feed uses the widget key `pi-dent-ui`. Each UI message and each reply MUST be emitted as
 one host `setWidget("pi-dent-ui", [line])` call, where `line` is the JSON text of one of:
 
-| `piDent` | `type`    | Other fields                                                                                                                                    |
-| -------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `"ui/1"` | `message` | `id`: string; `data`: JSON-compatible value.                                                                                                    |
-| `"ui/1"` | `reply`   | `id`: string; `ok`: `true`; `value`: JSON-compatible value; `mcpFailure` when the run raised one.                                               |
+| `piDent` | `type`    | Other fields                                                                                                                                                                                                       |
+| -------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"ui/1"` | `message` | `id`: string; `data`: JSON-compatible value.                                                                                                                                                                       |
+| `"ui/1"` | `reply`   | `id`: string; `ok`: `true`; `value`: JSON-compatible value; `mcpFailure` when the run raised one.                                                                                                                  |
 | `"ui/1"` | `reply`   | `id`: string; `ok`: `false`; `error`: string; `code`: string; `server` when the settling failure carries one; `detail` when [plugin admission](#plugin-admission) gives one; `mcpFailure` when the run raised one. |
 
 - Records MUST NOT be coalesced or dropped. Every `message` of a plugin UI call MUST be emitted
@@ -386,16 +386,16 @@ one host `setWidget("pi-dent-ui", [line])` call, where `line` is the JSON text o
   the run raised one.
 - Exactly one `reply` MUST be emitted for each `run` command with a non-empty string `id`:
 
-| Outcome                                                               | Reply                                                                                               |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Returns a JSON-compatible value with size at most the payload cap.    | `ok: true`, `value` the return value.                                                               |
-| Returns `undefined`, or ends by `process.exit(0)` / `process.exit()`. | `ok: true`, `value: null`.                                                                          |
-| Returns a non-JSON-compatible value.                                  | `ok: false`, `error` the message of [the `dent.ui` binding](#dent-ui) for `<label>` `Return value`; `code` `invalid-value`. |
-| Returns a JSON-compatible value with size over the payload cap.       | `ok: false`, `error` stating the return value exceeds the cap; `code` `value-too-large`.            |
-| Throws.                                                               | `ok: false`, `error` naming the cause; `code` the thrown value's own string `code`, else `script-threw`; `server` when the cause carries one. |
-| Is cancelled or killed, including by [lifecycle](#lifecycle).         | `ok: false`, `error` naming the cause; `code` `cancelled`.                                          |
-| Exits non-zero.                                                       | `ok: false`, `error` `Script exited with code <n>`; `code` `exit-nonzero`.                          |
-| Fails to start.                                                       | `ok: false`, `error` `Failed to start script: <message>`; `code` `start-failed`.                    |
+| Outcome                                                               | Reply                                                                                                                                                                                      |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Returns a JSON-compatible value with size at most the payload cap.    | `ok: true`, `value` the return value.                                                                                                                                                      |
+| Returns `undefined`, or ends by `process.exit(0)` / `process.exit()`. | `ok: true`, `value: null`.                                                                                                                                                                 |
+| Returns a non-JSON-compatible value.                                  | `ok: false`, `error` the message of [the `dent.ui` binding](#dent-ui) for `<label>` `Return value`; `code` `invalid-value`.                                                                |
+| Returns a JSON-compatible value with size over the payload cap.       | `ok: false`, `error` stating the return value exceeds the cap; `code` `value-too-large`.                                                                                                   |
+| Throws.                                                               | `ok: false`, `error` naming the cause; `code` the thrown value's own string `code`, else `script-threw`, unless an MCP failure names its own (above); `server` when the cause carries one. |
+| Is cancelled or killed, including by [lifecycle](#lifecycle).         | `ok: false`, `error` naming the cause; `code` `cancelled`.                                                                                                                                 |
+| Exits non-zero.                                                       | `ok: false`, `error` `Script exited with code <n>`; `code` `exit-nonzero`.                                                                                                                 |
+| Fails to start.                                                       | `ok: false`, `error` `Failed to start script: <message>`; `code` `start-failed`.                                                                                                           |
 
 - A failed `setWidget` call reports no failure (per `specs/AGENTS.md`).
 
@@ -441,7 +441,6 @@ plugin catalog through five synchronous `pi.events` channels:
 
 ## 8. Specification gaps {#gaps}
 
-- The failures a `reply` carries for a refused or failed call ([run](#run), [ui feed](#ui-feed)), the errors `dent.ui.send` throws ([dent ui](#dent-ui)), the `tool <Name> is unavailable in a plugin UI call` rejection ([tool functions](#tool-functions)), and the tool proxy's rejections other than its registration timeout ([tool proxy](#tool-proxy)) carry no `code` yet ([specs/AGENTS.md](AGENTS.md)).
 - Exact wording of `reply` `error` strings is not specified beyond naming the cause, the
   non-JSON message of [the `dent.ui` binding](#dent-ui), the fixed texts of
   [plugin admission](#plugin-admission), and the message prefixes of

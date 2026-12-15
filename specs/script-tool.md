@@ -458,9 +458,6 @@ call made that way is a nested call.
   `tools.Script is not callable from a script; invoke the Script tool directly`, and whose `code`
   is `script-not-callable`; a plugin UI call
   binds `tools.Script` as [plugin-ui.md, tool functions](plugin-ui.md#tool-functions) says instead.
-  A name that a plugin UI call leaves unavailable binds a function that rejects with an `Error` whose
-  message is `tool <name> is unavailable in a plugin UI call` and whose `code` is
-  `tool-unavailable`.
 - The tool registration MUST set the host's `reachesTools` field so that every `Script` call is
   reported as reaching all tools.
 
@@ -604,7 +601,7 @@ type-check a script against them, and a script that misuses a tool function fail
   the signal it gave every nested call still running, MUST NOT wait for them, and MUST drop their
   outcomes.
 - A nested call of a tool that has left the callable tools since they were read fails as the host
-  reports it, by step 2, with code `tool-unavailable`.
+  reports it, by step 2.
 - The host attaches a record of the nested calls to the `Script` call's result only for calls
   made before that result is returned; the nested calls of a background run, made after its
   call has returned, are in the tool log ([tool log](#tool-log)) and in no record of the host's.
@@ -689,7 +686,9 @@ Keep `Bash` for running existing programs (builds, tests, git, CLIs); run JavaSc
 
 ## 11. Specification gaps {#gaps}
 
-- The failures a script receives from `tools.*` ([calling a tool](#calling-tool), [bound tools](#bound-tools)) and from the worker ([execution model](#execution-model), [timeout delivery](#timeout-delivery)) carry no `code` yet, MCP codes aside ([specs/AGENTS.md](AGENTS.md)).
+- A tool-call message naming a tool outside the bound tools, reachable only by a script posting
+  the worker's internal messages itself, rejects with `tool <name> is not bound` and `code`
+  `tool-unavailable`; [calling a tool](#calling-tool) does not define it.
 - The size of a tool log is unbounded: results, image data included, are written as the host
   returned them.
 - Whether the host can open a tool log as a session of its own, beyond what `Search` reads
