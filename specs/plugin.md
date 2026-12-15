@@ -363,7 +363,8 @@ A plugin's context is the text of its root `context.md` file, read once into the
   defines for skill bodies. There is no size limit; the text is used whole.
 - The plugin context is never substituted: no argument substitution applies to it.
 - Rendering: the plugin contexts of admitted plugins with a plugin context, in plugin admission
-  order ([discovery](#discovery)), are rendered as one block each, every block preceded by a blank line (`\n\n`).
+  order ([discovery](#discovery)), are rendered as one block each; in a child session every block
+  is preceded by a blank line (`\n\n`).
   A block is exactly:
 
   ```
@@ -375,9 +376,9 @@ A plugin's context is the text of its root `context.md` file, read once into the
   where `<namespace>` is the plugin's namespace verbatim and `<text>` its plugin context. No other
   text is added.
 
-- Main session: on every turn, the blocks are appended to the system prompt after the
-  `<available_skills>` injection when the main session carries one ([skill-tool.md, binding and catalog injection](skill-tool.md#binding)), and whether or not the main session binds `Skill`. With no blocks, the prompt is
-  unchanged.
+- Main session: on every turn, the blocks are the content of the `plugins` prompt section
+  ([session-tool.md, main-session prompt sections](session-tool.md#prompt-sections)), whether or not
+  the main session binds `Skill`. With no blocks, the section is absent.
 - Child session: the blocks' place in the child system prompt is owned by
   [agent-tool.md, child session](agent-tool.md#child-session). This holds for a `resume` dispatch
   too ([agent-tool.md, continuation (`resume`)](agent-tool.md#resume)).
