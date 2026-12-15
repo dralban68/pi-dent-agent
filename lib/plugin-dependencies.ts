@@ -15,7 +15,7 @@ interface PluginDependencyPackage {
   version: string;
 }
 
-/** One `programs` entry of a valid declaration, `purpose` trimmed and absent optional keys nulled. */
+/** One `programs` entry (specs/plugin.md#shape). */
 interface PluginProgram {
   name: string;
   purpose: string | null;
@@ -32,9 +32,9 @@ interface DependencyPlugin {
 export interface PluginDependencies {
   packages: PluginDependencyPackage[];
   programs: PluginProgram[] | null;
-  /** Empty when `plugins` is absent, or `dependencies` is absent or not valid; always present. */
+  /** specs/plugin.md#shape. */
   plugins: DependencyPlugin[];
-  /** The reason an invalid `dependencies` was ignored; null when it is valid or absent. */
+  /** specs/plugin.md#shape. */
   problem: string | null;
 }
 
@@ -46,7 +46,7 @@ const PLUGINS_MAX = 200;
 const PACKAGE_NAME_MAX = 214;
 const PACKAGE_NAME = /^(?:@[A-Za-z0-9][A-Za-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*$/;
 const VERSION_MAX = 256;
-/** The [SemVer] grammar's `<valid semver>` without build metadata: no range, tag, or URL. */
+/** specs/plugin.md#plugin-dependencies. */
 const EXACT_VERSION =
   /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?$/;
 const PROGRAM_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
@@ -61,7 +61,7 @@ function isPackageName(name: string): boolean {
   return base.toLowerCase() !== "node_modules";
 }
 
-/** Whether `value` is an exact version: `<valid semver>` of at most 256 characters, no build metadata. */
+/** specs/plugin.md#plugin-dependencies. */
 function isExactVersion(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -71,7 +71,7 @@ function isExactVersion(value: unknown): value is string {
   );
 }
 
-/** Whether `value` is a plugin version: an exact version, or `"*"` for no version constraint. */
+/** specs/plugin.md#plugin-dependencies. */
 function isPluginVersion(value: unknown): value is string {
   return value === "*" || isExactVersion(value);
 }
@@ -176,7 +176,7 @@ export function parsePluginDependencies(
   };
   if (raw === undefined) return empty(null);
   if (!isPlainObject(raw)) return invalid("not an object");
-  // Unknown-key diagnostics belong to a declaration that is valid: collect them, report last.
+  // specs/plugin.md#plugin-dependencies: collected during the checks, reported last.
   const unknownMessages: string[] = [];
   const unknownDependencies = Object.keys(raw).filter((key) => !DEPENDENCIES_KEYS.includes(key));
   if (unknownDependencies.length > 0) {

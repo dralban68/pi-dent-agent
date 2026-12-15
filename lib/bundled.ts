@@ -25,15 +25,12 @@ const BUNDLED = [
   "smol-toml",
 ];
 
-/** Documented subpath entries scripts import in addition to the bare names. */
+// Why: the spec's bundled list is bare names only; these documented subpaths are aliased in addition.
 const BUNDLED_SUBPATHS = ["csv-parse/sync", "csv-stringify/sync"];
 
-/**
- * The package root of `name` given the absolute path of one of its entry
- * files: the nearest ancestor directory holding a package.json with a matching
- * name. Resolving `<name>/package.json` directly is not enough — packages whose
- * `exports` map does not export `./package.json` reject that subpath.
- */
+// Why: resolving `<name>/package.json` is not enough — packages whose `exports` map does not
+// export `./package.json` reject that subpath, so the root is the nearest ancestor directory
+// holding a package.json with a matching name.
 function packageRootOf(name: string, entry: string): string | undefined {
   let dir = dirname(entry);
   while (true) {
@@ -41,16 +38,13 @@ function packageRootOf(name: string, entry: string): string | undefined {
       const pkg: { name?: string } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
       if (pkg.name === name) return dir;
       // ast-grep-ignore: no-empty-catch -- probe: no package.json at this level
-    } catch {
-      // No package.json at this level; keep walking up.
-    }
+    } catch {}
     const parent = dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;
   }
 }
 
-/** The package name a specifier imports from: `@scope/name` or `name`. */
 function packageNameOf(specifier: string): string {
   const parts = specifier.split("/");
   return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : (parts[0] ?? "");
@@ -60,11 +54,10 @@ const PACKAGE_NAME = /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*$/i;
 
 /** The host packages of `PI_DENT_SCRIPT_PACKAGES` (specs/script-tool.md#execution-model). */
 export interface HostPackages {
-  /** Specifier -> alias target, for jiti's `alias`. */
   aliases: Record<string, string>;
-  /** Specifier -> the entry's note, for the tool description; accepted entries only. */
+  /** specs/script-tool.md#execution-model. */
   notes: Record<string, string>;
-  /** One line per refused entry or malformed value. */
+  /** specs/script-tool.md#execution-model. */
   problems: string[];
 }
 
@@ -79,20 +72,19 @@ function isFile(path: string): boolean {
   }
 }
 
-/** The first line of an error's text: a problem is one line. */
+/** specs/script-tool.md#execution-model. */
 function firstLine(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   return text.split("\n")[0] ?? "";
 }
 
-/** Whether `value` parsed to a JSON object: an array or `null` is not one. */
 function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 const CONDITIONS = ["node", "import", "default", "require"];
 
-/** The target of an `exports` value for the `.` subpath under {@link CONDITIONS}, as Node picks it. */
+/** specs/script-tool.md#execution-model. */
 function rootExport(exports: unknown): string | undefined {
   if (typeof exports === "string") return exports;
   if (Array.isArray(exports)) {
@@ -122,7 +114,6 @@ function isInsidePackage(dir: string, target: string): boolean {
   return path === root || path.startsWith(root + sep);
 }
 
-/** The alias target of host package `name` installed in `dir`, or the problem. */
 function hostPackageTarget(name: string, dir: string): string | { problem: string } {
   const manifest = join(dir, "package.json");
   let parsed: unknown;
@@ -131,15 +122,15 @@ function hostPackageTarget(name: string, dir: string): string | { problem: strin
   } catch (error) {
     return { problem: `${name}: cannot read ${manifest}: ${firstLine(error)}` };
   }
-  // A manifest that parses to anything but a JSON object cannot be read as one, so it is refused
-  // as the cannot-read case (specs/script-tool.md#execution-model).
+  // specs/script-tool.md#execution-model: a manifest that parses to anything but a JSON object is
+  // refused as the cannot-read case.
   if (!isJsonObject(parsed))
     return { problem: `${name}: cannot read ${manifest}: not a JSON object` };
   const pkg: Record<string, unknown> = parsed;
   if (pkg.name !== name)
     return { problem: `${name}: ${manifest} names ${JSON.stringify(pkg.name)}` };
-  // Without `exports` the directory resolves through `main` or index.js; with it, Node takes the
-  // `.` export, which jiti would not read from an alias to the directory.
+  // specs/script-tool.md#execution-model: with `exports`, jiti would not read an alias to the
+  // directory, so the alias targets the `.` export's file.
   if (pkg.exports === undefined) return dir;
   const entry = rootExport(pkg.exports);
   if (entry === undefined) return { problem: `${name}: ${manifest} exports no "." entry` };
@@ -151,12 +142,12 @@ function hostPackageTarget(name: string, dir: string): string | { problem: strin
   return isFile(target) ? target : { problem: `${name}: its "." export ${target} is not a file` };
 }
 
-/** Whether `rest`, after `<name>/`, is a subpath: non-empty segments, none `.` or `..`. */
+/** specs/script-tool.md#execution-model. */
 function isSubpath(rest: string): boolean {
   return rest.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
-/** An entry's value: a path, or `{ path, note? }`; else the problem. */
+/** specs/script-tool.md#execution-model. */
 function entryValue(value: unknown): { path: unknown; note?: string } | { problem: string } {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return { path: value };
   const extra = Object.keys(value).filter((field) => field !== "path" && field !== "note");
@@ -228,13 +219,11 @@ export function hostPackages(env: NodeJS.ProcessEnv = process.env): HostPackages
   return result;
 }
 
-/** The bundled packages and the host packages: the aliases of a call and the problems to report. */
 export function scriptImports(env: NodeJS.ProcessEnv = process.env): HostPackages {
   const host = hostPackages(env);
   return { ...host, aliases: { ...bundledAliases(), ...host.aliases } };
 }
 
-/** Package name -> absolute installed package directory, for jiti's `alias`. */
 export function bundledAliases(): Record<string, string> {
   const require = createRequire(import.meta.url);
   const aliases: Record<string, string> = {};
@@ -244,26 +233,22 @@ export function bundledAliases(): Record<string, string> {
       entry = require.resolve(name);
       // ast-grep-ignore: no-catch-return-silently -- a bundled package missing from this install adds no alias, which is the empty answer
     } catch {
-      // A bundled package missing from this install is simply not importable.
       continue;
     }
     const root = packageRootOf(name, entry);
     if (root === undefined) continue;
     const pkg: { main?: string } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-    // Packages with `main` resolve from their root. Packages without `main` —
-    // ESM-only ones like file-type — do not resolve as a directory, so alias
-    // straight to the entry file require.resolve found.
+    // specs/script-tool.md#execution-model: a package without `main` does not resolve as a
+    // directory, so the alias is the entry file require.resolve found.
     aliases[name] = pkg.main === undefined ? entry : root;
   }
-  // jiti replaces only the bare-name prefix, so a root alias cannot map
-  // subpaths; alias each documented subpath to its own resolved entry file.
+  // Why: jiti replaces only the bare-name prefix, so a root alias cannot map subpaths; each
+  // documented subpath needs its own alias.
   for (const subpath of BUNDLED_SUBPATHS) {
     try {
       aliases[subpath] = require.resolve(subpath);
       // ast-grep-ignore: no-empty-catch -- probe: a subpath that does not resolve is not importable
-    } catch {
-      // Missing subpath: simply not importable from this install.
-    }
+    } catch {}
   }
   return aliases;
 }

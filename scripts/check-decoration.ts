@@ -1,32 +1,20 @@
-// Fails on emoji (\p{Extended_Pictographic}) in the repository's source and docs.
-// Scans git-tracked files: index.ts, lib/**, scripts/**, specs/**, docs/**,
-// README.md and AGENTS.md, restricted to .ts .mts .mjs .js .md extensions.
-// Intentional glyphs live in ALLOWED below with the spec or doc that requires
-// them; an entry that no longer matches anything is itself a failure, so the
-// list only shrinks.
-// Blind spots: files outside the listed paths (test/, evals/, perf/, configs),
-// other file types (JSON, YAML, images, lockfiles), and glyph sequences whose parts are not
-// \p{Extended_Pictographic} themselves (ZWJ, variation selectors, skin-tone
-// modifiers); a sequence is checked part by part, so each part needs its own
-// ALLOWED entry. A file containing NUL is skipped as binary and reported on
-// stderr as `skipped (binary): <path>`; that does not fail the check.
-// Usage: pnpm check:decoration (node scripts/check-decoration.ts)
+// Why: the scan sees only git-tracked files of index.ts, lib/**, scripts/**, specs/**, docs/**,
+// README.md and AGENTS.md with .ts .mts .mjs .js .md extensions; files outside, other file types,
+// and glyph sequences whose parts are not \p{Extended_Pictographic} themselves (ZWJ, variation
+// selectors, skin-tone modifiers) are not found, and a NUL-bearing file is skipped as binary.
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-/** A glyph the scan lets pass, with the spec or doc that requires it. */
 export interface AllowedGlyph {
   char: string;
   reason: string;
 }
 
-/** Repository-relative path → the glyphs allowed to appear in it. */
 export type AllowedMap = Readonly<Record<string, ReadonlyArray<AllowedGlyph>>>;
 
-/** An emoji found in a scanned file, located by file, line and column. */
 export interface Finding {
   file: string;
   line: number;
@@ -34,11 +22,8 @@ export interface Finding {
   char: string;
 }
 
-/**
- * Glyphs the scan allows. Empty today: no intentional emoji exists in the
- * scanned paths. Add an entry only with the spec or doc that requires the
- * glyph; when the occurrence disappears, the entry must go with it.
- */
+// Why: an ALLOWED entry exists only with the spec or doc that requires the glyph, and goes when
+// the occurrence does.
 export const ALLOWED: AllowedMap = {};
 
 export const GUIDANCE =
@@ -48,16 +33,11 @@ const SCOPED_DIRS = ["lib/", "scripts/", "specs/", "docs/"];
 const EXACT_FILES = new Set(["index.ts", "README.md", "AGENTS.md"]);
 const EXTENSIONS = new Set([".ts", ".mts", ".mjs", ".js", ".md"]);
 
-/** Whether a git-tracked path is inside the scan's scope. */
 export function inScope(path: string): boolean {
   if (!EXTENSIONS.has(extname(path))) return false;
   return EXACT_FILES.has(path) || SCOPED_DIRS.some((dir) => path.startsWith(dir));
 }
 
-/**
- * Scans one file's text for emoji not covered by `allowed`. `used` records the
- * `path\0char` keys of allowed entries that matched, for the stale check.
- */
 export function scanDecoration(
   text: string,
   file: string,
@@ -82,7 +62,6 @@ export function scanDecoration(
   return { findings, used };
 }
 
-/** ALLOWED entries no scanned file matched: stale, so they must be removed. */
 export function staleAllowances(allowed: AllowedMap, used: Set<string>): string[] {
   const stale: string[] = [];
   for (const [path, entries] of Object.entries(allowed)) {
@@ -102,16 +81,11 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Where the check writes: findings to `out`, skipped files and errors to `err`. */
 export interface Sink {
   out(text: string): void;
   err(text: string): void;
 }
 
-/**
- * Scans the git-tracked, in-scope files of the repository at `root`. Returns the exit code:
- * 0 when clean, 1 on a finding, a stale allowance or a file that cannot be read or listed.
- */
 export async function checkDecoration(root: string, sink: Sink): Promise<number> {
   let listed: string;
   try {

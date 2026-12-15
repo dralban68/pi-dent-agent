@@ -31,31 +31,24 @@ import { type Diagnostic, errorCode, errorMessage, isPlainObject } from "./util.
  */
 
 interface PluginCommand {
-  /** Basename of the `commands/*.md` resource without the `.md` extension. */
   name: string;
   description?: string | undefined;
-  /** Absolute resource path; the body is read fresh at invocation. */
+  /** Absolute resource path; the body is read fresh at invocation (specs/plugin.md#slash-commands). */
   file: string;
 }
 
 interface PluginMcpOAuth {
-  /** Pre-registered OAuth client ID. */
   clientId: string;
-  /** Optional requested OAuth scopes. */
   scope?: string;
-  /** Optional OAuth callback URL (passed to the host's MCP support as `callbackUrl`). */
   callbackUrl?: string;
 }
 
 interface PluginMcpServer {
   /** Server key in `mcpServers` (specs/plugin.md#plugin-manifest). */
   name: string;
-  /** Validated `https:` URL verbatim. */
   url: string;
-  /** Validated headers when declared (non-empty names, string values not starting with `!`). */
   headers?: Record<string, string>;
   auth?: "oauth";
-  /** Optional OAuth client settings when `auth` is `"oauth"`. */
   oauth?: PluginMcpOAuth;
   description?: string;
 }
@@ -63,7 +56,6 @@ interface PluginMcpServer {
 export interface PluginEntry {
   /** The manifest `name`: the plugin identity and `Plugin` tool namespace (specs/plugin.md#identity-namespace). */
   name: string;
-  /** Absolute plugin directory (the manifest's parent). */
   root: string;
   commands: PluginCommand[];
   /** The normalized root `context.md` text (specs/plugin.md#plugin-context); undefined when there is none. */
@@ -73,9 +65,7 @@ export interface PluginEntry {
 }
 
 export interface PluginCatalog {
-  /** Admitted plugins in discovery order. */
   plugins: PluginEntry[];
-  /** Namespace -> first admitted plugin (shared namespaces route here). */
   byNamespace: Map<string, PluginEntry>;
 }
 
@@ -292,7 +282,6 @@ function parseMcpServers(
 /** The plugin manifest fields of an admitted plugin (specs/plugin.md#plugin-manifest), raw: the inventory shapes them. */
 interface PluginManifest {
   name: string;
-  /** The manifest `description` verbatim, whatever its type; kept when it is a string. */
   description?: unknown;
   version?: unknown;
   author?: unknown;
@@ -300,7 +289,6 @@ interface PluginManifest {
   displayName?: string;
   /** The `icon` glyph when valid (specs/plugin.md#plugin-manifest); absent otherwise. */
   icon?: string;
-  /** Validated `mcpServers` entries in UTF-16 key order. */
   mcpServers: PluginMcpServer[];
   /** The `dependencies` declaration, present and valid or not (specs/plugin.md#plugin-dependencies). */
   dependencies: PluginDependencies;
@@ -400,13 +388,13 @@ function readManifest(dir: string, diagnostics: Diagnostic[]): PluginManifest | 
 function enumerateCommands(root: string, diagnostics: Diagnostic[]): PluginCommand[] {
   const dir = join(root, "commands");
   const commands: PluginCommand[] = [];
-  // Only the directory read reports: a command file that cannot be read at boot is still
-  // registered, without a description and without a diagnostic (specs/plugin.md#slash-commands).
+  // specs/plugin.md#slash-commands: only the directory read reports; a command file unreadable at
+  // boot is still registered, without a description and without a diagnostic.
   for (const name of markdownFileNames(dir, diagnostics, "commands", "keep")) {
     const cmdName = name.replace(/\.md$/, "");
     if (!isValidName(cmdName)) continue;
     const resolved = resolvePluginResourcePath(root, `commands/${name}`);
-    // A name whose own stat failed is still a command; its body read fails at invocation.
+    // specs/plugin.md#slash-commands
     const file = "error" in resolved ? unreadableTarget(root, join(dir, name)) : resolved.path;
     if (file === undefined) continue;
     let description: string | undefined;
@@ -427,8 +415,8 @@ function enumerateCommands(root: string, diagnostics: Diagnostic[]): PluginComma
       if (typeof frontmatter.description === "string") description = frontmatter.description;
       // ast-grep-ignore: no-empty-catch -- specs/plugin.md#slash-commands
     } catch {
-      // Unreadable or malformed frontmatter: the body is read fresh (and
-      // validated) at invocation; the command is still registered.
+      // specs/plugin.md#slash-commands: the command is still registered; the body is read fresh
+      // (and validated) at invocation.
     }
     commands.push({ name: cmdName, description, file });
   }
@@ -450,11 +438,8 @@ function unreadableTarget(root: string, file: string): string | undefined {
   return leadsInside(root, file) ? file : undefined;
 }
 
-/**
- * Whether `file`, which cannot be resolved, leads inside `root`: its link text is followed
- * while it can be read, and the result is judged from the real path of its deepest ancestor
- * that resolves, with the segments below re-appended.
- */
+/** specs/plugin.md#contained-paths: the link text is followed while it can be read, and the real
+ * path of the deepest ancestor that resolves decides, with the segments below re-appended. */
 function leadsInside(root: string, file: string): boolean {
   let target = file;
   for (let depth = 0; depth < 40; depth++) {
@@ -462,7 +447,6 @@ function leadsInside(root: string, file: string): boolean {
     try {
       link = readlinkSync(target);
     } catch {
-      // Not a link, or not readable: `target` is as far as the text leads.
       break;
     }
     target = resolve(dirname(target), link);
@@ -474,7 +458,6 @@ function leadsInside(root: string, file: string): boolean {
     try {
       real = realpathSync(base);
     } catch {
-      // This ancestor does not resolve; the one above it decides.
       real = undefined;
     }
     if (real !== undefined) {
@@ -483,7 +466,6 @@ function leadsInside(root: string, file: string): boolean {
         rootReal = realpathSync(root);
         // ast-grep-ignore: no-catch-return-silently -- a root that does not resolve contains no plugin file, which is the answer
       } catch {
-        // A root that does not resolve contains nothing.
         return false;
       }
       const full = rest.length === 0 ? real : join(real, ...rest);
@@ -557,7 +539,6 @@ export interface PluginCandidate {
   configFile: string;
   /** The absolute path the entry's `path` resolves to (specs/plugin.md#discovery); null when malformed or remote. */
   resolvedRoot: string | null;
-  /** The admitted plugin; undefined when the candidate was skipped. */
   plugin?: PluginEntry;
   /** The admitted plugin's manifest (specs/plugin.md#plugin-manifest); undefined when skipped. */
   manifest?: PluginManifest;
@@ -568,13 +549,12 @@ export interface PluginCandidate {
 /** Plugin discovery with the diagnostics grouped per candidate (specs/plugin.md#plugin-inventory). */
 export interface PluginDiscovery {
   catalog: PluginCatalog;
-  /** One candidate per merged `plugins` entry, in lexicographic key order; empty without an object value. */
+  /** specs/plugin.md#shape. */
   candidates: PluginCandidate[];
-  /** Diagnostics belonging to no candidate (a non-object `plugins` value). */
+  /** specs/plugin.md#shape. */
   diagnostics: Diagnostic[];
 }
 
-/** Discover configured plugins per candidate, keeping each candidate's diagnostics apart. */
 export function discoverPluginCandidates(config: BootConfig): PluginDiscovery {
   const plugins: PluginEntry[] = [];
   const byNamespace = new Map<string, PluginEntry>();
@@ -631,8 +611,8 @@ export function discoverPluginCandidates(config: BootConfig): PluginDiscovery {
       );
       continue;
     }
-    // A relative path resolves against the owning layer directory: the directory of
-    // the file that declares plugins.<key>.path (specs/plugin.md#discovery).
+    // specs/plugin.md#discovery: a relative path resolves against the directory of the file that
+    // declares plugins.<key>.path.
     const dir = isAbsolute(rawPath) ? resolve(rawPath) : resolve(dirname(owningFile), rawPath);
     candidate.resolvedRoot = dir;
     if (!isDirectory(dir)) {
@@ -669,10 +649,6 @@ export function discoverPluginCandidates(config: BootConfig): PluginDiscovery {
   return { catalog: { plugins, byNamespace }, candidates, diagnostics: [] };
 }
 
-/**
- * Discover configured plugins in lexicographic key order and build the boot-snapshot plugin
- * catalog: the per-candidate discovery flattened, candidate by candidate, into `diagnostics`.
- */
 export function discoverPlugins(config: BootConfig, diagnostics: Diagnostic[]): PluginCatalog {
   const result = discoverPluginCandidates(config);
   diagnostics.push(...result.diagnostics);
@@ -718,11 +694,10 @@ export interface LiveCatalogEntry {
 }
 
 export interface LivePluginCatalogOptions {
-  /** The boot snapshot's plugin catalog: its entries win and are never re-read. */
+  /** specs/plugin.md#live-catalog. */
   pluginIndex: ReadonlyMap<string, PluginEntry>;
-  /** The directory whose configuration layers a late read consults: the boot read's working directory. */
+  /** specs/plugin.md#live-catalog. */
   cwd: string;
-  /** The late configuration read; none when this surface must not read the layers again. */
   read?: ((cwd: string) => FreshPluginCatalog) | undefined;
   /** Reports one diagnostic of a late read (specs/config-file.md#diagnostics). */
   reportDiagnostic?: ((diagnostic: Diagnostic) => void) | undefined;
@@ -828,8 +803,8 @@ export class LivePluginCatalog {
       this.reportDiagnostic(diagnostic);
       // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed host notify
     } catch {
-      // A failed notification must not take the surface down, and neither may a stderr line, which
-      // would corrupt the prompt an interactive terminal UI draws (specs/plugin-ui.md#tool-proxy).
+      // specs/plugin-ui.md#tool-proxy: a failed notification must not take the surface down, and
+      // neither may a stderr line, which would corrupt the prompt an interactive terminal UI draws.
     }
   }
 
@@ -954,7 +929,8 @@ function isValidScriptShape(segments: readonly string[]): boolean {
  * absolute or drive-prefixed path, and a `..` segment (`\` treated as `/`).
  */
 export function relativeSegments(path: string): { segments: string[] } | { error: string } {
-  // `\` is treated as `/` before any test, so `\foo` and `\\server\share` are absolute too.
+  // specs/plugin.md#contained-paths: `\` is treated as `/` before any test, so `\foo` and
+  // `\\server\share` are absolute too.
   const slashed = path.replace(/\\/g, "/");
   if (path.trim() === "" || slashed.startsWith("/") || /^[A-Za-z]:/.test(slashed)) {
     return { error: `path must be relative; received ${JSON.stringify(path)}` };
@@ -982,10 +958,8 @@ export function resolveContainedPath(
   return resolveContainedFile(root, split.segments, path);
 }
 
-/**
- * The real path of `candidate`'s deepest existing ancestor, with the segments below it
- * re-appended: a dangling link is judged by where it actually leads, not by its text.
- */
+/** specs/plugin.md#contained-paths: the real path of the deepest existing ancestor, with the
+ * segments below it re-appended. */
 function realExistingAncestor(candidate: string): { path: string } | { error: string } {
   let rest: string[] = [];
   let base = candidate;
@@ -1005,12 +979,7 @@ function realExistingAncestor(candidate: string): { path: string } | { error: st
   return { error: "too many symbolic links" };
 }
 
-/**
- * Walk `segments` under `root` with per-segment symlink containment: the
- * resolved target must stay inside the root (realpath-checked), and
- * the final segment must name a regular file. A missing final segment is
- * reported as a resolvable path (the caller decides missing-resource).
- */
+/** specs/plugin.md#contained-paths. */
 function resolveContainedFile(
   root: string,
   segments: readonly string[],
@@ -1045,8 +1014,8 @@ function resolveContainedFile(
         if (code === "ENOENT") {
           let hop = current;
           for (let depth = 0; depth < 40; depth++) {
-            // The hop's real ancestor decides containment: a link through a directory link
-            // outside the root is not contained, dangling or not.
+            // specs/plugin.md#contained-paths: the hop's real ancestor decides containment, dangling
+            // or not.
             const real = realExistingAncestor(hop);
             if ("error" in real) return { error: `cannot resolve ${resolved}: ${real.error}` };
             if (!withinRoot(real.path)) {
@@ -1129,8 +1098,8 @@ export function resolvePluginScriptPath(
 export function renderPluginCommand(root: string, commandName: string, args: string): string {
   const resolved = resolvePluginResourcePath(root, `commands/${commandName}.md`);
   if ("error" in resolved) throw new Error(resolved.error);
-  // The host parser drops the byte-order mark and normalises line endings; the trim
-  // completes the specs/skill.md#content-rules normalisation when no frontmatter block closes.
+  // specs/skill.md#content-rules: the host parser drops the byte-order mark and normalises line
+  // endings; the trim completes the normalisation when no frontmatter block closes.
   const text = readFileSync(resolved.path, "utf8");
   const { body } = parseMarkdown(text, resolved.path, undefined, "commands");
   const normalized = body.trim();

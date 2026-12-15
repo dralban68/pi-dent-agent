@@ -101,9 +101,8 @@ function listPaint(theme: BrowserTheme): TaskPaint {
 }
 
 export interface SessionStep {
-  /** The events read so far no longer hold: the file shrank, or it cannot be read. */
+  // Why: the events read so far no longer hold: the file shrank, or it cannot be read.
   restarted: boolean;
-  /** The events this read appended, in file order. */
   added: SessionEvent[];
 }
 
@@ -173,7 +172,7 @@ interface PageArgs {
   zone?: string | undefined;
 }
 
-/** Exactly `height` lines: title, the scrolled and padded body, the hint line. */
+/** specs/task-browser.md#common-rendering. */
 function pageView(
   title: string,
   body: string[],
@@ -227,7 +226,7 @@ interface Section {
   lines: string[];
 }
 
-/** Sections: name on its own line, `(none)` when empty, one empty line between sections. */
+/** specs/task-browser.md#details-page. */
 function sectionsToLines(sections: Section[]): string[] {
   const out: string[] = [];
   sections.forEach((section, index) => {
@@ -272,7 +271,8 @@ function commandSection(row: BashTaskRow, width: number): Section {
 /** Syntax highlighting of script source (specs/task-browser.md#script-bash); absent where the extension instance provides none. */
 export type HighlightCode = (code: string, lang?: string) => readonly string[];
 
-/** Cached `Code` section lines, keyed by row and code length: the owning contract sets `code` once. */
+// Why: a row's `code` is set once by the owning contract, so keying the cache by row and code
+// length never goes stale.
 interface CachedCodeLines {
   width: number;
   lines: string[];
@@ -303,11 +303,9 @@ function codeSection(
 interface CachedEventLines {
   width: number;
   open: boolean;
-  /** The header line without selection coloring, then the expanded content lines. */
   lines: string[];
 }
 
-/** The unselected lines of one session event, cached by (event key, expanded, width). */
 function renderEventLines(
   event: SessionEvent,
   open: boolean,
@@ -402,7 +400,7 @@ function buildDetails(
       },
       { name: "Events", lines: events_.lines },
     ];
-    // Map each event's line to its body position; `Events` is the last section.
+    // specs/task-browser.md#agent-details: `Events` is the last section.
     const offset = sectionsToLines(sections).length - events_.lines.length;
     eventAt = new Map([...events_.at].map(([key, index]) => [key, index + offset]));
   } else {
@@ -742,7 +740,7 @@ export class TaskBrowserState {
     this.stick = true;
   }
 
-  /** Read once when the open details row settles; every other registry change is a sync only. */
+  /** specs/task-browser.md#session-events. */
   private settlementRead(): void {
     const row = this.detail;
     if (!(row instanceof AgentTaskRow) || row.status === "running" || this.settledRead) return;
@@ -781,7 +779,7 @@ export class TaskBrowserState {
     if (step.restarted || step.added.length > 0) this.selectAfterAppend();
   }
 
-  /** Selection after a read: follow the last event while `tail`, never move it otherwise. */
+  /** specs/task-browser.md#agent-details. */
   private selectAfterAppend(): void {
     const previous = this.selectedEvent;
     if (this.events.length === 0) {
@@ -883,7 +881,7 @@ export class TaskBrowserState {
     }
   }
 
-  /** Move by body height in lines: the last event whose header line is at or before the target. */
+  /** specs/task-browser.md#agent-details. */
   private moveSelectionByLines(delta: number): void {
     if (this.selectedEvent === undefined) return;
     const layout = this.buildDetail();
@@ -931,7 +929,6 @@ export class TaskBrowserState {
     this.bodyScroll = Math.max(0, Math.min(this.bodyScroll + delta, this.maxScroll()));
   }
 
-  /** Body line indexes of the selected event: its line and its last expanded content line. */
   private eventSpan(layout = this.buildDetail()): { first: number; last: number } | undefined {
     if (this.selectedEvent === undefined) return undefined;
     const first = layout.eventLines.get(this.selectedEvent);
@@ -941,7 +938,7 @@ export class TaskBrowserState {
     return { first, last };
   }
 
-  /** Scrolls the least needed to show the selected event's line and what fits of its content. */
+  /** specs/task-browser.md#agent-details. */
   private keepEventVisible(layout = this.buildDetail()): void {
     const span = this.eventSpan(layout);
     const view = this.bodyHeight();
@@ -984,7 +981,6 @@ export class TaskBrowserState {
   }
 }
 
-/** The TUI surface the overlay needs. */
 interface TaskBrowserTui {
   requestRender(): void;
   terminal: { rows: number };
@@ -1001,7 +997,7 @@ export interface TaskBrowserOverlayOptions {
   /** Syntax highlighting of a `script` row's `Code` section (specs/task-browser.md#script-bash); absent leaves the lines plain. */
   highlightCode?: HighlightCode | undefined;
   done: () => void;
-  /** Called once when the overlay is disposed, even when `done` is never called. */
+  // Why: disposal happens even when `done` is never called, so cleanup must run there too.
   onDispose?: (() => void) | undefined;
   /**
    * Called with the message of an error thrown by the browser's refresh or its timer tick. The
@@ -1061,7 +1057,6 @@ export class TaskBrowserOverlay {
     this.options.tui.requestRender();
   }
 
-  /** Stop the timer and subscription; idempotent. */
   dispose(): void {
     if (this.closed) return;
     this.closed = true;
@@ -1096,7 +1091,7 @@ export class TaskBrowserOverlay {
     this.renderAfter(() => this.state.tick());
   }
 
-  /** Follow one state change with the timer and a render; a failure is reported, never thrown. */
+  /** specs/task-browser.md#activation. */
   private renderAfter(change: () => void): void {
     try {
       change();

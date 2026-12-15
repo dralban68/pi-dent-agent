@@ -8,7 +8,6 @@ import { Worker } from "node:worker_threads";
 /** specs/extension-task-api.md#worker: how long the worker check waits for its answer. */
 const WORKER_CHECK_LIMIT_MS = 10_000;
 
-/** Where job workers start from, and the worker check's limit; tests replace them. */
 export interface WorkerSeam {
   bootstrap: URL;
   checkLimitMs: number;
@@ -21,7 +20,6 @@ export const DEFAULT_WORKER_SEAM: WorkerSeam = {
 
 const UNREADABLE = "an error that cannot be read or converted to a string";
 
-/** The error's string `message`; none when it has none or reading it throws. */
 function messageOf(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null) return;
   try {
@@ -56,7 +54,6 @@ export function startWorker(bootstrap: URL, workerData: unknown): Worker {
   return worker;
 }
 
-/** A message the worker check's bootstrap answers with. */
 function checkAnswer(message: unknown): { ok: true } | { error: string } | undefined {
   if (typeof message !== "object" || message === null) return;
   if (Reflect.get(message, "type") !== "check") return;

@@ -16,7 +16,6 @@ import { type Diagnostic, errorMessage } from "./util.ts";
  * billing injection, and the instance's billing service.
  */
 
-/** The part of the host extension context the controller reads. */
 export interface GuidanceContext {
   model?: { provider: string; id: string } | undefined;
   sessionManager: {
@@ -33,10 +32,10 @@ export interface GuidanceMessage {
 
 export interface GuidanceControllerDeps {
   guidance: ModelGuidance;
-  /** `modelGuidance.billing`. */
+  /** specs/billing.md#enablement. */
   billingEnabled: boolean;
   bus: BillingBus;
-  /** Inject through the host `sendMessage` API with no turn started. */
+  /** specs/model-guidance.md#guidance-message. */
   send(message: GuidanceMessage): void;
   timeZone?: string;
   timers?: Timers;
@@ -46,7 +45,6 @@ export interface GuidanceControllerDeps {
 }
 
 export class GuidanceController {
-  /** The instance's billing service; `undefined` while billing is disabled. */
   readonly billing: BillingService | undefined;
   private readonly guidance: ModelGuidance;
   private readonly send: (message: GuidanceMessage) => void;
@@ -79,7 +77,6 @@ export class GuidanceController {
     return ctx?.modelRegistry?.getAvailable() ?? [];
   }
 
-  /** The guidance billing providers as of the latest context. */
   private guidanceProviders(): string[] {
     try {
       return guidanceBillingProviders(this.guidance, this.available(this.latest));
@@ -112,7 +109,6 @@ export class GuidanceController {
     }
   }
 
-  /** The guidance billing text of the deferred `session_start` injection. */
   private injectBillingText(ctx: GuidanceContext): void {
     const content = billingTextToInject(
       this.guidance,
@@ -125,22 +121,16 @@ export class GuidanceController {
     }
   }
 
-  /**
-   * `session_start`: inject at once, before the poll it starts has answered, then,
-   * with a poll pending, inject the guidance billing text once a poll has an
-   * outcome other than `not-ready`. A `session_start` during the wait injects at
-   * once and makes no deferred injection of its own.
-   */
+  /** specs/model-guidance.md#guidance-message. */
   sessionStart(ctx: GuidanceContext): void {
     this.latest = ctx;
     const billing = this.billing;
-    // The context first: a poll with an immediate outcome releases the deferred
-    // injection synchronously, and that injection computes with this context.
+    // Why: a poll with an immediate outcome releases the deferred injection synchronously, and that
+    // injection computes with this context.
     const deferred = this.deferred;
     if (deferred) deferred.ctx = ctx;
-    // The message goes out before the poll starts: from held billing as it stands
-    // before the poll answers, and ahead of a deferred injection the poll would
-    // release at once (specs/model-guidance.md#guidance-message).
+    // specs/model-guidance.md#guidance-message: sent before the poll starts, ahead of a deferred
+    // injection the poll would release at once.
     this.injectNow(ctx);
     billing?.startPoll();
     if (!billing || !billing.pendingPoll() || this.deferred) return;

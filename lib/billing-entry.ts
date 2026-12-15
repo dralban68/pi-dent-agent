@@ -63,7 +63,7 @@ export interface BillingEntry {
   models: Map<string, ModelRecord>;
 }
 
-/** Largest instant a billing entry may carry (epoch milliseconds, 9999-01-01T00:00Z). */
+// Why: the largest instant a billing entry accepts, 9999-01-01T00:00Z in epoch milliseconds.
 export const MAX_INSTANT = 253_370_764_800_000;
 
 const STATUSES: readonly EntryStatus[] = [
@@ -86,7 +86,7 @@ const UNITS: readonly Unit[] = [
 ];
 const CURRENCY = /^[A-Z]{3}$/u;
 
-/** Gravity of a severity; `unknown` has none. */
+/** specs/billing.md#billing-entry. */
 const GRAVITY: Readonly<Record<string, number>> = { ok: 0, low: 1, critical: 2, exhausted: 3 };
 
 export function gravity(severity: Severity): number | undefined {

@@ -163,8 +163,7 @@ export function resolveShellIn(
   if (lookup.exists("/bin/bash")) return { path: "/bin/bash" };
   const bash = lookup.find("bash");
   if (bash !== undefined) return { path: bash };
-  // The list ends with `sh`: off Windows a shell always resolves, and a `sh`
-  // that is nowhere becomes a spawn failure rather than a rejection.
+  // specs/bash-tool.md#execution-model: a `sh` that is nowhere becomes a spawn failure rather than a rejection.
   return { path: lookup.find("sh") ?? "sh" };
 }
 
@@ -202,9 +201,8 @@ function setOrDelete(env: NodeJS.ProcessEnv, name: string, value: string | undef
 }
 
 interface ShownLine {
-  /** The first 500 code points, for progress entries. */
   head: string;
-  /** The last 501 code points: a cut keeps 500 after its final `\r` is dropped. */
+  // Why: the extra code point keeps a cut's 500 after the final `\r` display drops.
   end: string;
   count: number;
   /** Whether the line ends in `\r`, which display drops (specs/bash-tool.md#output-capture). */
@@ -224,7 +222,7 @@ function suffixPoints(text: string, limit: number): string {
     const high = text.charCodeAt(start - 1);
     if (low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff) start -= 1;
   }
-  // Copy only the bounded suffix so its backing store cannot retain the input chunk.
+  // Why: the bounded copy releases the input chunk's backing store, which a slice would retain.
   const points: string[] = [];
   for (const point of text.slice(start)) points.push(point);
   return points.join("");
@@ -786,10 +784,8 @@ export function makeBashTool(deps: BashToolDeps) {
         // Creating the output file never fails the call (specs/bash-tool.md#output-capture).
       }
 
-      // A host callback failure and a failure to start the termination are each reported
-      // once, through the session's warning channel (specs/bash-tool.md#output-capture and
-      // #timeout-delivery): a UI notification where the session has one, stderr where it has
-      // none; capture never stops for a report, and neither failure suppresses the other.
+      // specs/bash-tool.md#output-capture and specs/bash-tool.md#timeout-delivery: each failure
+      // is reported once, through the session's warning channel, and neither suppresses the other.
       const reportFailure = failureReporter(host, `pi-dent: Bash ${row.taskId}: `);
       const request: BashRunRequest = {
         shell: shell.path,
