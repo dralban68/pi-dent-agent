@@ -1587,7 +1587,7 @@ test("description tells the model to run plainly and keeps the background warnin
     const tool = makeBashTool(f.deps);
     assert.ok(
       tool.description.startsWith(
-        "`Bash` output is captured to a file by default: never redirect it, and `read` or `rg` that file instead of rerunning the command.",
+        "`Bash` saves each call's full output to a file the result names: keep that full log, test runs above all, so never cut it with `| tail`, `| head`, `| grep` or `> file`, and `read` or `rg` the file instead of rerunning the command.",
       ),
     );
     assert.ok(

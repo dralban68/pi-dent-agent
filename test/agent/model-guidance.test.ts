@@ -371,7 +371,7 @@ test("session notes: the agent directory, a line per bound tool, the final-messa
       "- Read a file with `read` before editing it, not through `Bash`.",
       "- Run JavaScript or TypeScript with `Script`, never through `Bash`.",
       "- Run a long-running command with `Bash` and `background: true`, never with `&` or `nohup`.",
-      "- Before every `Bash` call, check the command: if it ends in `> file`, delete that ending. `Bash` already saves the full output to a file the result names.",
+      "- Keep the full log of every `Bash` run, test runs above all: don't cut it with `| tail`, `| head`, `| grep` or `> file`. `Bash` saves all of it to a file the result names; `read` or `rg` that file instead of rerunning the command.",
       "- Your final message (after every background task your session waits for has settled) is the result returned to the caller: make it complete, and claim only what you verified.",
     ].join("\n"),
   );
