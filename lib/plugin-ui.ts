@@ -23,7 +23,6 @@ import {
   selectTools,
   toolDeclarations,
 } from "./script-tool-types.ts";
-import { returnFailureCode } from "./ui-payload.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import type { PluginUiToolProxy } from "./plugin-ui-proxy.ts";
 import { isMcpServerToolName } from "./mcp/names.ts";
@@ -708,7 +707,7 @@ export class PluginUiController {
         if (result.uiReturn?.ok === true) {
           emitOkJson(result.uiReturn.json);
         } else if (result.uiReturn?.ok === false) {
-          emitError(result.uiReturn.error, { code: returnFailureCode(result.uiReturn.error) });
+          emitError(result.uiReturn.error, { code: result.uiReturn.code });
         } else {
           emitOkJson("null");
         }

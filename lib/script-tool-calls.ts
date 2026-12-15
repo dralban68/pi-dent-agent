@@ -26,7 +26,7 @@ export type ToolCallReply =
 interface ToolCallFailure {
   name: string;
   message: string;
-  code?: string;
+  code: string;
   server?: string;
 }
 
