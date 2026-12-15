@@ -107,7 +107,9 @@ export interface ScriptRunRequest {
 }
 
 /** Pre-validated return outcome of a plugin UI call (specs/plugin-ui.md#ui-feed). */
-type UiReturnOutcome = { ok: true; json: string } | { ok: false; error: string };
+type UiReturnOutcome =
+  | { ok: true; json: string }
+  | { ok: false; error: string; code: "invalid-value" | "value-too-large" };
 
 /** The tool functions of a run (specs/script-tool.md#calling-tool). */
 export interface ScriptRunTools {
@@ -161,8 +163,12 @@ function parseUiReturn(value: unknown): UiReturnOutcome | undefined {
   if (value.ok === true && typeof value.json === "string") {
     return { ok: true, json: value.json };
   }
-  if (value.ok === false && typeof value.error === "string") {
-    return { ok: false, error: value.error };
+  if (
+    value.ok === false &&
+    typeof value.error === "string" &&
+    (value.code === "invalid-value" || value.code === "value-too-large")
+  ) {
+    return { ok: false, error: value.error, code: value.code };
   }
   return undefined;
 }

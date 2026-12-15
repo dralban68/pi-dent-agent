@@ -8,7 +8,7 @@ import { Writable } from "node:stream";
 import { isMcpServerToolName } from "./mcp/names.ts";
 import { mcpFailureFields } from "./plugin-ui/mcp-failure.ts";
 import { isJsonCompatible, renderReturn } from "./script-render.ts";
-import { serializeUiJson } from "./ui-payload.ts";
+import { classifyUiReturn, ownStringCode, serializeUiJson } from "./ui-payload.ts";
 import {
   deletePluginState,
   ensurePluginStateDataDir,
@@ -72,8 +72,11 @@ let exitCalled = false;
 class ScriptExit extends Error {}
 
 /** A failure a program receives, its `code` beside the message (specs/script-tool.md#calling-tool). */
-const codedError = (code: string, message: string): Error & { code: string } =>
-  Object.assign(new Error(message), { code });
+const codedError = (
+  code: string,
+  message: string,
+  kind: new (message: string) => Error = Error,
+): Error & { code: string } => Object.assign(new kind(message), { code });
 
 const isScriptExit = (value: unknown): boolean => value instanceof ScriptExit;
 
@@ -150,6 +153,7 @@ const reportError = (
   // specs/plugin-ui.md#ui-feed: the MCP failure fields the thrown value or its `cause` chain
   // carries, for the run's reply.
   const failure = mcpFailureFields(thrown);
+  const code = failure?.code ?? ownStringCode(thrown);
   try {
     // specs/script-tool.md#result-contract: name/message/stack are user-controllable (a thrown
     // Error may carry a non-string stack); coerce so the tool always renders text.
@@ -158,11 +162,11 @@ const reportError = (
       message: String(err.message),
       stack: String(err.stack ?? ""),
       name: String(err.name),
-      ...(failure === undefined
+      ...(code === undefined
         ? {}
         : {
-            code: failure.code,
-            ...(failure.server === undefined ? {} : { server: failure.server }),
+            code,
+            ...(failure?.server === undefined ? {} : { server: failure.server }),
           }),
     });
     // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
@@ -327,7 +331,7 @@ const makeStateScopeBinding = (namespace: string, scope: PluginStateScope) => {
     keys: (): Promise<string[]> => listPluginStateKeys(target),
     onChange: (listener: PluginStateChangeListener): (() => void) => {
       if (typeof listener !== "function") {
-        throw new TypeError("onChange listener must be a function");
+        throw codedError("invalid-listener", "onChange listener must be a function", TypeError);
       }
       // specs/plugin-state.md#dent-state: a watch failure is posted to the host, which writes it to
       // the run's stderr or, for a plugin UI call, reports it as a warning diagnostic.
@@ -1266,20 +1270,7 @@ void (async () => {
   // cloning, so non-cloneable values (functions, symbols) are never turned into strings and
   // `undefined` maps to `null`.
   if (data.uiCall === true) {
-    const rawExported: unknown = mod?.default;
-    let uiReturn: { ok: true; json: string } | { ok: false; error: string };
-    if (rawExported === undefined) {
-      uiReturn = { ok: true, json: "null" };
-    } else {
-      try {
-        uiReturn = { ok: true, json: serializeUiJson(rawExported, "Return value") };
-      } catch (err) {
-        uiReturn = {
-          ok: false,
-          error: err instanceof Error ? err.message : String(err),
-        };
-      }
-    }
+    const uiReturn = classifyUiReturn(mod?.default);
     try {
       port.postMessage({ type: "result", uiReturn });
       // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone

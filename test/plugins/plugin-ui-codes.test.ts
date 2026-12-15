@@ -379,3 +379,42 @@ test("a proxied call on a disposed proxy rejects with proxy-ended", async () => 
   assert.equal(codeOf(rejection), "proxy-ended");
   assert.match(String((rejection as Error).message), /Plugin UI proxy session ended/);
 });
+
+// specs/plugin-ui.md#ui-feed: a thrown value's own string code is the reply's code.
+test("a thrown value's own code is the reply's code, and dent.state's onChange TypeError carries invalid-listener", async () => {
+  const fx = makeFixture();
+  try {
+    fx.writeScript(
+      "scripts/own-code.ts",
+      'throw Object.assign(new Error("x"), { code: "my-code" });',
+    );
+    fx.writeScript(
+      "scripts/listener.ts",
+      `try { dent.state.onChange("bad"); } catch (error) {
+  throw Object.assign(new Error(error.name + ': ' + error.message), { code: error.code });
+}`,
+    );
+    const ctrl = new PluginUiController(fx.pluginIndex);
+    const feed = makeFeed();
+    const base = { namespace: "demo", root: fx.pluginRoot };
+
+    const own = await runOnce(ctrl, feed, fx.dir, {
+      ...base,
+      id: "own",
+      path: "scripts/own-code.ts",
+    });
+    assert.equal(own.ok, false);
+    assert.equal(own.code, "my-code");
+
+    const listener = await runOnce(ctrl, feed, fx.dir, {
+      ...base,
+      id: "listener",
+      path: "scripts/listener.ts",
+    });
+    assert.equal(listener.ok, false);
+    assert.equal(listener.code, "invalid-listener");
+    assert.match(String(listener.error), /TypeError: onChange listener must be a function$/);
+  } finally {
+    fx.cleanup();
+  }
+});

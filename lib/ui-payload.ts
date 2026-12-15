@@ -33,9 +33,35 @@ export const serializeUiJson = (value: unknown, label: string): string => {
   return json;
 };
 
-/**
- * The code of a return value's failure message from the worker, which passes only the message
- * (specs/plugin-ui.md#ui-feed). Why: the two messages above are this module's own, one per code.
- */
-export const returnFailureCode = (message: string): "invalid-value" | "value-too-large" =>
-  message.startsWith("Return value exceeds ") ? "value-too-large" : "invalid-value";
+/** The thrown value's own string `code`, read through its own property (specs/plugin-ui.md#ui-feed). */
+export const ownStringCode = (thrown: unknown): string | undefined => {
+  if (typeof thrown !== "object" || thrown === null) return undefined;
+  if (!Object.prototype.hasOwnProperty.call(thrown, "code")) return undefined;
+  try {
+    const code: unknown = Reflect.get(thrown, "code");
+    return typeof code === "string" ? code : undefined;
+    // ast-grep-ignore: no-catch-return-silently -- specs/plugin-ui.md#ui-feed: a throwing getter reads as absent
+  } catch {
+    return undefined;
+  }
+};
+
+/** The outcome of a plugin UI call's return value, classified before cloning (specs/plugin-ui.md#ui-feed). */
+export type UiReturnOutcome =
+  | { ok: true; json: string }
+  | { ok: false; error: string; code: "invalid-value" | "value-too-large" };
+
+/** Classify a plugin UI call's raw return value; `undefined` maps to `null` (specs/plugin-ui.md#ui-feed). */
+export const classifyUiReturn = (rawExported: unknown): UiReturnOutcome => {
+  if (rawExported === undefined) return { ok: true, json: "null" };
+  try {
+    return { ok: true, json: serializeUiJson(rawExported, "Return value") };
+  } catch (err) {
+    // Why: serializeUiJson throws only these two codes, both via codedError.
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+      code: ownStringCode(err) === "value-too-large" ? "value-too-large" : "invalid-value",
+    };
+  }
+};
