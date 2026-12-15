@@ -565,7 +565,8 @@ type FormAnswer =
   | { kind: "stopped" };
 
 /**
- * One question's entry of an answered form answer (specs/ask-user-question-tool.md#form-request).
+ * One question's entry of an answered form answer (specs/ask-user-question-tool.md#form-request),
+ * answered per specs/ask-user-question-tool.md#answers.
  */
 function formAnswerOf(entry: unknown, question: AskQuestion): AskAnswer | undefined {
   if (!isPlainObject(entry)) return undefined;
