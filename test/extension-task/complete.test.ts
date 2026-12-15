@@ -4,9 +4,9 @@ import type { CompletionRegistry } from "../../lib/extension/complete.ts";
 import { ExtensionTaskRow } from "../../lib/registry.ts";
 import { must } from "../support/must.ts";
 import {
-  jobModule,
   readyHarness,
   registryWithHost,
+  remoteModule,
   Remote,
   until,
   type Harness,
@@ -64,53 +64,9 @@ const message = (stopReason: string, extra: Record<string, unknown> = {}) => ({
 });
 const request = { provider: "p", id: "m", context: { messages: [] }, options: { maxTokens: 9 } };
 
-/**
- * A job module that answers each completion's rejection with its `code`, its `detail` when the
- * Error has one, and its `message`; support.ts's module keeps the message alone.
- */
-const CODED_SOURCE = `
-export async function run(input, controller) {
-  const channel = new BroadcastChannel(input.channel);
-  const send = (event) => channel.postMessage(event);
-  const aborters = new Map();
-  return new Promise((resolve) => {
-    controller.signal.addEventListener("abort", () => {
-      const reason = controller.signal.reason;
-      send({ event: "aborted", name: reason.name, message: reason.message, isError: reason instanceof Error });
-      if (input.stopOnAbort) resolve({ status: "cancelled", result: "stopped: " + reason.message });
-    });
-    channel.onmessage = (message) => {
-      const command = message.data;
-      if (command.do === "abort") {
-        aborters.get(command.id)?.abort();
-        return;
-      }
-      if (command.do !== "complete") return;
-      const aborter = new AbortController();
-      aborters.set(command.id, aborter);
-      if (command.preAbort) aborter.abort();
-      const options = command.abortable ? { ...command.options, signal: aborter.signal } : command.options;
-      controller.complete(command.request, options).then(
-        (value) => send({ event: "answer", id: command.id, ok: true, value }),
-        (error) => send({
-          event: "answer",
-          id: command.id,
-          ok: false,
-          code: error.code,
-          message: error.message,
-          ...("detail" in error ? { detail: error.detail } : {}),
-          isError: error instanceof Error,
-        }),
-      );
-    };
-    send({ event: "ran", input, keys: Object.keys(controller) });
-  });
-}`;
-const codedModule = jobModule("remote/coded.ts", CODED_SOURCE);
-
 async function started(h: Harness, remote: Remote, fields: Record<string, unknown> = {}) {
   const result = h.register({
-    module: codedModule,
+    module: remoteModule,
     input: remote.input({ stopOnAbort: true }),
     ...fields,
   });
@@ -283,6 +239,43 @@ test("a completion rejects for a missing model, failed credentials, a provider e
   assert.match(String(unsendable.message), /^unsendable message: ./);
   assert.equal(unsendable.detail, String(unsendable.message).slice("unsendable message: ".length));
   assert.equal(row.usage?.turns, 4, "each final message counts, whatever its answer");
+  await h.tasks.sessionEnded();
+  remote.close();
+});
+
+// specs/extension-task-api.md#complete: a registry whose credentials lookup throws rejects with its message as detail.
+test("a completion rejects when the registry's credentials lookup throws", async () => {
+  const h = await readyHarness();
+  const { registry, calls } = models(async () => {
+    throw new Error("token store down");
+  });
+  h.modelRegistry = registry;
+  const remote = new Remote();
+  await started(h, remote);
+  remote.send({ do: "complete", id: 1, request });
+  assertFailure(
+    await answer(remote, 1),
+    "credentials-failed",
+    "credentials failed: token store down",
+    "token store down",
+  );
+  assert.equal(calls.length, 0);
+  await h.tasks.sessionEnded();
+  remote.close();
+});
+
+// specs/extension-task-api.md#complete: a call made after the job's signal aborted rejects aborted.
+test("a completion called from the job's abort listener rejects aborted without reaching the main thread", async () => {
+  const h = await readyHarness();
+  const { registry, calls } = models();
+  h.modelRegistry = registry;
+  const remote = new Remote();
+  const row = await started(h, remote, {
+    input: remote.input({ stopOnAbort: true, completeOnAbort: request }),
+  });
+  h.registry.cancel(row);
+  assertFailure(await remote.next("answer"), "aborted", "aborted");
+  assert.equal(calls.length, 0);
   await h.tasks.sessionEnded();
   remote.close();
 });

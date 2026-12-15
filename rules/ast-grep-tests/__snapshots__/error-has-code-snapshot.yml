@@ -1,5 +1,41 @@
 id: error-has-code
 snapshots:
+  "Error(\"no new\");\n":
+    labels:
+      - source: Error("no new")
+        style: primary
+        start: 0
+        end: 15
+  "Object.assign(new Error(failure.code), { name: \"X\" });\n":
+    labels:
+      - source: new Error(failure.code)
+        style: primary
+        start: 14
+        end: 37
+  "Object.assign(new Error(m), { code: \"x\" }, extra);\n":
+    labels:
+      - source: new Error(m)
+        style: primary
+        start: 14
+        end: 26
+  "Object.assign(new Error(m), { code: \"x\", cause: new Error(\"inner\") });\n":
+    labels:
+      - source: new Error("inner")
+        style: primary
+        start: 48
+        end: 66
+  "Object.assign(new Error(m), { code: undefined });\n":
+    labels:
+      - source: new Error(m)
+        style: primary
+        start: 14
+        end: 26
+  "Object.assign(new Error(wrap(new Error(\"inner\"))), { code: \"x\" });\n":
+    labels:
+      - source: new Error("inner")
+        style: primary
+        start: 29
+        end: 47
   "const error = Object.assign(new Error(message), { name: \"AbortError\" });\n":
     labels:
       - source: new Error(message)
@@ -18,9 +54,21 @@ snapshots:
         style: primary
         start: 7
         end: 33
+  "reject(new TypeError(\"x\"));\n":
+    labels:
+      - source: new TypeError("x")
+        style: primary
+        start: 7
+        end: 25
   "throw new Error();\n":
     labels:
       - source: new Error()
         style: primary
         start: 6
         end: 17
+  "throw new RangeError(\"y\");\n":
+    labels:
+      - source: new RangeError("y")
+        style: primary
+        start: 6
+        end: 25
