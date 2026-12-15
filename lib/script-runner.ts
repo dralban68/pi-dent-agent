@@ -19,20 +19,16 @@ const MAX_STREAM = 1048576;
 const TRUNCATION_MARKER = "\n... [truncated] ...\n";
 /** SIGTERM -> SIGKILL grace before the spawned tree is killed (specs/script-tool.md#timeout-delivery). */
 const TERM_GRACE_MS = 200;
-/** Extra drain after SIGKILL before the worker is terminated. */
 const KILL_GRACE_MS = 100;
-/** Exit-report poll while draining. */
 const REAP_POLL_MS = 25;
 
 /** Captured stdout/stderr under the 1 MiB per-stream cap (specs/script-tool.md#execution-model). */
 export interface StreamCapture {
   text: { stdout: string; stderr: string };
-  /** Bytes of kept text per stream (the marker is not counted). */
   bytes: { stdout: number; stderr: number };
   truncated: { stdout: boolean; stderr: boolean };
 }
 
-/** Mark a stream truncated once, appending the marker to its text. */
 function markTruncated(
   capture: StreamCapture,
   stream: "stdout" | "stderr",
@@ -74,7 +70,7 @@ type ScriptExitReason = "ok" | "exit-called" | "timeout" | "threw" | "killed" | 
 
 export interface ScriptRunRequest {
   code: string;
-  /** Synthetic filename anchoring module resolution and error reporting. */
+  // Why: a synthetic filename anchors module resolution and error reporting.
   filename: string;
   cwd: string;
   input: unknown;
@@ -82,13 +78,9 @@ export interface ScriptRunRequest {
   /** Absent imposes no timeout; `Script` passes the foreground default of specs/script-tool.md#parameter-schema explicitly. */
   timeoutMs?: number;
   signal?: AbortSignal;
-  /** Fired with each appended chunk (already truncated) for background streaming. */
   onOutput?: (stream: "stdout" | "stderr", chunk: string) => void;
-  /**
-   * Extra environment variables for the worker, merged over process.env
-   * (never mutating it). When absent or empty, the default worker env copy is
-   * kept (no `env` option).
-   */
+  // specs/script-tool.md#execution-model: extra environment variables for the worker, merged
+  // over process.env, never mutating it.
   extraEnv?: Record<string, string>;
   /**
    * Reports the run's failure to start a spawned child's termination once, to the session's
@@ -105,11 +97,11 @@ export interface ScriptRunRequest {
   tools?: ScriptRunTools;
   /** Whether this run is a plugin UI call (specs/plugin-ui.md). */
   uiCall?: boolean;
-  /** Fired with each validated UI message JSON payload before settlement. */
+  /** Fired with each validated UI message JSON payload before settlement (specs/plugin-ui.md#ui-feed). */
   onUiMessage?: (json: string) => void;
   /** Plugin namespace when running a plugin script (specs/plugin-state.md#dent-state). */
   pluginNamespace?: string;
-  /** Workspace root for `dent.state` (defaults to `cwd`). */
+  /** Workspace root for `dent.state` (specs/plugin-state.md#dent-state). */
   stateWorkspaceRoot?: string;
   stateUserRoot?: string;
 }
@@ -119,7 +111,6 @@ type UiReturnOutcome = { ok: true; json: string } | { ok: false; error: string }
 
 /** The tool functions of a run (specs/script-tool.md#calling-tool). */
 export interface ScriptRunTools {
-  /** Bound tool names, in declaration order. */
   names: string[];
   /** Session tool names bound as rejecting stubs (specs/plugin-ui.md#tool-functions). */
   unavailableNames?: string[];
@@ -127,7 +118,7 @@ export interface ScriptRunTools {
   lateMcpTools?: boolean;
   /** The tool declarations (specs/script-tool.md#tool-declarations), returned by `dent.toolTypes()`. */
   declarations: string;
-  /** Runs one nested call; the signal aborts at settlement. */
+  /** Runs one nested call; the signal aborts at settlement (specs/script-tool.md#calling-tool). */
   call: (name: string, args: unknown, signal: AbortSignal) => Promise<ToolCallReply>;
   /** Plugin UI only: the last MCP failure a tool call of the run raised (specs/plugin-ui.md#ui-feed). */
   mcpFailure?: () => { code: string; server: string } | undefined;
@@ -165,7 +156,6 @@ export interface ScriptRunHandle {
   stderrLine: (line: string) => boolean;
 }
 
-/** Parse a worker's `uiReturn` payload without type assertions. */
 function parseUiReturn(value: unknown): UiReturnOutcome | undefined {
   if (!isPlainObject(value)) return undefined;
   if (value.ok === true && typeof value.json === "string") {
@@ -177,7 +167,6 @@ function parseUiReturn(value: unknown): UiReturnOutcome | undefined {
   return undefined;
 }
 
-/** Signal one spawned child by its process ID (Windows: its tree with taskkill /T /F). */
 function signalChild(
   pid: number,
   signal: NodeJS.Signals,
@@ -187,17 +176,14 @@ function signalChild(
     killTreeWindows(pid, reportTermination);
     return;
   }
-  // ESRCH: already gone. macOS yields EPERM for a zombie — harmless, since
+  // Why: ESRCH means already gone; macOS yields EPERM for a zombie, harmless since
   // settlement reaps the children before returning.
   try {
     process.kill(pid, signal);
     // ast-grep-ignore: no-empty-catch -- process already gone
-  } catch {
-    // Already gone.
-  }
+  } catch {}
 }
 
-/** Whether a spawned child's process group holds no member (POSIX). */
 function groupIsEmpty(pid: number): boolean {
   if (process.platform === "win32") return false;
   try {
@@ -211,12 +197,11 @@ function groupIsEmpty(pid: number): boolean {
 // oxlint-disable-next-line max-lines-per-function -- accepted size debt: script run lifecycle
 export function runScript(req: ScriptRunRequest): ScriptRunHandle {
   let cancel: (reason: "killed" | "aborted") => void = () => {};
-  /** The run's start; absent until the run is created. */
   let started: number | undefined;
   let stderrLine: (line: string) => boolean = () => false;
   // oxlint-disable-next-line max-lines-per-function -- accepted size debt: script run promise executor
   const promise = new Promise<ScriptRunResult>((resolve) => {
-    /** Whether the result was built: nothing reaches the capture after it. */
+    // Why: once the result is built, nothing reaches the capture.
     let finished = false;
     /** When the run settled: its end (specs/script-tool.md#result-contract), before the termination drain. */
     let ended: number | undefined;
@@ -226,7 +211,6 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
       truncated: { stdout: false, stderr: false },
     };
     let settled = false;
-    /** The spawned children still running. */
     const childPids = new Set<number>();
     /**
      * The spawned children that lead their own process group, kept after the
@@ -251,7 +235,6 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
       });
     };
 
-    /** Drain exit reports for up to graceMs, then run `next` once. */
     const drain = (graceMs: number, next: () => void) => {
       let done = false;
       const conclude = () => {
@@ -278,15 +261,11 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
       if (process.platform !== "win32" && groupPids.has(pid)) signalGroup(pid, signal);
     };
 
-    /** Every pid a settlement must reach: running children and groups that outlived their leader. */
     const treePids = (): number[] => [...new Set([...childPids, ...groupPids])];
 
-    // Terminate the spawned process tree and reap the direct children
-    // (specs/script-tool.md#timeout-delivery). The worker's event loop reaps its children while it runs —
-    // including one final pass during worker.terminate() — so the tree must be
-    // killed while the worker still exists, or the children linger forever as
-    // zombies owned by this process. SIGTERM, drain exits, SIGKILL after the
-    // grace, drain again, then terminate the worker.
+    // specs/script-tool.md#timeout-delivery: the worker's event loop reaps its children while it
+    // runs — including one final pass during worker.terminate() — so the tree must be killed
+    // while the worker still exists, or the children linger forever as zombies owned by this process.
     const settleTree = (partial: Partial<ScriptRunResult>) => {
       const targets = treePids();
       if (targets.length === 0) {
@@ -344,19 +323,16 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
           report(failure);
           return;
           // ast-grep-ignore: no-empty-catch -- the stderr line below stands in
-        } catch {
-          // The stderr line below stands in.
-        }
+        } catch {}
       }
       if (!finished) appendStream(capture, "stderr", `pi-dent: ${failure}\n`, req.onOutput);
     };
 
-    // The worker's process.env: the host's, the caller's extra env merged over it, then the
-    // session tmp folder (specs/bash-tool.md#execution-model).
+    // specs/bash-tool.md#execution-model and specs/script-tool.md#execution-model
     const workerEnv: NodeJS.ProcessEnv = { ...process.env, ...req.extraEnv };
     applySessionTmp(workerEnv, req.extraEnv);
-    // The JavaScript entry loads script-worker.ts, with no inherited Node command-line options
-    // (specs/package.md#installation).
+    // specs/package.md#installation: the JavaScript entry loads script-worker.ts, with no
+    // inherited Node command-line options.
     worker = new Worker(new URL("./worker-entry.mjs", import.meta.url), {
       execArgv: [],
       argv: [new URL("./script-worker.ts", import.meta.url).href],
@@ -390,9 +366,9 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
     worker.on("message", (msg) => {
       switch (msg.type) {
         case "stdout":
-          // Termination is asynchronous: chunks the worker posted before it was
-          // terminated may still arrive after settlement (timeout, kill, exit),
-          // and they must never land after the tool's exit block (specs/script-tool.md#result-contract).
+          // specs/script-tool.md#result-contract: termination is asynchronous, so chunks the
+          // worker posted before it was terminated may still arrive after settlement
+          // (timeout, kill, exit) and must never land after the tool's exit block.
           if (settled) break;
           appendStream(capture, "stdout", msg.chunk, req.onOutput);
           break;
@@ -407,14 +383,14 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
           break;
         case "child-pid":
           childPids.add(msg.pid);
-          // Only a child that leads its own group is ever signalled as a group.
+          // specs/script-tool.md#timeout-delivery
           if (process.platform !== "win32" && msg.detached === true) groupPids.add(msg.pid);
           if (settled) signalTree(msg.pid, "SIGKILL");
           break;
         case "child-exit":
           childPids.delete(msg.pid);
-          // A group that emptied at its leader's exit cannot refill, and the pid
-          // is free to be reused: it is no longer part of the tree (specs/script-tool.md#timeout-delivery).
+          // specs/script-tool.md#timeout-delivery: an emptied group cannot refill, and its pid
+          // is free to be reused.
           if (groupPids.has(msg.pid) && groupIsEmpty(msg.pid)) groupPids.delete(msg.pid);
           break;
         case "tool-call":
@@ -429,8 +405,8 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
         case "error":
           settle({
             exitReason: "threw",
-            // Non-string fields are coerced here too: the worker posts them
-            // user-controllable, and the tool renders them as text (specs/script-tool.md#result-contract).
+            // specs/script-tool.md#result-contract: non-string fields are coerced here too,
+            // since the worker posts them user-controllable and the tool renders them as text.
             error: {
               name: String(msg.name),
               message: String(msg.message),
@@ -488,16 +464,14 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
                 reply: { ok: false, error: { name: "Error", message: errorMessage(error) } },
               });
               // ast-grep-ignore: no-empty-catch -- port closed: the worker is gone
-            } catch {
-              // Port closed.
-            }
+            } catch {}
           }
         });
     }
 
     worker.on("error", (err: unknown) => {
-      // A worker that throws a non-Error value passes it through raw; normalise
-      // before reading name/message/stack (specs/script-tool.md#execution-model: strings).
+      // specs/script-tool.md#execution-model: a worker that throws a non-Error value passes
+      // it through raw, so normalise before reading name/message/stack as strings.
       const error = err instanceof Error ? err : new Error(String(err));
       settle({
         exitReason: "threw",
@@ -510,7 +484,7 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
     });
 
     worker.on("exit", (code) => {
-      // A worker that exits without settling (e.g. crashed) reports threw.
+      // specs/script-tool.md#execution-model
       if (!settled) {
         settle({
           exitReason: "threw",

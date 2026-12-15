@@ -13,9 +13,7 @@ export function emitWarning(channel: (text: string) => void, text: string): void
   }
 }
 
-/** A provider configuration as a model runtime registers it. */
 type ProviderConfigInput = Parameters<ModelRuntime["registerProvider"]>[1];
-/** A provider object as a model runtime registers it. */
 type NativeProvider = Parameters<ModelRuntime["registerNativeProvider"]>[0];
 
 /** One extension provider of a session's model runtime (specs/agent-tool.md#child-session). */
@@ -23,14 +21,12 @@ export type HostExtensionProvider =
   | { readonly id: string; readonly kind: "config"; readonly config: ProviderConfigInput }
   | { readonly id: string; readonly kind: "native"; readonly provider: NativeProvider };
 
-/** The provider reads a model registry and a model runtime both offer. */
 export interface ExtensionProviderSource {
   getRegisteredProviderIds(): readonly string[];
   getRegisteredProviderConfig(id: string): ProviderConfigInput | undefined;
   getRegisteredNativeProvider(id: string): NativeProvider | undefined;
 }
 
-/** The extension providers `source` holds, in the order it lists their IDs. */
 export function extensionProvidersOf(source: ExtensionProviderSource): HostExtensionProvider[] {
   const providers: HostExtensionProvider[] = [];
   for (const id of source.getRegisteredProviderIds()) {
@@ -45,7 +41,7 @@ export function extensionProvidersOf(source: ExtensionProviderSource): HostExten
   return providers;
 }
 
-/** Compaction settings shape used for child inheritance (pi `CompactionSettings` subset). */
+// specs/agent-tool.md#compaction
 export interface CompactionSettings {
   enabled?: boolean;
   reserveTokens?: number;
@@ -61,21 +57,17 @@ export interface HostToolInfo {
   readonly sourceInfo?: { readonly path?: string | undefined } | undefined;
 }
 
-/**
- * The dispatching ("main") session as seen by the engine: the host extension
- * context for top-level dispatches, the child AgentSession for nested ones.
- */
 export interface HostSession {
   cwd(): string;
   sessionId(): string;
   sessionFile(): string | undefined;
-  /** Directory of the session file (default session dir when not persisted). */
+  // Why: an unpersisted session still has the default session directory.
   sessionDir(): string;
   /** Session kind (`"user"` or `"agent"`, specs/session-tool.md#session-kind). */
   sessionKind?(): SessionKind;
   model(): { provider: string; id: string } | undefined;
   thinking(): ThinkingLevel | undefined;
-  /** Live active tool set, in session order (the tool cap). */
+  // specs/agent-tool.md#tools
   activeTools(): string[];
   /**
    * Every configured tool of the session, active or inactive, in inventory
@@ -87,9 +79,8 @@ export interface HostSession {
    * them now (specs/agent-tool.md#child-session); absent when the host exposes none.
    */
   extensionProviders?(): readonly HostExtensionProvider[];
-  /** The live host registry, when exposed, for credential checks. */
+  // specs/agent-tool.md#model-thinking
   modelRegistry?(): ModelRegistry | undefined;
-  /** The host pi runtime's registered model list. */
   inventory(): readonly Model<Api>[];
   /**
    * The configured model list the guidance message is computed from
@@ -98,7 +89,7 @@ export interface HostSession {
    */
   configuredModels(): readonly Model<Api>[] | undefined;
   contextWindow(): number | undefined;
-  /** Effective compaction settings for the session's cwd (undefined when unknown). */
+  // specs/agent-tool.md#compaction
   compaction(): CompactionSettings | undefined;
   notify(message: string): void;
   /**

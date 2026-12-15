@@ -6,18 +6,16 @@ import { attributeKey, configLayerPaths, unknownKeysMessage } from "./config.ts"
 import { type Diagnostic, errorCode, errorMessage, isPlainObject } from "./util.ts";
 
 /**
- * Agent definition and skill discovery per specs/agent.md and specs/skill.md:
- * two-directory flat `*.md` agent scans and `<name>/SKILL.md` skill scans in
- * lexicographic order, project shadowing global, skip/warning rules,
- * boot-snapshot catalogs, and the `agents` configuration override. It also holds
- * the Markdown resource read shared with plugin command discovery (lib/plugins.ts).
+ * Agent definition and skill discovery (specs/agent.md, specs/skill.md), and the Markdown
+ * resource read shared with plugin command discovery (lib/plugins.ts).
  */
 
 export interface AgentDefinition {
   name: string;
   description?: string | undefined;
   model?: string | undefined;
-  /** System prompt (Markdown body, after the agents override). */
+  // specs/agent.md#definition-files: the Markdown body after the frontmatter;
+  // the agents override (specs/agent.md#agents-override) replaces it.
   prompt: string;
   source: string;
 }
@@ -41,7 +39,6 @@ export function isValidName(name: unknown): name is string {
   );
 }
 
-/** A resource kind, as the prefix of its diagnostics: agent definitions, skills, and plugin commands. */
 export type MarkdownKind = "agents" | "skills" | "commands";
 
 interface RawMarkdown {
@@ -138,12 +135,7 @@ export function parseMarkdown(
   return { frontmatter: parsed.frontmatter, body: trimmedBody };
 }
 
-/**
- * Parse one Markdown resource file; missing paths and non-files yield undefined
- * silently (discovery directories are advisory). A stat error other than absence, a
- * read error, or a frontmatter parse error on an existing regular file yields
- * undefined with one report line pushed into `diagnostics` when provided.
- */
+// specs/agent.md#definition-files and specs/skill.md#skill-files
 function readMarkdown(
   file: string,
   diagnostics?: Diagnostic[],
@@ -172,10 +164,6 @@ function readMarkdown(
   }
 }
 
-/**
- * The directory entries of `dir`, or undefined when the read failed: the failure is
- * reported unless the path is absent, and the caller yields nothing for the directory.
- */
 function readEntries(
   dir: string,
   diagnostics: Diagnostic[] | undefined,
@@ -353,8 +341,8 @@ export function applyAgentsOverride(
   agents: AgentDefinition[],
   diagnostics: Diagnostic[],
 ): void {
-  // Read config.merged.agents directly: mergedObject maps a non-object value to
-  // undefined, which must be reported, not silently ignored (specs/config-file.md#attribution).
+  // specs/config-file.md#attribution: read config.merged.agents directly, since mergedObject maps
+  // a non-object value to undefined, which must be reported, not silently ignored.
   const rawOverride = config.merged.agents;
   if (rawOverride === undefined) return;
   if (!isPlainObject(rawOverride)) {
@@ -407,16 +395,10 @@ export function discoverSkills(cwd: string, diagnostics: Diagnostic[]): SkillEnt
 
 /** Minimal plugin shape for catalog composition (specs/plugin.md#catalog-composition). */
 export interface PluginCatalogSource {
-  /** The plugin's namespace (the manifest `name`). */
   name: string;
-  /** Absolute plugin directory. */
   root: string;
 }
 
-/**
- * Whether `path` stats as the asked type: a stat error other than absence is
- * reported, and the answer is false.
- */
 function statIs(
   path: string,
   what: "file" | "directory",
@@ -487,13 +469,13 @@ function isDirectoryEntry(
   );
 }
 
-/** Sorted ascending by `name` in code-unit order, never by locale collation. */
+// Why: ascending UTF-16 code-unit order, never a locale collation (specs/AGENTS.md).
 function byNameCodeUnit(a: { name: string }, b: { name: string }): number {
   if (a.name < b.name) return -1;
   return a.name > b.name ? 1 : 0;
 }
 
-/** Plugin `agents/*.md` files in lexicographic order (symlinks to files included, as for commands). */
+// specs/agent.md#definition-files
 function scanPluginAgents(root: string, diagnostics: Diagnostic[]): RawMarkdown[] {
   return scanMarkdownDir(join(root, "agents"), diagnostics, "agents");
 }
@@ -543,11 +525,8 @@ function skillFromDirectory(
 
 /** One plugin catalog entry as the plugin inventory lists it (specs/plugin.md#shape). */
 interface PluginResourceEntry {
-  /** The definition's `name` without the namespace. */
   name: string;
-  /** The catalog entry's description, verbatim; undefined when there is none. */
   description?: string | undefined;
-  /** The plugin-relative file the entry was found at. */
   file: string;
 }
 
@@ -558,15 +537,9 @@ export interface PluginCatalogEntries {
 }
 
 /**
- * Catalog composition with each plugin's diagnostics and entries kept apart (specs/plugin.md#catalog-composition and specs/plugin.md#plugin-inventory): append each plugin's `agents/*.md` and `skills/<name>/SKILL.md`
- * entries to the composed catalogs as `namespace:name`, after pi-dent's own entries, in
- * plugin admission order and lexicographic file order within a plugin. A duplicate
- * `namespace:name` within one plugin or a skill whose frontmatter `name` differs from
- * its directory name is skipped with one report line; the reserved `dynamic` rule
- * applies only to bare names. Skills carry `referencesDir` when they have a
- * `references/` folder. Each plugin's diagnostics reach `report` together, after its
- * entries, in production order; the returned map holds, per plugin, the entries that
- * joined the catalogs.
+ * specs/plugin.md#catalog-composition and specs/plugin.md#plugin-inventory: each plugin's
+ * diagnostics reach `report` together, after its entries, in production order; the returned
+ * map holds, per plugin, the entries that joined the catalogs.
  */
 export function composePluginCatalogsWithResources(
   agents: AgentDefinition[],

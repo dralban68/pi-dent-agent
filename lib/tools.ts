@@ -72,7 +72,6 @@ export function buildAgentDescription(boot: BootSnapshot, models: string): strin
   return description;
 }
 
-/** An optional string that must contain a non-whitespace character. */
 function optionalNonBlank(description: string) {
   return Type.Optional(Type.String({ pattern: "\\S", description }));
 }
@@ -256,7 +255,6 @@ export class CohortTracker {
     return this.map.has(toolCallId);
   }
 
-  /** A new main session started: no tool execution of it has started yet. */
   clear(): void {
     this.anchor = undefined;
     this.map.clear();
@@ -281,10 +279,7 @@ function continuationLine(taskId: string): string {
   return `(To continue this agent, call Agent with resume: "${taskId}".)`;
 }
 
-/**
- * The task ID of a settled result whose last record's session file exists, else undefined: a
- * fresh session cancelled before its first prompt has an assigned path but no file.
- */
+// specs/agent-tool.md#result-contract
 function continuableTaskId(result: ToolResult): string | undefined {
   const details = result.details;
   if (!isPlainObject(details) || typeof details.taskId !== "string") return undefined;
@@ -315,7 +310,7 @@ function withContinuationLine(result: ToolResult): ToolResult {
   };
 }
 
-/** The text shown to the user: the line `execute` appended is for the caller's model only. */
+// specs/agent-tool.md#registration
 function withoutContinuationLine(text: string, result: ToolResult): string {
   const details = result.details;
   if (!isPlainObject(details) || details.continuation !== true) return text;
@@ -324,7 +319,6 @@ function withoutContinuationLine(text: string, result: ToolResult): string {
   return text.endsWith(suffix) ? text.slice(0, -suffix.length) : text;
 }
 
-/** Live result panel components keyed by tool-call id (renderer state fallback). */
 const resultPanels = new Map<string, Text>();
 
 /**
@@ -368,9 +362,8 @@ export function makeAgentTool(deps: AgentToolDeps) {
       signal: AbortSignal | undefined,
       onUpdate: UpdateCallback | undefined,
     ): Promise<ToolResult> {
-      // A missing host (no live main session) flows through dispatch, which
-      // registers the pre-start rejection row and fails the plan with
-      // missing-tool-authority (specs/agent-tool.md#tools and specs/agent-tool.md#invocation-lifecycle).
+      // specs/agent-tool.md#tools and specs/agent-tool.md#invocation-lifecycle: a missing host
+      // flows through dispatch.
       const result = await deps.dispatch({
         toolCallId,
         params,
@@ -381,14 +374,13 @@ export function makeAgentTool(deps: AgentToolDeps) {
       });
       return params.background === true ? result : withContinuationLine(result);
     },
-    // The host already separates tool blocks with a blank line, so the
-    // components carry no vertical padding of their own.
+    // Why: the host already separates tool blocks with a blank line, so the components
+    // carry no vertical padding of their own.
     renderCall(args: AgentToolParams, _theme, context) {
       const pad = context.outputPad;
-      // The host's state of this call's row, which its result render shares.
+      // Why: renderResult reads the same context.state, where it stores the agent.
       const state: unknown = context.state;
-      // The identity of a `resume` call with neither agent nor prompt is the plan's, known
-      // from its first (partial) result; read at render time (specs/agent-tool.md#registration).
+      // specs/agent-tool.md#registration
       const line = (): string => {
         const inherited =
           args.agent === undefined && args.prompt === undefined && args.resume !== undefined;
@@ -417,15 +409,14 @@ export function makeAgentTool(deps: AgentToolDeps) {
       const text = withoutContinuationLine(first?.type === "text" ? first.text : "", result);
       let panel = resultPanels.get(context.toolCallId);
       if (!panel) {
-        // Bounded cache: panels are stateless between renders (text is
-        // always re-set), so dropping old entries is harmless.
+        // Why: panels are stateless between renders (text is always re-set), so dropping
+        // old entries is harmless.
         if (resultPanels.size >= 64) resultPanels.clear();
         panel = new Text("", context.outputPad, 0);
         resultPanels.set(context.toolCallId, panel);
       }
       panel.setPaddingX(context.outputPad);
-      // Intermediate assistant text streams into the panel as it is
-      // produced; settlement replaces the stream with the final text.
+      // specs/agent-tool.md#registration
       panel.setText(shortenSessionDir(text));
       return panel;
     },
@@ -487,7 +478,6 @@ function previewSpill(text: string, kind: TaskKind, resultPath: string, taskId: 
   return [...shown, ...(shown.some(header) ? [] : [`Full output: ${resultPath}`])].join("\n");
 }
 
-/** The previewed text: the row's result, or the spill file's content for a rebuilt row. */
 function spillText(row: TaskRow, resultPath: string): { text: string } | { error: string } {
   if (row.result !== undefined) return { text: row.result };
   try {
@@ -500,8 +490,7 @@ function spillText(row: TaskRow, resultPath: string): { text: string } | { error
 function taskRead(registry: TaskRegistry, row: TaskRow): ToolResult {
   let text: string;
   if (row.status === "interrupted") {
-    // An interrupted task is resumed, not read: the single resume line. The read
-    // consumes the row, so it leaves the task tree widget (specs/task-tool.md#read).
+    // specs/task-tool.md#read
     registry.consume(row);
     return {
       content: [{ type: "text", text: `(interrupted, resume with Agent resume=${row.taskId})` }],
@@ -515,8 +504,7 @@ function taskRead(registry: TaskRegistry, row: TaskRow): ToolResult {
         : "(running, no output yet)";
   } else if (row.resultPath) {
     const spill = spillText(row, row.resultPath);
-    // An unreadable result file is reported rather than previewed, and the row keeps its
-    // record: it is not consumed (specs/task-tool.md#read).
+    // specs/task-tool.md#read
     if ("error" in spill) {
       return textError(`cannot read the result file ${row.resultPath}: ${spill.error}`);
     }
@@ -525,7 +513,7 @@ function taskRead(registry: TaskRegistry, row: TaskRow): ToolResult {
     // A rebuilt settled row keeps no result (specs/task-record.md#rebuild).
     text = row.result ?? `(result not retained; resume with Agent resume=${row.taskId})`;
   }
-  // Reading a settled background task consumes its pending completion notification.
+  // specs/task-tool.md#read
   if (row.status !== "running") registry.consume(row);
   const details: Record<string, unknown> = {
     action: "read",
@@ -592,8 +580,8 @@ function taskWait(
       if (row.status !== "running") finish(() => taskWaitResult(registry, row));
     });
     signal?.addEventListener("abort", onAbort, { once: true });
-    // A row that is not running returns without waiting; the subscription is in place
-    // first, so a settlement between the check and it cannot be missed.
+    // Why: the subscription is in place before the running check, so a settlement between
+    // the check and it cannot be missed.
     if (row.status !== "running") finish(() => taskWaitResult(registry, row));
     else if (signal?.aborted === true) finish(abortResult);
   });
@@ -705,7 +693,6 @@ export function makeTaskTool(view: TaskToolView) {
       }
       return action === "read" ? taskRead(registry, row) : taskKill(registry, row);
     },
-    // The host's own result layout (preview of 10 lines, expandable), over shortened paths.
     renderResult(result: ToolResult, options, theme) {
       const first = result.content[0];
       const lines = shortenSessionDir(first?.type === "text" ? first.text : "").split("\n");
@@ -720,14 +707,15 @@ export function makeTaskTool(view: TaskToolView) {
   });
 }
 
-/** Load one skill reference (specs/skill-tool.md#execution-contract); the reference must be a contained path of `references/` (specs/plugin.md#contained-paths). */
+// specs/skill-tool.md#execution-contract and specs/plugin.md#contained-paths
 function loadSkillReference(name: string, skill: SkillEntry, reference: string): ToolResult {
   if (reference.trim() === "") {
     return textError("reference must be non-empty when provided");
   }
   const missingDir = `skill "${name}": no references/ directory; cannot load reference "${reference}"`;
   if (!skill.referencesDir) return textError(missingDir);
-  // The lexical rule applies to the reference as given, before `.md` is appended.
+  // specs/skill-tool.md#execution-contract: the lexical rule applies to the reference as given,
+  // before `.md` is appended.
   const given = relativeSegments(reference);
   if ("error" in given) return textError(`skill "${name}": ${given.error}`);
   const file = reference.endsWith(".md") ? reference : `${reference}.md`;
@@ -755,7 +743,6 @@ export const sessionParameterSchema = Type.Object({}, { additionalProperties: fa
 export interface SessionToolDeps {
   boot: BootSnapshot;
   hostProvider: () => HostSession | undefined;
-  /** Fixed session kind (e.g. `"agent"` for a child session); omitted for main sessions. */
   sessionKind?: SessionKind | undefined;
   /** The main session's billing service; absent while billing is disabled (specs/billing.md#enablement). */
   billing?: BillingService | undefined;
@@ -790,7 +777,8 @@ export function makeSessionTool(deps: SessionToolDeps) {
           ? (host?.sessionKind?.() ?? "agent")
           : sessionKindForMain(ctx.hasUI));
       const userInput = sessionKind === "user";
-      // The ledger read is issued once, after the identity check; it is awaited with the rest.
+      // specs/session-tool.md#result: the ledger read is issued once, after the identity check,
+      // and awaited with the rest.
       const unread: SessionUsageReport = { ledger: "unavailable", usage: null };
       const usageRead = deps.ledger
         ? readSessionUsage(deps.ledger, sessionId)
@@ -828,7 +816,8 @@ export function makeSessionTool(deps: SessionToolDeps) {
         ...models,
         ...credentials.lines,
         "modelClasses:",
-        // Sorted explicitly: integer-like keys enumerate numerically in a plain object.
+        // Why: integer-like keys enumerate numerically in a plain object, so the keys are sorted
+        // explicitly.
         ...Object.keys(modelClasses)
           .toSorted()
           .map((name) => `${name} → ${modelClasses[name]}`),
@@ -988,9 +977,8 @@ export function makeFleetTool(deps: FleetToolDeps) {
       if (!callerSessionId && (action !== "list" || params.scope === "children")) {
         return textError(`no session ID for Fleet action "${action}"`);
       }
-      // The identity of the caller decides what it may do (specs/session-store.md#membership-lifecycle; specs/fleet-tool.md#parameter-schema): a session this boot window did
-      // not register is refused every action but `list`; a child session
-      // may `send` and its `query` waits for the reply
+      // specs/session-store.md#membership-lifecycle and specs/fleet-tool.md#parameter-schema:
+      // the caller's identity decides what it may do; a child session's query waits for the reply
       // (specs/fleet-tool.md#waited-query).
       const identity = fleet.classifyCaller(callerSessionId);
       if (action !== "list" && identity === "foreign") {
@@ -1184,7 +1172,7 @@ export function makeFleetTool(deps: FleetToolDeps) {
             recipients,
             failed,
           },
-          // Best-effort fan-out: only a call where every recipient failed is a tool error.
+          // specs/fleet-tool.md#result: only a call where every recipient failed is a tool error.
           ...(recipients.length === 0 && failed.length > 0 ? { isError: true } : {}),
         };
       }
