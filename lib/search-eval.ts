@@ -626,7 +626,7 @@ async function coverOne(call: Call, cover: Cover, known: KnownFiles): Promise<vo
     await coverDirectly(call, cover, call.coveringDeadline);
     return;
   }
-  // specs/search-tool.md#sessions
+  // specs/search-tool.md#coverage; refreshed first, so the fast path compares `generation` only against the index file at the path now.
   const refreshed = index.refreshNow();
   refreshIndexState(call);
   const knownRow = known.get(cover.session.resolvedPath);
@@ -1077,7 +1077,7 @@ class FileSource implements Source {
     if (!outcome.ok) return;
     let unprobed = false;
     if (outcome.value.overflow) {
-      // specs/search-tool.md#evaluation
+      // specs/search-tool.md#step-limits
       filter.narrowFirst = undefined;
       filter.trigrams = undefined;
       outcome = index.candidatePage(filter);
@@ -1163,7 +1163,7 @@ class ScanSource implements Source {
     this.call = call;
     this.newest = call.settings.order === "newest";
     this.narrowed = (call.query?.trigrams.length ?? 0) > 0;
-    // specs/search-tool.md#result
+    // specs/search-tool.md#result; Why: paging starts at the `after` item's time so the cost of page N does not grow with N.
     const after = call.after;
     const start = after === undefined ? undefined : after.time;
     this.bound = start ?? (this.newest ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
@@ -1248,7 +1248,7 @@ class ScanSource implements Source {
       const total = this.call.index?.fileCount();
       if (total !== undefined && total.ok) this.fileTotal = total.value;
     }
-    // specs/search-tool.md#evaluation
+    // specs/search-tool.md#abort; Why: when the call's files exceed a quarter of the index, the time order leads the read and `fileIds` only filters.
     filter.fileIds = fileIds;
     const total = this.fileTotal;
     if (total === undefined || fileIds.length * 4 > total) filter.fileIdsFilterOnly = true;
@@ -1270,7 +1270,7 @@ class ScanSource implements Source {
       return;
     }
     if (this.first && this.narrowed) {
-      // specs/search-tool.md#evaluation
+      // specs/search-tool.md#step-limits
       this.first = false;
       const filter = this.filter(PAGE_ROWS);
       if (filter.fileIds !== undefined && filter.fileIds.length === 0) {
@@ -1351,7 +1351,7 @@ class ScanSource implements Source {
       let rows = page.rows;
       let matched = page.matched;
       if (page.rows.length >= PAGE_ROWS) {
-        // specs/search-tool.md#evaluation
+        // specs/search-tool.md#step-limits
         const group = await this.completeGroup(page.rows, boundaryTime, page.matched);
         if (this.stopFlag) return;
         if (group.groupWalk) {
@@ -1487,7 +1487,7 @@ class ScanSource implements Source {
     const page = candidatePageOf(call, index, filter);
     if (page === undefined) return { rows: [...rows], matched, groupWalk: false };
     if (page.rows.length >= call.limits.groupRows) {
-      // specs/search-tool.md#evaluation
+      // specs/search-tool.md#step-limits
       this.groupTime = time;
       this.groupQueue = this.groupFiles();
       return { groupWalk: true };
@@ -1771,7 +1771,7 @@ async function sourcesOf(call: Call): Promise<Source[]> {
   let lines = 0;
   for (const cover of catchUp) lines += cover.lines ?? 0;
   if (catchUp.length > 0 && lines <= call.limits.fileModeLines) {
-    // specs/search-tool.md#evaluation
+    // specs/search-tool.md#step-limits
     for (const cover of catchUp) {
       const bounds = timeBoundsOf(call, cover);
       const reach = bounds === undefined ? unknown : newest ? bounds.max : bounds.min;
@@ -2718,6 +2718,7 @@ function regexTrigrams(pattern: string): string[] {
       index = next;
       continue;
     }
+    // Why: a trigram must occur in every match (specs/search-tool.md#evaluation): a `+` literal may end the run, any other quantified literal ends it before.
     const quantifier = pattern[next];
     if (quantifier === "+") {
       run += literal;

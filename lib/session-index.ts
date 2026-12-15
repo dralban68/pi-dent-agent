@@ -313,7 +313,7 @@ export interface CandidateFilter {
   lineAbove?: number | undefined;
   /** specs/search-tool.md#step-limits */
   itemBeyond?: number | undefined;
-  /** specs/search-tool.md#abort; the items of one line are inserted in file order, so their `item_id`s ascend in it. */
+  /** specs/search-tool.md#step-limits; the items of one line are inserted in file order, so their `item_id`s ascend in it. */
   lineOrder?: "asc" | "desc" | undefined;
 }
 
@@ -438,7 +438,7 @@ export class SessionIndex implements IndexView {
     this.probeByIdRows = options.probeByIdRows ?? PROBE_BY_ID_ROWS;
   }
 
-  /** specs/session-index.md#location */
+  /** specs/session-index.md#location; a caller compares `generation` only after this, so a replaced file is seen first. */
   refreshNow(): boolean {
     return this.refresh() === undefined;
   }
@@ -851,7 +851,7 @@ export class SessionIndex implements IndexView {
     // specs/session-index.md#catch-up, specs/session-index.md#schema
     const region = readRegion(path, consumed, size, TRANSACTION_BYTE_LIMIT);
     if (region === undefined) {
-      // Why: the file vanished under the transaction, so its rows are deleted and it is no session.
+      // specs/session-index.md#catch-up; the file vanished under the transaction.
       deleteFileRows(db, fileId);
       return { commit: true, value: { kind: "not-session", bytesRead } };
     }
@@ -868,7 +868,7 @@ export class SessionIndex implements IndexView {
       },
     });
     const nextConsumed = read.consumed;
-    // specs/session-index.md#location
+    // specs/session-index.md#schema; the UNIQUE (file_id, entry_id) index answers per ID.
     const check = entryIdCheck(db);
     const accepted = read.entries.filter(
       (entry) => entry.entryId !== sessionId && !entryIdExists(check, fileId, entry.entryId),
@@ -1204,7 +1204,7 @@ export class SessionIndex implements IndexView {
             matched.add(id);
           }
         }
-        // Why: only matched rows are needed; the others are decided by the narrowing.
+        // specs/search-tool.md#evaluation
         ids = [...matched];
       }
       const rows = selectCandidates(db, { ...filter, itemIds: ids, limit: -1 });
@@ -1635,12 +1635,12 @@ function deleteFileRows(db: DatabaseSync, fileId: number): void {
   writable(db, "DELETE FROM files WHERE file_id = ?").run(fileId);
 }
 
-/** specs/session-index.md#location */
+/** specs/session-index.md#schema */
 function entryIdExists(statement: StatementSync, fileId: number, entryId: string): boolean {
   return statement.get(fileId, entryId) !== undefined;
 }
 
-/** specs/session-index.md#location */
+/** specs/session-index.md#schema */
 function entryIdCheck(db: DatabaseSync): StatementSync {
   return db.prepare("SELECT 1 AS found FROM entries WHERE file_id = ? AND entry_id = ?");
 }
@@ -1714,6 +1714,7 @@ function toolNameOf(item: TranscriptItem): string | null {
 }
 
 /** specs/session-index.md#catch-up, specs/session-transcript.md#current-lineage */
+// Why: the walk relies on the entries above its stop being unchanged; a lineage with no last entry, or one that ended at an ID an appended entry now carries, is rebuilt from the leaf instead.
 function updateLineage(
   db: DatabaseSync,
   fileId: number,
@@ -1752,6 +1753,7 @@ function updateLineage(
 }
 
 /** specs/session-index.md#catch-up */
+// Why: no index serves `lineage` alone, so the statement scans the file's `entries` rows; its inner lookups use the primary key.
 function lineageNeedsRebuild(
   db: DatabaseSync,
   fileId: number,
@@ -1826,7 +1828,7 @@ function selectItemRows(db: DatabaseSync, fileId: number): IndexItemRow[] {
   return rows.toSorted(compareFileOrder);
 }
 
-/** specs/search-tool.md#abort */
+/** specs/search-tool.md#abort; Why: with `plainTime` the time column is written `+i.time` so the planner cannot serve it from `items_time`, and a collection scans in `item_id` order. */
 function candidateWhere(
   filter: CandidateFilter,
   plainTime = false,
@@ -2103,7 +2105,7 @@ function itemRowOf(row: unknown): IndexItemRow | undefined {
   };
 }
 
-/** specs/session-index.md#index-prune */
+/** specs/session-transcript.md#transcript-order */
 function compareFileOrder(a: IndexItemRow, b: IndexItemRow): number {
   if (a.line !== b.line) return a.line - b.line;
   return compareParts(partOf(a.part), partOf(b.part));
