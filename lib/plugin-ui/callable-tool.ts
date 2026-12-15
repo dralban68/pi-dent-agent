@@ -70,7 +70,11 @@ export function uiCallableTool<V = unknown>(spec: UiToolRun<V>): UiCallableTool 
         };
       }
       const result = await spec.run(toolCallId, validated, signal, ctx);
-      if (!isPlainObject(result)) throw new Error(`tool ${spec.name} returned no result`);
+      if (!isPlainObject(result)) {
+        throw Object.assign(new Error(`tool ${spec.name} returned no result`), {
+          code: "tool-error",
+        });
+      }
       const structured = result.structuredContent;
       return {
         result: {
