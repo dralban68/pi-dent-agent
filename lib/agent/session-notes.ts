@@ -10,7 +10,7 @@ const SESSION_NOTE_LINES: readonly (readonly [tools: readonly string[], line: st
   ],
   [
     ["Bash"],
-    "Before every `Bash` call, check the command: if it ends in `| tail`, `| head`, `| grep` or `> file`, delete that ending. `Bash` already returns only the last 50 lines and saves the full output to a file the result names.",
+    "Before every `Bash` call, check the command: if it ends in `> file`, delete that ending. `Bash` already saves the full output to a file the result names.",
   ],
   [["Skill"], "Load a `Skill` when the task matches one in `<available_skills>`."],
   [
