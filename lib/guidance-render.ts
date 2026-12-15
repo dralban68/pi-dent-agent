@@ -1,7 +1,7 @@
 import { Text } from "@earendil-works/pi-tui";
 import { messageText } from "./util.ts";
 
-/** The guidance message renderer (specs/model-guidance.md#guidance-message). */
+/** specs/model-guidance.md#guidance-message */
 
 export interface GuidanceTheme {
   fg(color: "customMessageLabel" | "muted", text: string): string;
@@ -14,7 +14,7 @@ export interface GuidanceRenderOptions {
   keyHint(keybinding: "app.tools.expand", description: string): string;
 }
 
-/** The collapsed line; `undefined` when expanded, so the host renders the message itself. */
+/** specs/model-guidance.md#guidance-message */
 export function renderGuidanceMessage(
   message: { customType: string; content: unknown },
   options: GuidanceRenderOptions,

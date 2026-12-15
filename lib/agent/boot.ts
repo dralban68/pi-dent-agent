@@ -12,11 +12,6 @@ import { parsedModelGuidance } from "../model-guidance.ts";
 import { type PluginEntry, discoverPlugins } from "../plugins.ts";
 import { type Diagnostic, isNonNegativeInteger } from "../util.ts";
 
-/**
- * The boot snapshot the engine dispatches from: configuration, the agent, skill, and plugin
- * catalogs read once per boot, and the depth and TTL counts read from the environment.
- */
-
 export interface BootSnapshot {
   cwd: string;
   config: BootConfig;
@@ -25,14 +20,14 @@ export interface BootSnapshot {
   skills: SkillEntry[];
   skillIndex: Map<string, SkillEntry>;
   plugins: PluginEntry[];
-  /** Namespace -> first admitted plugin (specs/plugin.md#plugin-catalog). */
+  /** specs/plugin.md#plugin-catalog */
   pluginIndex: Map<string, PluginEntry>;
   diagnostics: Diagnostic[];
   maxRecoveryRetries: number;
   sessionTtlDays: number;
 }
 
-/** Decimal-digit environment count no smaller than `min`; any other value reports one diagnostic and falls back. */
+/** specs/agent-tool.md#recovery, specs/agent-tool.md#retention-sweep */
 function parseEnvCount(name: string, fallback: number, diagnostics: Diagnostic[], min = 0): number {
   const raw = process.env[name];
   if (raw === undefined || raw === "") return fallback;
@@ -47,7 +42,6 @@ function parseEnvCount(name: string, fallback: number, diagnostics: Diagnostic[]
   return value;
 }
 
-/** Read the boot snapshot: configuration, agent, skill, and plugin catalogs. */
 export function readBootSnapshot(cwd = process.cwd()): BootSnapshot {
   const config = readConfig(cwd);
   const diagnostics = [...config.diagnostics];
