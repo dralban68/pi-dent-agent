@@ -2,19 +2,12 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { errorMessage, safeName } from "./util.ts";
 
-/**
- * The tool log of a `Script` run (specs/script-tool.md#tool-log): a session file in the
- * invoking session's agent directory recording the run's source and every nested call, so that
- * `Search` reads it as a member of the session tree. Lines are appended synchronously, in event
- * order; a write failure is reported once on the run's stderr and ends the log.
- */
+// specs/script-tool.md#tool-log
 
-/** The tool log of `taskId` in `agentDir`: `<agentDir>/script-<safeTaskId>.jsonl`. */
 function toolLogPathFor(agentDir: string, taskId: string): string {
   return join(agentDir, `script-${safeName(taskId)}.jsonl`);
 }
 
-/** The outcome of a nested call as the host returned it. */
 export interface LoggedOutcome {
   content: unknown;
   details?: unknown;
@@ -24,15 +17,11 @@ export interface LoggedOutcome {
 export interface ToolLogOptions {
   agentDir: string;
   taskId: string;
-  /** The run's resolved `cwd`. */
   cwd: string;
-  /** The row's `code`. */
+  // specs/script-tool.md#tool-log
   source: string;
-  /** The run's start, in ms since the epoch. */
   runStart: () => number;
-  /** Append one line to the run's stderr. */
   reportFailure: (line: string) => void;
-  /** Called once the log file is created. */
   onCreated?: ((path: string) => void) | undefined;
   now?: () => number;
 }
@@ -41,14 +30,13 @@ const ABORTED_CONTENT = [{ type: "text", text: "aborted: the script run settled"
 
 export class ScriptToolLog {
   readonly path: string;
-  /** Nested calls started, whether or not the log could be written. */
+  // specs/script-tool.md#tool-log
   calls = 0;
   private readonly options: ToolLogOptions;
   private state: "none" | "open" | "failed" = "none";
   private created = false;
   private entries = 0;
   private lastId: string | null = null;
-  /** Calls started and not yet logged as settled: call ID to tool name. */
   private readonly open = new Map<string, string>();
 
   constructor(options: ToolLogOptions) {
@@ -56,12 +44,12 @@ export class ScriptToolLog {
     this.path = toolLogPathFor(options.agentDir, options.taskId);
   }
 
-  /** The path for `details.toolLogPath`: present exactly when the log was created. */
+  // specs/script-tool.md#tool-log
   get createdPath(): string | undefined {
     return this.created ? this.path : undefined;
   }
 
-  /** Record the start of a nested call, creating the log at the first; returns its call ID. */
+  // specs/script-tool.md#tool-log
   start(name: string, args: unknown): string {
     this.calls++;
     const callId = `call-${this.calls}`;
@@ -74,7 +62,6 @@ export class ScriptToolLog {
     return callId;
   }
 
-  /** Record a nested call's settlement; a call already logged as settled is left alone. */
   settle(callId: string, outcome: LoggedOutcome): void {
     const name = this.open.get(callId);
     if (name === undefined) return;
@@ -89,7 +76,7 @@ export class ScriptToolLog {
     });
   }
 
-  /** Record a call still running when the run settles as aborted at this moment. */
+  // specs/script-tool.md#tool-log
   abort(callId: string): void {
     this.settle(callId, { content: ABORTED_CONTENT, isError: true });
   }

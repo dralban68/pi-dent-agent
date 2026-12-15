@@ -28,7 +28,6 @@ export function isFileRedirected(command: string): boolean {
       if (c === "'") quote = undefined;
       continue;
     }
-    // Outside single quotes a backslash escapes the character after it.
     if (c === "\\") {
       i += 1;
       continue;
@@ -89,7 +88,6 @@ export function isFileRedirected(command: string): boolean {
   return trailing.some(({ target }) => target !== "/dev/null" && !/^&\d+$/.test(target));
 }
 
-/** A tool error result: the message as content, no details. */
 export function textError(message: string): ToolResult {
   return { content: [{ type: "text", text: message }], details: {}, isError: true };
 }
@@ -137,7 +135,6 @@ export function failureReporter(
   return { outputEvent: warnOnce(host, prefix), termination: warnOnce(host, prefix) };
 }
 
-/** The first `message` only, as `${prefix}${message}`; a channel that throws still reaches stderr. */
 function warnOnce(
   host: { notify(message: string): void; warn?(message: string): void },
   prefix: string,
@@ -156,10 +153,7 @@ function warnOnce(
   };
 }
 
-/**
- * Signal one process group: `kill` fails as a whole, so `ESRCH` (no member) and
- * `EPERM` (no member signalable) both mean the signal reached no process.
- */
+// Why: a group kill fails as a whole; ESRCH (no member) and EPERM (no member signalable) both mean the signal reached no process.
 export function signalGroup(pid: number, signal: NodeJS.Signals): boolean {
   try {
     process.kill(-pid, signal);
@@ -170,7 +164,6 @@ export function signalGroup(pid: number, signal: NodeJS.Signals): boolean {
   }
 }
 
-/** The longest prefix of `text` of at most `maxBytes` UTF-8 bytes, at a code point boundary. */
 export function prefixBytes(text: string, maxBytes: number): string {
   if (Buffer.byteLength(text) <= maxBytes) return text;
   const parts: string[] = [];
@@ -184,7 +177,6 @@ export function prefixBytes(text: string, maxBytes: number): string {
   return parts.join("");
 }
 
-/** The first `limit` code points of `text`, never splitting a surrogate pair. */
 export function prefixPoints(text: string, limit: number): string {
   const points: string[] = [];
   for (const point of text) {
@@ -194,7 +186,6 @@ export function prefixPoints(text: string, limit: number): string {
   return points.join("");
 }
 
-/** The number of Unicode code points in `text`. */
 export function pointCount(text: string): number {
   let count = text.length;
   const pairs = /[\uD800-\uDBFF][\uDC00-\uDFFF]/g;
@@ -227,14 +218,10 @@ export function progressEntry(head: string, count: number, endsCR: boolean): str
  * `\r` excepted, and its length (specs/bash-tool.md#output-capture).
  */
 export class ProgressLines {
-  /** The first `LINE_CHARACTERS` code points of the pending line. */
   private head = "";
-  /** The code points of the pending line. */
   private count = 0;
-  /** The last code unit of the pending line, for the line's final `\r`. */
   private tail = "";
 
-  /** The entries of the lines `chunk` completed, in order. */
   push(chunk: string): string[] {
     const entries: string[] = [];
     let start = 0;
@@ -253,12 +240,10 @@ export class ProgressLines {
     }
   }
 
-  /** The entry of the unterminated last line; `undefined` when there is none. */
   last(): string | undefined {
     return this.count === 0 ? undefined : this.entry();
   }
 
-  /** Append text to the pending line, keeping only its entry's part. */
   private add(text: string): void {
     if (text === "") return;
     const room = LINE_CHARACTERS - this.count;
@@ -267,7 +252,6 @@ export class ProgressLines {
     this.tail = text.slice(-1);
   }
 
-  /** The pending line's entry: its display text, cut, with the omission note. */
   private entry(): string {
     return progressEntry(this.head, this.count, this.tail === "\r");
   }
@@ -302,7 +286,6 @@ export function resolveInvocation(
   return { host, sessionCwd, cwd: resolvedCwd.cwd ?? sessionCwd };
 }
 
-/** Settle a background run whose promise failed, so no rejection escapes. */
 function settleBackgroundFailure(
   registry: TaskRegistry,
   row: TaskRow,
@@ -312,7 +295,6 @@ function settleBackgroundFailure(
   registry.settle(row, { status: "failed", result: `${tool} error: ${errorMessage(error)}` });
 }
 
-/** The foreground result of a settled run: its text, its details, and `isError` when the run failed. */
 export function settledResult(
   text: string,
   details: Record<string, unknown>,
@@ -321,7 +303,6 @@ export function settledResult(
   return { content: [{ type: "text", text }], details, ...(isError ? { isError: true } : {}) };
 }
 
-/** Settle a finished run's row with its status, result text and output path. */
 export function settleRunRow(
   registry: TaskRegistry,
   row: TaskRow,
@@ -332,7 +313,6 @@ export function settleRunRow(
   registry.settle(row, { status, result, resultPath });
 }
 
-/** The dependencies the Bash and Script tools share: the registry, the host and the call's environment. */
 export interface BackgroundToolDeps {
   registry: () => TaskRegistry;
   hostProvider: () => HostSession | undefined;
@@ -341,14 +321,9 @@ export interface BackgroundToolDeps {
    * The agent directory of the session that invokes the task (specs/agent-tool.md#child-session); the output file goes under its `output/` (specs/script-tool.md#timeout-delivery).
    */
   agentDir: (host: HostSession) => string;
-  /** Extra environment variables for the run, merged over the base environment (never mutating it). */
   extraEnv?: () => Record<string, string> | undefined;
 }
 
-/**
- * Settle a background run with `settle` once `promise` resolves; a failure settles the row as failed,
- * so no rejection escapes.
- */
 export function settleInBackground<T>(
   promise: Promise<T>,
   registry: TaskRegistry,
@@ -357,12 +332,10 @@ export function settleInBackground<T>(
   settle: (outcome: T) => void,
 ): void {
   void promise.then(settle).catch((error: unknown) => {
-    // No unhandled rejection from a background run.
     settleBackgroundFailure(registry, row, tool, error);
   });
 }
 
-/** The result card of a `Bash` or `Script` call (tool-card.md). */
 export function renderToolCardResult(
   result: { content: readonly { type: string; text?: string }[] },
   _options: unknown,
