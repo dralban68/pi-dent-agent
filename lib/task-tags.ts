@@ -20,7 +20,6 @@ const HOST_TAG_SCRIPT = "dent.script";
 const HOST_TAG_UI = "dent.ui";
 const HOST_TAG_ROOT = "dent.root";
 
-/** The tags of a row without tags. */
 export const NO_TAGS: TaskTags = Object.freeze({});
 
 /** Whether `key` is a tag key: the pattern of specs/task-registry.md#tags and its length cap. */
@@ -66,10 +65,8 @@ export function parseTags(value: unknown): Record<string, string> | undefined {
 
 const HOST_TAG_CALLS = Symbol.for("pi-dent.task-tags.host-tag-calls");
 
-/** The host tags of every plugin UI tool call now executing, by its tool call ID. */
 interface HostTagCalls {
   readonly tags: Map<string, TaskTags>;
-  /** The ordinal of the last tool call ID handed out. */
   seq: number;
 }
 
@@ -77,10 +74,8 @@ function isHostTagCalls(value: unknown): value is HostTagCalls {
   return isPlainObject(value) && value.tags instanceof Map && typeof value.seq === "number";
 }
 
-/**
- * The host tag calls of the process, whichever module copy recorded them: a registry of one copy
- * reads what a plugin UI controller of another recorded, and tool call IDs stay unique across them.
- */
+// Why: the registry lives on globalThis under a Symbol.for key, so every copy of this module
+// shares one registry and tool call IDs stay unique across copies.
 function hostTagCalls(): HostTagCalls {
   const existing: unknown = Reflect.get(globalThis, HOST_TAG_CALLS);
   if (isHostTagCalls(existing)) return existing;
@@ -111,7 +106,6 @@ export async function withHostTagCall<T>(
   }
 }
 
-/** The host tags of the plugin UI tool call `toolCallId` while it executes, or none. */
 export function hostTagsOfCall(toolCallId: string | undefined): TaskTags | undefined {
   return toolCallId === undefined ? undefined : hostTagCalls().tags.get(toolCallId);
 }

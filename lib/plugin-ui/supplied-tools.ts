@@ -51,7 +51,7 @@ function isFunction(value: unknown): value is (...args: unknown[]) => unknown {
   return typeof value === "function";
 }
 
-/** Read an entry's fields once; undefined, after one warning, when it is not usable. */
+/** specs/plugin-ui.md#supplied-tools */
 function snapshotEntry(
   entry: unknown,
   warnSkip: (reason: string) => void,
@@ -120,8 +120,7 @@ export function suppliedPluginUiTools(
   } catch (error) {
     warn(reportWarning, `event emission failed: ${errorMessage(error)}`);
   }
-  // Read `payload.tools` alone, once, as soon as the emission returns; a later push is not bound
-  // (specs/plugin-ui.md#supplied-tools).
+  // specs/plugin-ui.md#supplied-tools
   const entries: unknown = payload.tools;
   if (!Array.isArray(entries)) {
     warn(reportWarning, "payload tools is not an array: no supplied tool was bound");
@@ -131,7 +130,7 @@ export function suppliedPluginUiTools(
     const entry = snapshotEntry(raw, (reason) => warn(reportWarning, reason));
     if (entry === undefined) continue;
     const proxiedTool = proxied.get(entry.name);
-    // A name that is not one of the call's proxied tools binds nothing and draws no warning.
+    // specs/plugin-ui.md#supplied-tools
     if (proxiedTool === undefined) continue;
     if (supplied.has(proxiedTool.name)) {
       warn(reportWarning, `tool ${proxiedTool.name} was supplied already: it was skipped`);

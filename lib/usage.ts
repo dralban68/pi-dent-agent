@@ -2,7 +2,6 @@
  * Usage sums, the usage tally, and their rendering (specs/agent-tool.md#usage).
  */
 
-/** A usage sum: token counts, cost in US dollars, and assistant turns. */
 export interface UsageSum {
   input: number;
   output: number;
@@ -12,7 +11,6 @@ export interface UsageSum {
   turns: number;
 }
 
-/** The host `usage` fields of an assistant message that a usage sum reads. */
 export interface MessageUsage {
   input: number;
   output: number;
@@ -25,7 +23,7 @@ export function zeroUsageSum(): UsageSum {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 0 };
 }
 
-/** `sum` plus one assistant message: its usage when it has one, and one turn. */
+/** specs/agent-tool.md#usage */
 export function addMessage(sum: UsageSum | undefined, usage: MessageUsage | undefined): UsageSum {
   const base = sum ?? zeroUsageSum();
   return {
@@ -38,7 +36,7 @@ export function addMessage(sum: UsageSum | undefined, usage: MessageUsage | unde
   };
 }
 
-/** A token count: `999`, `1.5k`, `15k`, `1.5M`, `15M`. */
+/** specs/agent-tool.md#usage */
 export function formatTokens(n: number): string {
   if (n < 1000) return String(n);
   if (n < 10_000) return `${(n / 1000).toFixed(1)}k`;
@@ -58,7 +56,6 @@ function usageSegments(sum: UsageSum): [turns: string, tokens: string, cost: str
   ];
 }
 
-/** The field-wise sum of two usage sums. */
 export function addUsage(a: UsageSum, b: UsageSum): UsageSum {
   return {
     input: a.input + b.input,
@@ -70,17 +67,15 @@ export function addUsage(a: UsageSum, b: UsageSum): UsageSum {
   };
 }
 
-/** `<usage>`: `<turns> <unit> · ↑<input> ↓<output><cache> · $<cost>`. */
+/** specs/agent-tool.md#usage */
 export function formatUsage(sum: UsageSum): string {
   return usageSegments(sum).join(" · ");
 }
 
-/** Host theme colouring of the usage status line. */
 export type StatusPaint = (color: "accent" | "dim" | "muted" | "warning", text: string) => string;
 
 const plainPaint: StatusPaint = (_color, text) => text;
 
-/** The usage status line's `setStatus` key. */
 export const USAGE_STATUS_KEY = "pi-dent-agents";
 
 /**
@@ -105,35 +100,27 @@ export function partialMarker(partial: boolean, paint: StatusPaint = plainPaint)
   return partial ? ` ${paint("dim", "(partial)")}` : "";
 }
 
-/**
- * The usage tally of one main session: the dispatches counted and the sum of their usage,
- * seeded from the task ledger. A throwing listener affects neither the tally nor the caller.
- */
+/** specs/agent-tool.md#usage */
 export class UsageTally {
   tasks = 0;
   sum: UsageSum = zeroUsageSum();
   /** True from `reset` until the seed read completes (specs/agent-tool.md#usage). */
   partial = false;
-  /** Which `reset` a seed belongs to: a seed of an earlier session start is not applied. */
+  // Why: a seed read of an earlier `session_start` must not apply after a later `reset` replaced the tally.
   private generation = 0;
   private readonly listeners = new Set<() => void>();
 
-  /** Count one dispatch that passed its pre-start checks. */
   countTask(): void {
     this.tasks += 1;
     this.changed();
   }
 
-  /** Add one assistant message, the same one added to its task row's `usage`. */
   addMessage(usage: MessageUsage | undefined): void {
     this.sum = addMessage(this.sum, usage);
     this.changed();
   }
 
-  /**
-   * `tasks` 0, a zero sum, and partial, as at `session_start`. Returns the function that
-   * applies the seed read's figures, ending the partial state; a later `reset` voids it.
-   */
+  /** specs/agent-tool.md#usage */
   reset(): (seed: { count: number; usage: UsageSum }) => void {
     this.tasks = 0;
     this.sum = zeroUsageSum();
@@ -149,10 +136,7 @@ export class UsageTally {
     };
   }
 
-  /**
-   * The usage status line, or undefined while `tasks` is 0. It ends with ` │`, which sets it
-   * apart from the next extension's status on the host's shared line.
-   */
+  /** specs/agent-tool.md#usage */
   statusText(paint: StatusPaint = plainPaint): string | undefined {
     if (this.tasks === 0) return undefined;
     return `${agentSegment(this.tasks, this.sum, paint)}${partialMarker(this.partial, paint)}${paint("dim", " │")}`;
@@ -169,8 +153,7 @@ export class UsageTally {
         listener();
         // ast-grep-ignore: no-empty-catch -- specs/agent-tool.md#usage
       } catch {
-        // A status line that cannot update leaves the tally intact; no failure is reported
-        // (specs/agent-tool.md#usage).
+        // specs/agent-tool.md#usage
       }
     }
   }
