@@ -34,14 +34,29 @@ type Controller = {
   progress(update: unknown): void;
   complete(request: unknown, options?: unknown): Promise<unknown>;
 };
-export async function run(input: { channel: string; stopOnAbort?: boolean }, controller: Controller): Promise<unknown> {
+export async function run(input: { channel: string; stopOnAbort?: boolean; completeOnAbort?: unknown }, controller: Controller): Promise<unknown> {
   const channel = new BroadcastChannel(input.channel);
   const send = (event: Record<string, unknown>): void => channel.postMessage(event);
+  const answerFailure = (id: unknown, error: Error & { code?: unknown; detail?: unknown }) => ({
+    event: "answer",
+    id,
+    ok: false,
+    code: error.code,
+    message: error.message,
+    ...("detail" in error ? { detail: error.detail } : {}),
+    isError: error instanceof Error,
+  });
   const aborters = new Map<number, AbortController>();
   return new Promise((resolve, reject) => {
     controller.signal.addEventListener("abort", () => {
       const reason = controller.signal.reason as Error;
       send({ event: "aborted", name: reason.name, message: reason.message, isError: reason instanceof Error });
+      if (input.completeOnAbort !== undefined) {
+        controller.complete(input.completeOnAbort).then(
+          (value) => send({ event: "answer", id: "after-abort", ok: true, value }),
+          (error: Error & { code?: unknown; detail?: unknown }) => send(answerFailure("after-abort", error)),
+        );
+      }
       if (input.stopOnAbort) resolve({ status: "cancelled", result: "stopped: " + reason.message });
     });
     channel.onmessage = (message: MessageEvent) => {
@@ -68,7 +83,7 @@ export async function run(input: { channel: string; stopOnAbort?: boolean }, con
           const options = command.abortable ? { ...command.options, signal: aborter.signal } : command.options;
           controller.complete(command.request, options).then(
             (value) => send({ event: "answer", id: command.id, ok: true, value }),
-            (error: Error) => send({ event: "answer", id: command.id, ok: false, message: error.message, isError: error instanceof Error }),
+            (error: Error & { code?: unknown; detail?: unknown }) => send(answerFailure(command.id, error)),
           );
           break;
         }

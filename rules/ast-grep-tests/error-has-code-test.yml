@@ -17,3 +17,19 @@ invalid:
     const error = Object.assign(new Error(message), { name: "AbortError" });
   - |
     reject(new Error(failure.message));
+  - |
+    reject(new TypeError("x"));
+  - |
+    throw new RangeError("y");
+  - |
+    Error("no new");
+  - |
+    Object.assign(new Error(failure.code), { name: "X" });
+  - |
+    Object.assign(new Error(m), { code: undefined });
+  - |
+    Object.assign(new Error(m), { code: "x", cause: new Error("inner") });
+  - |
+    Object.assign(new Error(wrap(new Error("inner"))), { code: "x" });
+  - |
+    Object.assign(new Error(m), { code: "x" }, extra);
