@@ -36,8 +36,8 @@ export const serializeUiJson = (value: unknown, label: string): string => {
 /** The thrown value's own string `code`, read through its own property (specs/plugin-ui.md#ui-feed). */
 export const ownStringCode = (thrown: unknown): string | undefined => {
   if (typeof thrown !== "object" || thrown === null) return undefined;
-  if (!Object.prototype.hasOwnProperty.call(thrown, "code")) return undefined;
   try {
+    if (!Object.prototype.hasOwnProperty.call(thrown, "code")) return undefined;
     const code: unknown = Reflect.get(thrown, "code");
     return typeof code === "string" ? code : undefined;
     // ast-grep-ignore: no-catch-return-silently -- specs/plugin-ui.md#ui-feed: a throwing getter reads as absent
@@ -57,7 +57,7 @@ export const classifyUiReturn = (rawExported: unknown): UiReturnOutcome => {
   try {
     return { ok: true, json: serializeUiJson(rawExported, "Return value") };
   } catch (err) {
-    // Why: serializeUiJson throws only these two codes, both via codedError.
+    // Why: a value whose property getter throws is not JSON-compatible, so its error classifies invalid-value.
     return {
       ok: false,
       error: err instanceof Error ? err.message : String(err),

@@ -647,37 +647,31 @@ export class PluginUiController {
       this.live.report({ level: "warning", message: problem });
     }
 
-    let handle: ScriptRunHandle;
-    try {
-      handle = runScript({
-        code,
-        filename: resolved.path,
-        cwd: ctx.cwd,
-        input: { ui: data },
-        aliases: imports.aliases,
-        uiCall: true,
-        pluginNamespace: plugin.name,
-        reportTermination: (failure) =>
-          this.live.report({ level: "warning", message: `plugin-ui: ${plugin.name}: ${failure}` }),
-        // specs/plugin-ui.md#run: a failed diagnostic report leaves the call's stderr line in its
-        // place (specs/plugin-state.md#dent-state), so this report must be allowed to throw.
-        reportStateWatchFailure: (failure) =>
-          this.live.reportOrThrow({
-            level: "warning",
-            message: `plugin-ui: ${plugin.name}: ${failure}`,
-          }),
-        stateWorkspaceRoot,
-        ...(stateUserRoot === undefined ? {} : { stateUserRoot }),
-        ...(tools === undefined ? {} : { tools }),
-        ...(ctx.extraEnv && Object.keys(ctx.extraEnv).length > 0 ? { extraEnv: ctx.extraEnv } : {}),
-        onUiMessage: (dataJson) => {
-          emitMessageJson(dataJson);
-        },
-      });
-    } catch (error) {
-      emitReplyError(`Failed to start script: ${errorMessage(error)}`, { code: "start-failed" });
-      return;
-    }
+    const handle = runScript({
+      code,
+      filename: resolved.path,
+      cwd: ctx.cwd,
+      input: { ui: data },
+      aliases: imports.aliases,
+      uiCall: true,
+      pluginNamespace: plugin.name,
+      reportTermination: (failure) =>
+        this.live.report({ level: "warning", message: `plugin-ui: ${plugin.name}: ${failure}` }),
+      // specs/plugin-ui.md#run: a failed diagnostic report leaves the call's stderr line in its
+      // place (specs/plugin-state.md#dent-state), so this report must be allowed to throw.
+      reportStateWatchFailure: (failure) =>
+        this.live.reportOrThrow({
+          level: "warning",
+          message: `plugin-ui: ${plugin.name}: ${failure}`,
+        }),
+      stateWorkspaceRoot,
+      ...(stateUserRoot === undefined ? {} : { stateUserRoot }),
+      ...(tools === undefined ? {} : { tools }),
+      ...(ctx.extraEnv && Object.keys(ctx.extraEnv).length > 0 ? { extraEnv: ctx.extraEnv } : {}),
+      onUiMessage: (dataJson) => {
+        emitMessageJson(dataJson);
+      },
+    });
 
     const entry: ActiveUiCall = {
       handle,
@@ -692,7 +686,10 @@ export class PluginUiController {
       })
       .catch((error: unknown) => {
         this.active.delete(id);
-        emitReplyError(errorMessage(error), mcpFailureFields(error) ?? { code: "script-threw" });
+        emitReplyError(
+          `Failed to start script: ${errorMessage(error)}`,
+          mcpFailureFields(error) ?? { code: "start-failed" },
+        );
       });
   }
 

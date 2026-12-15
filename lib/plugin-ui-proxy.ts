@@ -185,18 +185,25 @@ export class PluginUiToolProxy {
     mcpServer?: string | null,
   ): Promise<NestedCallOutcome> {
     const preparation = AbortSignal.any([signal, this.lifetime.signal]);
-    preparation.throwIfAborted();
+    const throwIfPrepared = (): void => {
+      if (!preparation.aborted) return;
+      throw this.disposed
+        ? proxyError("proxy-ended", "Plugin UI proxy session ended")
+        : proxyError("aborted", "Tool call aborted");
+    };
+    throwIfPrepared();
     let session: AgentSession;
     try {
       session = await this.ensureStarted();
     } catch (error) {
+      throwIfPrepared();
       const ended = errorCode(error) === "proxy-ended";
       throw proxyError(
         ended ? "proxy-ended" : "proxy-failed",
         `Proxy session failed to start: ${errorMessage(error)}`,
       );
     }
-    preparation.throwIfAborted();
+    throwIfPrepared();
     const failedExtError = this.failedTools.get(name);
     if (failedExtError !== undefined) {
       return {
@@ -215,8 +222,13 @@ export class PluginUiToolProxy {
 
     if (mcpDeadline !== undefined) {
       this.mcp ??= new ProxyMcpRegistration(session);
-      await this.mcp.wait(session, name, mcpServer, preparation, mcpDeadline);
-      preparation.throwIfAborted();
+      try {
+        await this.mcp.wait(session, name, mcpServer, preparation, mcpDeadline);
+      } catch (error) {
+        throwIfPrepared();
+        throw error;
+      }
+      throwIfPrepared();
     }
 
     return new Promise<NestedCallOutcome>((resolve, reject) => {

@@ -78,9 +78,10 @@ export function mcpFailureFields(thrown: unknown): McpFailure | undefined {
 
 /** Build the rejection a tool call settles with (specs/plugin-ui.md#tool-functions). */
 export function mcpToolError(message: string, failure: McpFailure): McpToolError {
+  const { code, server } = failure;
   return Object.assign(new Error(message), {
     name: "ToolError",
-    code: failure.code,
-    ...(failure.server === undefined ? {} : { server: failure.server }),
+    code,
+    ...(server === undefined ? {} : { server }),
   });
 }
