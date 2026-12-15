@@ -59,6 +59,26 @@ function contentPart(part: unknown): ToolCallContent {
   return { type: "other", kind: typeof part.type === "string" ? part.type : "" };
 }
 
+// specs/script-tool.md#calling-tool, step 2: the code a failing tool's details carry, when it has one.
+function failureCodeOf(details: unknown): string | undefined {
+  if (!isRecord(details)) return undefined;
+  if (typeof details.code === "string") return details.code;
+  return typeof details.failureCode === "string" ? details.failureCode : undefined;
+}
+
+/** The failed reply of a nested call, its code and message built here (specs/script-tool.md#calling-tool). */
+export function toolCallFailure(
+  code: string,
+  message: string,
+  name = "Error",
+  server?: string,
+): ToolCallReply {
+  return {
+    ok: false,
+    error: { name, message, code, ...(server === undefined ? {} : { server }) },
+  };
+}
+
 // specs/script-tool.md#calling-tool
 function jsonDetails(details: unknown): unknown {
   if (details === undefined) return undefined;
@@ -95,30 +115,20 @@ export async function callBoundTool(
   const text = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
   if (outcome.isError) {
     const failure = outcome.mcpFailure;
-    return {
-      ok: false,
-      error: {
-        name: "ToolError",
-        message: text === "" ? `tool ${tool.name} failed` : text,
-        ...(failure === undefined
-          ? {}
-          : {
-              code: failure.code,
-              ...(failure.server === undefined ? {} : { server: failure.server }),
-            }),
-      },
-    };
+    return toolCallFailure(
+      failure?.code ?? failureCodeOf(outcome.result.details) ?? "tool-error",
+      text === "" ? `tool ${tool.name} failed` : text,
+      "ToolError",
+      failure?.server,
+    );
   }
   const structured = outcome.result.structuredContent;
   if (tool.outputSchema !== undefined) {
     if (structured === undefined || !validates(tool.outputSchema, structured)) {
-      return {
-        ok: false,
-        error: {
-          name: "Error",
-          message: `tool ${tool.name} returned structured content that does not match its output schema`,
-        },
-      };
+      return toolCallFailure(
+        "output-schema-mismatch",
+        `tool ${tool.name} returned structured content that does not match its output schema`,
+      );
     }
   }
   return {

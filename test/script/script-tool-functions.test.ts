@@ -231,6 +231,80 @@ test("tool functions: a nested call with isError rejects with a ToolError", asyn
   }
 });
 
+// specs/script-tool.md#calling-tool, step 2: the code is details.code, else details.failureCode, else tool-error.
+test("tool functions: a failing tool's ToolError carries its code", async () => {
+  const details: Record<string, unknown> = {
+    coded: { code: "rate-limited" },
+    agent: { failureCode: "invalid-plan" },
+    both: { code: "first", failureCode: "second" },
+    nonstring: { code: 5 },
+  };
+  const names = ["coded", "agent", "both", "nonstring", "plain"];
+  const f = makeFixture(
+    names.map((name) => objectTool(name)),
+    (call) =>
+      Promise.resolve({
+        result: {
+          content: [{ type: "text", text: `${call.name} failed` }],
+          details: details[call.name],
+        },
+        isError: true,
+      }),
+  );
+  try {
+    const result = await f.run({
+      code: `
+        const codes = [];
+        for (const name of ${JSON.stringify(names)}) {
+          try { await tools[name]({}); } catch (e) { codes.push([e.name, e.code]); }
+        }
+        export default codes;`,
+    });
+    assert.deepEqual(returnValue(result), [
+      ["ToolError", "rate-limited"],
+      ["ToolError", "invalid-plan"],
+      ["ToolError", "first"],
+      ["ToolError", "tool-error"],
+      ["ToolError", "tool-error"],
+    ]);
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/script-tool.md#calling-tool: the codes of the rejections the worker and the host build.
+test("tool functions: the rejections of a call carry their codes", async () => {
+  const typed = {
+    ...objectTool("typed"),
+    outputSchema: { type: "object", properties: { n: { type: "number" } }, required: ["n"] },
+  };
+  const f = makeFixture([objectTool("echo"), typed], (call) =>
+    call.name === "typed" ? ok("") : Promise.reject(new Error("host went away")),
+  );
+  try {
+    const result = await f.run({
+      code: `
+        const codes = [];
+        const seen = async (call) => {
+          try { await call(); codes.push("resolved"); } catch (e) { codes.push(e.code); }
+        };
+        await seen(() => tools.echo([1]));
+        await seen(() => tools.Script({}));
+        await seen(() => tools.echo({}));
+        await seen(() => tools.typed({}));
+        export default codes;`,
+    });
+    assert.deepEqual(returnValue(result), [
+      "invalid-args",
+      "script-not-callable",
+      "host-failed",
+      "output-schema-mismatch",
+    ]);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("tool functions: args that are not a JSON-compatible object reject with no nested call", async () => {
   const f = makeFixture([objectTool("echo")], () => ok(""));
   try {
@@ -262,7 +336,7 @@ test("tool functions: tools.Script rejects with the bound-tools message and is n
       code: `
         const error = await tools.Script({}).then(
           () => "resolved",
-          (e) => ({ name: e.name, message: e.message, isError: e instanceof Error }),
+          (e) => ({ name: e.name, message: e.message, code: e.code, isError: e instanceof Error }),
         );
         export default {
           keys: Object.keys(tools),
@@ -275,6 +349,7 @@ test("tool functions: tools.Script rejects with the bound-tools message and is n
       error: {
         name: "Error",
         message: "tools.Script is not callable from a script; invoke the Script tool directly",
+        code: "script-not-callable",
         isError: true,
       },
       declared: false,
