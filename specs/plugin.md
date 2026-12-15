@@ -629,7 +629,6 @@ query child session registers none ([fleet-tool.md, query](fleet-tool.md#query))
 
 ## 16. Specification gaps {#gaps}
 
-- The `cwd` check of [plugin inventory](#plugin-inventory) carries no `code` yet ([specs/AGENTS.md](AGENTS.md)).
 - A plugin command whose frontmatter fails to parse is registered without a description and
   without a diagnostic ([slash commands](#slash-commands)), so the plugin inventory cannot tell it from a command that
   declares no description.

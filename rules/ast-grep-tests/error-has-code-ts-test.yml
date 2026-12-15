@@ -3,16 +3,10 @@ valid:
   - |
     const error = Object.assign(new Error(message), { code });
   - |
-    function invalidCwdError(): Error {
-      return Object.assign(new Error("readPluginInventory: cwd must be an absolute path"), {
-        code: "invalid-cwd",
-      });
-    }
+    const error = Object.assign(new Error(message), { name: "x", code: "aborted" });
   - |
-    function invalidListenerError(): TypeError {
-      return Object.assign(new TypeError("onChange listener must be a function"), {
-        code: "invalid-listener",
-      });
+    function codedError(code, message) {
+      return Object.assign(new Error(message), { code });
     }
 invalid:
   - |
@@ -22,4 +16,24 @@ invalid:
   - |
     const error = Object.assign(new Error(message), { name: "AbortError" });
   - |
-    throw new TypeError("onChange listener must be a function");
+    reject(new Error(failure.message));
+  - |
+    reject(new TypeError("x"));
+  - |
+    throw new RangeError("y");
+  - |
+    Error("no new");
+  - |
+    Object.assign(new Error(failure.code), { name: "X" });
+  - |
+    Object.assign(new Error(m), { code: undefined });
+  - |
+    Object.assign(new Error(m), { code: "x", cause: new Error("inner") });
+  - |
+    Object.assign(new Error(wrap(new Error("inner"))), { code: "x" });
+  - |
+    Object.assign(new Error(m), { code: "x" }, extra);
+  - |
+    throw new Error;
+  - |
+    Object.assign(new Error(m), { code: null });
