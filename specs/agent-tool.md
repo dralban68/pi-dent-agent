@@ -703,7 +703,7 @@ one record with no attempt (`status: "failed"`, `stopReason: "error"`, empty usa
 `sessionPath`). The tool MUST return:
 
 - Success: `content[0].text` is the final assistant text (or `"(no output)"`); `isError` unset.
-- Error: `isError: true`; text is `Agent <stopReason>: <message>` with the message fallback
+- Error: `isError: true`; text is `Agent <stopReason>: <message>` (the registration failure's text is that of [task-registry.md, ownership](task-registry.md#ownership)) with the message fallback
   chain attempt error message → final assistant text → `<stopReason>`, followed, when the last
   record's `sessionPath` names a file that exists when the dispatch settles, or a path that cannot
   be examined (so the failure meets whoever opens it), by
@@ -734,20 +734,27 @@ one record with no attempt (`status: "failed"`, `stopReason: "error"`, empty usa
 
 | `failurePhase`      | `failureCode` values                                                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"registration"`    | `registry-not-live`                                                                                                                                                      |
 | `"plan-resolution"` | `missing-tool-authority`, `missing-model`, `missing-model-class`, `ambiguous-model`, `unsupported-thinking`, `unguided-model`, `provider-not-configured`, `invalid-plan` |
 | `"startup"`         | `missing-runtime`, `missing-model`                                                                                                                                       |
 | `"execution"`       | `invalid-turn`, `timeout`, `aborted`, `execution-error`                                                                                                                  |
+
+The `"registration"` phase precedes any task row: the registration failure of
+[task-registry.md, ownership](task-registry.md#ownership) registers no task row and accumulates
+no record. Its `failurePhase` and `failureCode` are carried on the tool error's `details` itself,
+not on a record of `details.results`, which is absent, and there is no `taskId`.
 
 Malformed `modelClasses` definitions follow [model-string.md, model classes](model-string.md#model-classes).
 
 | Outcome                                 | `status`    | `stopReason` | `failurePhase` / `failureCode`           |
 | --------------------------------------- | ----------- | ------------ | ---------------------------------------- |
 | Success                                 | `completed` | `stop`       | none                                     |
+| Registry not live                       | none        | none         | `"registration"` / `registry-not-live`   |
 | Cancellation                            | `cancelled` | `aborted`    | `"execution"` / `aborted`                |
 | Liveness expiry                         | `failed`    | `timeout`    | `"execution"` / `timeout`                |
 | Pre-start rejection                     | `failed`    | `error`      | `"plan-resolution"` / the failure's code |
 | Plan-resolution failure during delivery | `failed`    | `error`      | `"plan-resolution"` / its code           |
-| Any other failure                       | `failed`    | `error`      | `"startup"` or `"execution"` / its code  |
+| Any other attempt failure               | `failed`    | `error`      | `"startup"` or `"execution"` / its code  |
 
 Details are immediate-caller-private; ancestors see only the projected content-free events.
 Per-attempt usage is recorded on the attempt record; the task row's usage and the session-wide

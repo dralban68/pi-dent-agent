@@ -73,7 +73,13 @@ import {
 } from "./model-string.ts";
 import { mergedObject } from "./config.ts";
 import { type FleetCoordinator, ownedElsewhereWarning, ownSessionWarning } from "./fleet.ts";
-import { AgentTaskRow, TaskRegistry, type TaskStatus, SPILL_THRESHOLD } from "./registry.ts";
+import {
+  AgentTaskRow,
+  isRegistryNotLiveError,
+  TaskRegistry,
+  type TaskStatus,
+  SPILL_THRESHOLD,
+} from "./registry.ts";
 import { rewriteSettledRecord, writeRunningRecord } from "./task-record.ts";
 import type { LedgerResume } from "./task-ledger.ts";
 import { toolCallCount } from "./task-ledger-usage.ts";
@@ -930,9 +936,10 @@ export class DispatchEngine {
         fleetQuery: call.fleetQuery,
       });
     } catch (error) {
+      // specs/agent-tool.md#result-contract
       return {
         content: [{ type: "text", text: `Agent error: ${errorMessage(error)}` }],
-        details: {},
+        details: isRegistryNotLiveError(error) ? registrationFailure(error.code) : {},
         isError: true,
       };
     }
@@ -2633,4 +2640,12 @@ export class DispatchEngine {
       ...(isError ? { isError: true } : {}),
     };
   }
+}
+
+// specs/agent-tool.md#result-contract
+function registrationFailure(code: "registry-not-live"): {
+  failurePhase: "registration";
+  failureCode: "registry-not-live";
+} {
+  return { failurePhase: "registration", failureCode: code };
 }

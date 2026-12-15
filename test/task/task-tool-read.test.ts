@@ -326,6 +326,8 @@ test("read of a rebuilt row whose result file is unreadable is a tool error and 
       const text = textOf(result);
       assert.ok(text.startsWith(`cannot read the result file ${resultPath}: `), text);
       assert.match(text, /ENOENT/);
+      const detail = text.slice(`cannot read the result file ${resultPath}: `.length);
+      assert.deepEqual(result.details, { code: "result-unreadable", detail });
       assert.equal(registry.get("abcd0001")?.consumed, false, "the row is not consumed");
       assert.equal(existsSync(join(dir, "abcd0001.task.json")), true, "the record survives");
     } finally {
