@@ -955,7 +955,8 @@ export default function (pi: ExtensionAPI) {
       },
     }),
   );
-  // specs/agent-tool.md#tools
+  // pi-dent-markdown specs/markdown-tool.md Section 1; a child session binds it under the tool cap
+  // (specs/agent-tool.md#tools).
   registerOwnedTool(makeMarkdownTool(markdownRuntime()));
 
   // Plugin slash commands (specs/plugin.md#slash-commands): one command per
