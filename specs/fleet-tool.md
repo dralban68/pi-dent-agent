@@ -335,7 +335,21 @@ non-empty, else `null`.
 - A failure computing the feed MUST leave the widget as it is and MUST NOT be reported.
 - Reading the feed is not a `Fleet` call: it MUST NOT change fleet state.
 
-## 7. Specification gaps {#gaps}
+## 7. Prompt guidelines {#prompt-guidelines}
+
+The tool's registration MUST carry a `promptGuidelines` field whose lines are those of this block, one
+guideline each, in order:
+
+```text
+Stay in your working folder (your cwd and its worktrees): read, write, run commands, and dispatch agents only there; never change files or Git state in another session's folder or another repository, even when a task names the path.
+For work outside your working folder, `Fleet` `list` the sessions and `send` the work to the session whose cwd owns that folder, or `query` it to ask; when no session owns it, ask the user.
+Before changing files or Git state that other sessions may share, `Fleet` `list` the sessions of this repository and coordinate with those whose work overlaps.
+```
+
+> Note (non-normative): the host shows a tool's `promptGuidelines` as `<rules>` lines only in its
+> default system prompt, and only while the tool is active.
+
+## 8. Specification gaps {#gaps}
 
 - The conversation rendering associated with `renderShell: "self"` is unspecified.
 
