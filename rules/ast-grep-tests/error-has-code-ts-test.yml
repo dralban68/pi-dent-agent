@@ -1,11 +1,13 @@
 id: error-has-code-ts
 valid:
   - |
-    const error = Object.assign(new Error(message), { code: "invalid-args" });
+    const error = Object.assign(new Error(message), { code });
   - |
     const error = Object.assign(new Error(message), { name: "x", code: "aborted" });
   - |
-    const codedError = (code: string, message: string) => Object.assign(new Error(message), { code });
+    function codedError(code, message) {
+      return Object.assign(new Error(message), { code });
+    }
 invalid:
   - |
     reject(new Error("aborted"));
@@ -15,3 +17,23 @@ invalid:
     const error = Object.assign(new Error(message), { name: "AbortError" });
   - |
     reject(new Error(failure.message));
+  - |
+    reject(new TypeError("x"));
+  - |
+    throw new RangeError("y");
+  - |
+    Error("no new");
+  - |
+    Object.assign(new Error(failure.code), { name: "X" });
+  - |
+    Object.assign(new Error(m), { code: undefined });
+  - |
+    Object.assign(new Error(m), { code: "x", cause: new Error("inner") });
+  - |
+    Object.assign(new Error(wrap(new Error("inner"))), { code: "x" });
+  - |
+    Object.assign(new Error(m), { code: "x" }, extra);
+  - |
+    throw new Error;
+  - |
+    Object.assign(new Error(m), { code: null });

@@ -579,14 +579,17 @@ test(
   },
 );
 
-test("inventory: a non-absolute or non-string cwd throws the specified message", () => {
+test("inventory: a non-absolute or non-string cwd throws the specified message and code", () => {
   assert.throws(() => readPluginInventory("relative/path"), {
+    code: "invalid-cwd",
     message: "readPluginInventory: cwd must be an absolute path",
   });
   assert.throws(() => readPluginInventory(""), {
+    code: "invalid-cwd",
     message: "readPluginInventory: cwd must be an absolute path",
   });
   assert.throws(() => readPluginInventory(undefined as unknown as string), {
+    code: "invalid-cwd",
     message: "readPluginInventory: cwd must be an absolute path",
   });
 });
