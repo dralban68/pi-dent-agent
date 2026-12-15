@@ -2,7 +2,7 @@ import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { errorMessage } from "./util.ts";
 
-/** API id of pi's virtual models (pi's virtual-models module, not exported). */
+// Why: pi's virtual-models module is not exported, so its API id is repeated here.
 export const VIRTUAL_MODEL_API = "pi-virtual";
 
 // specs/agent-tool.md#model-thinking: only a live, unambiguous negative can reject a plan.
@@ -36,7 +36,7 @@ export async function checkProviderCredentials(
     ) {
       return { missing: false };
     }
-    // With a nonempty chat catalog and no filter, Pi returns an empty list only
+    // Why: with a nonempty chat catalog and no filter, Pi returns an empty list only
     // when its live auth check (also used before prompts) cannot find credentials.
     const available = await registry.getAvailableOfType(
       "chat",

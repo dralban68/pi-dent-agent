@@ -43,7 +43,7 @@ export async function checkDispatchCredentials(
     !signal.aborted && (await missingCredentials(host, model, getChildRuntime, signal));
   return {
     missing,
-    // Read at the handoff; the provisional handler stays installed until delivery or settlement.
+    // Why: read at the handoff; the provisional handler stays installed until delivery or settlement.
     get cancellation() {
       if (signal.aborted) return controller.signal.reason === "ended" ? "ended" : "cancelled";
       return registry.holderLive(row) ? undefined : "ended";

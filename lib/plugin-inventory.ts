@@ -17,18 +17,16 @@ import type { PluginDependencies } from "./plugin-dependencies.ts";
 import { errorCode, errorMessage, isPlainObject, type Diagnostic } from "./util.ts";
 
 /**
- * The plugin inventory (specs/plugin.md#plugin-inventory): the layers, every plugin candidate with
- * what it contributes or why it was skipped, and the diagnostics, read anew per call. It is a
- * second view of the rules boot applies, sharing their implementation (lib/config.ts,
- * lib/plugins.ts, lib/catalogs.ts); nothing in boot reads it, it touches no boot snapshot, and
- * it never reports through the host.
+ * specs/plugin.md#plugin-inventory: a read-only second view sharing boot's implementation
+ * (lib/config.ts, lib/plugins.ts, lib/catalogs.ts); nothing in boot reads it, and it never
+ * reports through the host.
  */
 
 /** One resource of a plugin, as the inventory lists it (specs/plugin.md#shape). */
 interface InventoryResource {
   name: string;
   description: string | null;
-  /** The file's path relative to the plugin root, its segments joined by `/`, links unresolved. */
+  // specs/plugin.md#shape
   file: string;
 }
 
@@ -96,7 +94,7 @@ export interface PluginInventory {
   candidates: InventoryCandidate[];
 }
 
-/** Ascending UTF-16 code-unit order (specs/AGENTS.md), never a locale collation. */
+// Why: ascending UTF-16 code-unit order, never a locale collation (specs/AGENTS.md).
 function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -154,8 +152,7 @@ function listPluginScripts(root: string, diagnostics: Diagnostic[]): InventoryRe
         continue;
       }
       if (entry.isSymbolicLink()) {
-        // A symbolic link to a directory is not followed and is counted; any other link
-        // is judged by the contained-path rule like any file (specs/plugin.md#script-listing).
+        // specs/plugin.md#script-listing
         let target;
         try {
           target = statSync(child);
@@ -167,12 +164,11 @@ function listPluginScripts(root: string, diagnostics: Diagnostic[]): InventoryRe
           continue;
         }
       }
-      // A `\` in a name resolves as a `/` in a `Script` call, a different file: left out.
+      // specs/plugin.md#script-listing
       if (entry.name.includes("\\")) continue;
       const file = [...segments, entry.name].join("/");
       const resolved = resolvePluginScriptPath(root, file);
-      // Not pattern-matched or not contained, or the resolved path missing or not a regular
-      // file at that moment (a dangling link): left out without a diagnostic (specs/plugin.md#script-listing).
+      // specs/plugin.md#script-listing
       if ("error" in resolved) continue;
       let stat;
       try {
@@ -217,10 +213,8 @@ export function readPluginInventory(cwd: string): PluginInventory {
   const discovery = discoverPluginCandidates(config);
   for (const diagnostic of discovery.diagnostics) diagnostics.push(diagnostic.message);
 
-  // Each admitted plugin's README is the inventory's own read, and boot holds none
-  // (specs/plugin.md#plugin-readme); its diagnostics sit immediately after those of plugin context
-  // and before those of catalog composition (specs/plugin.md#shape), so every README is read here,
-  // before composition appends its own diagnostics to the same candidates.
+  // specs/plugin.md#plugin-readme and specs/plugin.md#shape: every README is read here, before
+  // composition appends its own diagnostics to the same candidates.
   const readmes = new Map<PluginCatalogSource, string | null>();
   for (const candidate of discovery.candidates) {
     const plugin = candidate.plugin;
@@ -228,9 +222,8 @@ export function readPluginInventory(cwd: string): PluginInventory {
     readmes.set(plugin, readPluginReadme(plugin.root, candidate.diagnostics) ?? null);
   }
 
-  // Catalog composition (specs/plugin.md#catalog-composition) over empty base catalogs: bare keys are disjoint
-  // from `namespace:name` keys (specs/plugin.md#catalog-composition), so the plugin entries composed, their order, and
-  // their diagnostics are those a boot with the same `<cwd>` composes.
+  // specs/plugin.md#catalog-composition: over empty base catalogs, the composed entries, order,
+  // and diagnostics are those a boot with the same `<cwd>` composes.
   const agents: AgentDefinition[] = [];
   const skills: SkillEntry[] = [];
   const candidateOfPlugin = new Map<PluginCatalogSource, PluginCandidate>();

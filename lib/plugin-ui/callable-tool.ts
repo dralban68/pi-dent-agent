@@ -33,7 +33,6 @@ export interface UiCallableTool extends CallableTool {
   ): Promise<NestedCallOutcome>;
 }
 
-/** A plugin UI callable tool's schema and the in-process run its validated args go to. */
 export interface UiToolRun<V = unknown> {
   name: string;
   description: string | undefined;
@@ -48,10 +47,6 @@ export interface UiToolRun<V = unknown> {
   ) => Promise<unknown>;
 }
 
-/**
- * Validate a call's args against the tool's schema with pi's `validateToolArguments`, run it
- * in-process, and normalise the returned `AgentToolResult` into a `NestedCallOutcome`.
- */
 export function uiCallableTool<V = unknown>(spec: UiToolRun<V>): UiCallableTool {
   const schema = isPlainObject(spec.parameters) ? spec.parameters : {};
   return {
@@ -89,7 +84,6 @@ export function uiCallableTool<V = unknown>(spec: UiToolRun<V>): UiCallableTool 
   };
 }
 
-/** Adapt a pi `ToolDefinition` for direct execution from a plugin UI call. */
 export function asUiCallableTool<TParams extends TSchema, TDetails = unknown>(
   tool: ToolDefinition<TParams, TDetails>,
 ): UiCallableTool {
@@ -138,7 +132,6 @@ export function makeUiToolContext(ctx: ExtensionContext): ExtensionToolContext {
   };
 }
 
-/** Minimal shape of a tool from `pi.getAllTools()` needed for proxy binding. */
 export interface SessionToolInfo extends CallableTool {
   exposure?: string | undefined;
   namespace?: { aliases?: readonly string[] };

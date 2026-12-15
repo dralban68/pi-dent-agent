@@ -92,10 +92,6 @@ import {
 export type { SearchHost, SearchProgress, LoweredStepLimits } from "./search-eval.ts";
 export { STEP_LIMITS } from "./search-eval.ts";
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 /** The tool name (specs/search-tool.md#registration). */
 const SEARCH_TOOL_NAME = "Search";
 
@@ -114,7 +110,6 @@ const SESSIONS_LIMIT = 50;
 /** The longest admitted `query`, in characters (specs/search-tool.md#validation, check 3). */
 const QUERY_MAX = 1000;
 
-/** The most bytes one chunk of a session listing's preview read consumes. */
 const PREVIEW_CHUNK_BYTES = 262144;
 
 /** The number of a session file's first lines a preview reads (specs/search-tool.md#sessions). */
@@ -145,9 +140,7 @@ const SEARCH_ITEM_KINDS = [
   "error",
 ] as const;
 
-// ---------------------------------------------------------------------------
 // specs/search-tool.md#model-texts: model-facing texts, verbatim
-// ---------------------------------------------------------------------------
 
 /** The tool's `description` (specs/search-tool.md#model-texts). */
 const SEARCH_DESCRIPTION =
@@ -200,9 +193,7 @@ const SEARCH_PARAMETER_DESCRIPTIONS = {
 
 const DESCRIPTIONS = SEARCH_PARAMETER_DESCRIPTIONS;
 
-// ---------------------------------------------------------------------------
 // specs/search-tool.md#parameter-schema: parameter schema
-// ---------------------------------------------------------------------------
 
 const searchParameterSchema = Type.Object(
   {
@@ -238,25 +229,21 @@ function optional<T extends TSchema>(schema: T, description: string) {
 
 export type SearchToolParams = Static<typeof searchParameterSchema>;
 
-/** One call of the tool: the invoking session, the parameters, and the abort signal. */
 interface SearchInvocation extends SearchHost {
   params: SearchToolParams;
   signal: AbortSignal | undefined;
 }
 
-/** How the tool is driven: the index, the clock, the zone, and the test seam. */
 export interface SearchRuntimeOptions {
   /** The index file's path. Default `searchIndexPath()` (specs/session-index.md#location). */
   indexPath?: string | undefined;
   /** The SQLite busy timeout of the index, in milliseconds. Default 1000 (specs/session-index.md#location). */
   busyTimeoutMs?: number | undefined;
-  /** The current instant, milliseconds since the Unix epoch. Default `Date.now`. */
   now?: (() => number) | undefined;
   /** The local zone every rendered time stamp is in (specs/billing.md#billing-text). */
   zone: string;
   /** The instant the boot window ends: the bound of a background continuation (specs/search-tool.md#coverage). */
   bootDeadline?: number | undefined;
-  /** A test seam: called at the boundaries of a call. */
   progress?: ((event: SearchProgress) => void) | undefined;
   /** A test seam: how a regular-expression evaluator is made (specs/search-tool.md#abort). */
   makeEvaluator?: ((pattern: string, flags: string) => PatternEvaluator) | undefined;
@@ -266,7 +253,6 @@ export interface SearchRuntimeOptions {
   limits?: LoweredStepLimits | undefined;
 }
 
-/** The tool of one extension instance. */
 export interface SearchRuntime {
   /** One call of the tool (specs/search-tool.md#find, specs/search-tool.md#get, specs/search-tool.md#sessions). */
   execute(invocation: SearchInvocation): Promise<ToolResult>;
@@ -278,13 +264,10 @@ export interface SearchRuntime {
 
 export interface SearchToolDeps {
   runtime: SearchRuntime;
-  /** The invoking session, read at call time. */
   host: (ctx: ExtensionToolContext | undefined) => SearchHost;
 }
 
-// ---------------------------------------------------------------------------
 // specs/search-tool.md#validation: execution-time validation
-// ---------------------------------------------------------------------------
 
 /** The parameter fields in the table order of specs/search-tool.md#parameter-schema, `action` excluded. */
 const FIELD_ORDER = [
@@ -450,7 +433,7 @@ function checkCall(
     }
   }
 
-  // 7 and 8: since and until; 9: their order.
+  // specs/search-tool.md#validation: checks 7 to 9.
   for (const name of ["since", "until"] as const) {
     const raw = present(fields, name);
     if (raw === undefined) continue;
@@ -466,7 +449,7 @@ function checkCall(
     if (settings.since >= settings.until) return invalid("since must be earlier than until");
   }
 
-  // 10 and 11: the scope of `sessions`, and a session with a project scope.
+  // specs/search-tool.md#validation: checks 10 and 11.
   if (action === "find" || action === "sessions") {
     const rawSession = present(fields, "session");
     if (typeof rawSession === "string" && rawSession.trim() !== "") {
@@ -494,7 +477,7 @@ function checkCall(
     }
   }
 
-  // 12 and 13: after and the find limit.
+  // specs/search-tool.md#validation: checks 12 and 13.
   if (action === "find") {
     const rawAfter = present(fields, "after");
     if (rawAfter !== undefined) {
@@ -507,13 +490,13 @@ function checkCall(
     if (limit.kind === "error") return invalid(limit.message);
     settings.limit = limit.limit;
   }
-  // 14: the sessions limit.
+  // specs/search-tool.md#validation: check 14.
   if (action === "sessions") {
     const limit = limitOf(fields, 1, 200);
     if (limit.kind === "error") return invalid(limit.message);
     settings.limit = limit.limit;
   }
-  // 15 to 18: the address, offset, limit, and context of get.
+  // specs/search-tool.md#validation: checks 15 to 18.
   if (action === "get") {
     const rawAddress = present(fields, "address");
     if (typeof rawAddress !== "string" || parseItemAddress(rawAddress.trim()) === undefined) {
@@ -561,9 +544,7 @@ function isIntegerBetween(value: unknown, low: number, high: number): value is n
   return value >= low && value <= high;
 }
 
-// ---------------------------------------------------------------------------
 // specs/search-tool.md#reach: reach and session resolution
-// ---------------------------------------------------------------------------
 
 /** A resolved session, or the error text that replaces it (specs/search-tool.md#reach). */
 type Resolved = { kind: "session"; session: Reached } | { kind: "error"; message: string };
@@ -651,9 +632,9 @@ function headerProvider(call: Call): (path: string) => SessionHeader | undefined
       }
     }
   }
-  // The index stores paths with symbolic links resolved. A file discovery asks
-  // about is resolved through its directory, once per directory: a regular file
-  // found so is the index's path; anything else misses and is read from disk.
+  // Why: the index stores paths with symbolic links resolved, so a file discovery asks
+  // about is resolved through its directory, once per directory: a regular file found so
+  // is the index's path; anything else misses and is read from disk.
   const realDirs = new Map<string, string>();
   const read = new Map<string, SessionHeader | undefined>();
   return (path) => {
@@ -739,9 +720,7 @@ async function loadProject(call: Call): Promise<void> {
 /** A discovered forest kept for later calls of this process, with what it is valid for (specs/search-tool.md#abort). */
 interface CachedForest {
   forest: Forest;
-  /** The directories discovery listed that exist, with their modification times. */
   dirs: Array<{ path: string; stamp: string }>;
-  /** The `.jsonl` files discovery passed over because their first line was no session header. */
   misses: string[];
 }
 
@@ -756,40 +735,32 @@ interface CachedForest {
  */
 const forestCache = new Map<string, CachedForest>();
 
-/**
- * The most forests kept at once. Every invoking session that calls `Search` adds
- * one, and without a bound each would stay for the life of the process.
- */
+// Why: every invoking session that calls `Search` adds one forest, and without a bound
+// each would stay for the life of the process.
 const FOREST_CACHE_SIZE = 8;
 
-/** A directory changed this recently, in milliseconds, is not trusted to stay as listed. */
+// Why: a directory changed this recently, in milliseconds, is not trusted to stay as listed.
 const FOREST_SETTLE_MS = 2000;
 
-/** The modification time of one directory, or undefined when it is absent or not a directory. */
 function dirStamp(path: string): string | undefined {
   const stat = statSync(path, { throwIfNoEntry: false });
   if (stat === undefined || !stat.isDirectory()) return;
   return String(stat.mtimeMs);
 }
 
-/** The agent directory of a session file: `<stem>.agents` beside it. */
 function agentsDirOf(path: string): string {
   const name = basename(path);
   const stem = name.endsWith(".jsonl") ? name.slice(0, -".jsonl".length) : name;
   return join(dirname(path), `${stem}.agents`);
 }
 
-/**
- * The directories whose listing a forest depends on: the sessions directory for a
- * project, the invoking session's agent directory, and the agent directory of
- * every other member. One that does not exist is left out, since creating it
- * changes the directory that holds it.
- */
+// Why: a directory that does not exist is left out, since creating it changes the
+// directory that holds it.
 function forestDirs(host: SearchHost, forest: Forest, project: boolean): string[] {
   const dirs = new Set<string>();
   if (project && host.sessionFile !== undefined) dirs.add(dirname(host.sessionFile));
   dirs.add(host.agentDirectory);
-  // The invoking session's own agent directory is `host.agentDirectory`.
+  // Why: the invoking session's own agent directory is `host.agentDirectory`.
   if (host.sessionFile !== undefined) dirs.add(dirname(host.agentDirectory));
   for (const tree of forest.trees) {
     for (let index = 0; index < tree.length; index += 1) {
@@ -802,7 +773,6 @@ function forestDirs(host: SearchHost, forest: Forest, project: boolean): string[
   return [...dirs];
 }
 
-/** True when a cached forest is still the forest a fresh discovery would find. */
 function forestValid(cached: CachedForest): boolean {
   for (const dir of cached.dirs) {
     if (dirStamp(dir.path) !== dir.stamp) return false;
@@ -825,7 +795,7 @@ async function discoverForest(call: Call, project: boolean): Promise<Forest> {
   const key = `${host.sessionFile ?? ""}\u0000${host.agentDirectory}\u0000${host.main}\u0000${project ? 1 : 0}`;
   const cached = forestCache.get(key);
   if (cached !== undefined) {
-    // Re-inserting keeps the entry the most recently used one.
+    // Why: re-inserting keeps the entry the most recently used one.
     forestCache.delete(key);
     if (forestValid(cached)) {
       forestCache.set(key, cached);
@@ -887,7 +857,6 @@ async function projectForest(call: Call): Promise<Forest> {
   return { trees, invoking: own.invoking };
 }
 
-/** The sessions a call reaches, in forest order. */
 function everyReached(trees: readonly Reached[][]): Reached[] {
   const all: Reached[] = [];
   for (const tree of trees) {
@@ -940,7 +909,6 @@ function resolveSession(forest: Forest, value: string, keysOnly: boolean): Resol
   return oneOf(matches, text);
 }
 
-/** True when `stems` names a member at or beneath `ancestor` in one tree. */
 function isBeneath(stems: readonly string[], ancestor: readonly string[]): boolean {
   if (stems.length < ancestor.length) return false;
   for (let index = 0; index < ancestor.length; index += 1) {
@@ -949,7 +917,6 @@ function isBeneath(stems: readonly string[], ancestor: readonly string[]): boole
   return true;
 }
 
-/** The project members of the forest, in tree order. */
 function projectRoots(trees: readonly Reached[][]): Reached[] {
   const roots: Reached[] = [];
   for (const tree of trees.slice(1)) {
@@ -967,7 +934,7 @@ function callSessions(forest: Forest, scope: SearchScope, resolved: Reached): Re
     return tree.filter((session) => isBeneath(session.stems, resolved.stems));
   }
   if (scope === "project") return [forest.invoking, ...projectRoots(forest.trees)];
-  // project-trees: the invoking session and its tree, then each project member's tree.
+  // specs/search-tool.md#reach
   const all: Reached[] = [];
   for (const tree of forest.trees) {
     for (const session of tree) all.push(session);
@@ -975,9 +942,7 @@ function callSessions(forest: Forest, scope: SearchScope, resolved: Reached): Re
   return all;
 }
 
-// ---------------------------------------------------------------------------
 // specs/search-tool.md#find: the `find` action
-// ---------------------------------------------------------------------------
 
 /** True when the call asks for the project: by `scope`, by a `~` session key, or by a `~` address (specs/search-tool.md#reach). */
 function asksForProject(call: Call, address: ItemAddress | undefined): boolean {
@@ -1009,8 +974,7 @@ async function reachCall(call: Call): Promise<ReachedCall | { error: string }> {
   const asks = asksForProject(call, afterAddress);
   const refusal = projectRefusal(call, asks);
   if (refusal !== undefined) return { error: refusal };
-  // A project member may be named by its file path (rule 4): the project is read for it too.
-  // A child session's reach never includes the project, so a path does not load it there.
+  // specs/search-tool.md#reach
   const namesPath =
     call.host.main && settings.session !== undefined && settings.session.startsWith("/");
   const wantsProject = asks || namesPath;
@@ -1156,8 +1120,7 @@ async function findAction(
     }
     let slot = afterSlotOf(call, cover, address);
     if (slot === undefined && cover.state === "catchup") {
-      // The rows no longer answer: the after session is covered again by a direct
-      // read, and the item is looked up there (specs/search-tool.md#coverage).
+      // specs/search-tool.md#coverage
       await recoverAfterSession(call, cover, false);
       if (!isCovered(cover)) {
         return textError(`no item ${settings.after} in the searched sessions`);
@@ -1178,11 +1141,8 @@ async function findAction(
   return findResult(call, evaluation);
 }
 
-// ---------------------------------------------------------------------------
 // specs/search-tool.md#get: the `get` action
-// ---------------------------------------------------------------------------
 
-/** One neighbour of an addressed item. */
 interface Neighbour {
   item: TranscriptItem;
   onLineage: boolean;
@@ -1202,7 +1162,6 @@ interface Addressed {
   after: Neighbour[];
 }
 
-/** What the index answered about an addressed item. */
 type IndexedItem =
   | { kind: "item"; addressed: Addressed }
   | { kind: "missing" }
@@ -1221,7 +1180,6 @@ function partnerRow(rows: readonly IndexItemRow[], row: IndexItemRow): IndexItem
   return rows.find((other) => other.kind === otherKind && other.callId === callId);
 }
 
-/** The address of a row's item, relative to the session key. */
 function rowAddress(sessionKey: string, row: IndexItemRow): string {
   return addressOf(sessionKey, row.entryId, row.part === "" ? undefined : row.part);
 }
@@ -1276,10 +1234,7 @@ function addressedFromIndex(call: Call, cover: Cover, address: ItemAddress): Ind
   const listed = index.listItems(cover.fileId);
   refreshIndexState(call);
   if (!listed.ok) return { kind: "unreadable" };
-  // specs/session-index.md#concurrent-access: a later read must find the file's rows under the
-  // same path, at a `consumed` no smaller than the call's own catch-up left, and the
-  // items under the `item_id`s it uses. Rows that do not are no longer this session's,
-  // and the call reads the file.
+  // specs/session-index.md#concurrent-access
   if (row.path !== cover.session.resolvedPath) return { kind: "unreadable" };
   const floor = cover.consumed ?? 0;
   if (row.consumed < floor) return { kind: "unreadable" };
@@ -1289,8 +1244,8 @@ function addressedFromIndex(call: Call, cover: Cover, address: ItemAddress): Ind
     if (other.path !== row.path) return { kind: "unreadable" };
     if (other.consumed < floor) return { kind: "unreadable" };
     if (other.consumed > consumed) consumed = other.consumed;
-    // `item_id` alone is a reused rowid: the row this call read is the one on the same
-    // line and part, as `probeRows` compares it.
+    // Why: `item_id` alone is a reused rowid, so the row this call read is the one on the
+    // same line and part, as `probeRows` compares it.
     if (other.itemId === row.itemId && other.line === row.line && other.part === row.part) {
       holdsRow = true;
     }
@@ -1546,9 +1501,7 @@ async function getAction(call: Call, settings: Settings): Promise<ToolResult> {
   return getResult(call, addressed);
 }
 
-// ---------------------------------------------------------------------------
 // specs/search-tool.md#sessions: the `sessions` action
-// ---------------------------------------------------------------------------
 
 /** The snippet of the first `user` item among the entries of a file's first 50 lines (specs/search-tool.md#sessions). */
 function previewOf(read: SessionRead | undefined): string {
@@ -1573,10 +1526,7 @@ async function previewAt(call: Call, path: string, size: number): Promise<string
   return previewOf(outcome.read);
 }
 
-/**
- * The order of specs/search-tool.md#sessions: descending session-file modification time,
- * equal times by ascending session key.
- */
+// specs/search-tool.md#sessions
 function byMtimeThenKey(
   mtimes: ReadonlyMap<string, number | undefined>,
 ): (one: Reached, other: Reached) => number {
@@ -1587,11 +1537,7 @@ function byMtimeThenKey(
   };
 }
 
-/**
- * The sessions of a `tree` listing in the order of specs/search-tool.md#sessions: the resolved
- * session first, then each session's children by descending modification time and
- * ascending key, each child followed in turn by its own children.
- */
+// specs/search-tool.md#sessions
 function treeListing(
   sessions: readonly Reached[],
   root: Reached,
@@ -1635,8 +1581,7 @@ async function sessionsAction(call: Call, settings: Settings): Promise<ToolResul
     const rest = sessions.slice(1).toSorted(byMtimeThenKey(mtimes));
     ordered = first === undefined ? rest : [first, ...rest];
   } else {
-    // specs/search-tool.md#sessions: the session first, then each session's children by descending
-    // modification time, ties by ascending key, each child followed by its own.
+    // specs/search-tool.md#sessions
     ordered = treeListing(sessions, resolved.session, mtimes);
   }
   const kept: Reached[] = [];
@@ -1698,11 +1643,6 @@ async function sessionsAction(call: Call, settings: Settings): Promise<ToolResul
   };
 }
 
-// ---------------------------------------------------------------------------
-// The runtime
-// ---------------------------------------------------------------------------
-
-/** The `Search` tool of one extension instance. */
 export function searchRuntime(options: SearchRuntimeOptions): SearchRuntime {
   const now = options.now ?? (() => Date.now());
   // specs/search-tool.md#test-seam: a lowered value that breaks a rule throws here.

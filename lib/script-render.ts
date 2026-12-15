@@ -1,10 +1,6 @@
 import { inspect } from "node:util";
 
-/**
- * specs/script-tool.md#result-contract return rendering: JSON-compatibility detection, the rendered
- * return string with 500-character string clipping, the 10000-character
- * aggregate cap, and the single-line JSON of a JSON-compatible value.
- */
+/** specs/script-tool.md#result-contract */
 
 const MAX_STRING = 500;
 const MAX_AGGREGATE = 10000;
@@ -22,11 +18,9 @@ export interface ReturnValueRender {
 }
 
 export interface RenderedReturn {
-  /** The rendered return text (for the `--- return ---` block). */
   rendered: string;
-  /** The JSON-compatible value for details.returnValue, or undefined when not compatible. */
   jsonValue?: unknown;
-  /** The single-line JSON of a JSON-compatible value (specs/script-tool.md#result-contract). */
+  /** specs/script-tool.md#result-contract */
   json?: string | undefined;
   render: ReturnValueRender;
 }
@@ -42,11 +36,10 @@ export function isJsonCompatible(value: unknown, ancestors: Set<object> = new Se
   if (typeof value === "number") return Number.isFinite(value);
   if (typeof value === "string") return true;
   if (Array.isArray(value) || (typeof value === "object" && isPlainObject(value))) {
-    // A cycle is not JSON-compatible: JSON.stringify cannot express it.
+    // specs/script-tool.md#result-contract
     if (ancestors.has(value)) return false;
-    // An array with missing elements (a hole) is not JSON-compatible: the
-    // members check skips holes, but JSON.stringify renders them as `null`,
-    // which does not round-trip (specs/script-tool.md#result-contract).
+    // specs/script-tool.md#result-contract: JSON.stringify renders a hole as `null`,
+    // which does not round-trip.
     if (Array.isArray(value) && Object.keys(value).length !== value.length) return false;
     ancestors.add(value);
     const members = Array.isArray(value) ? value : Object.values(value);
@@ -62,10 +55,6 @@ interface RenderState {
   truncatedStrings: TruncatedString[];
 }
 
-/**
- * Renders a non-empty array or object: the circular check, then one indented line per member from
- * `members`, between `open` and `close`.
- */
 function renderMembers(
   value: object,
   open: string,
@@ -132,13 +121,13 @@ function renderValue(
         return parts;
       });
     }
-    // Non-plain object (Date, Map, Set, class instance, ...): render meaningfully.
+    // specs/script-tool.md#result-contract
     return inspect(value);
   }
   return String(value);
 }
 
-/** The single-line JSON of `value`, or `undefined` when `JSON.stringify` throws (specs/script-tool.md#result-contract). */
+/** specs/script-tool.md#result-contract */
 function jsonOf(value: unknown): string | undefined {
   try {
     return JSON.stringify(value);

@@ -237,7 +237,7 @@ function thrownText(error: { name: string; message: string; stack: string } | un
   if (error === undefined) return "";
   const header = `${error.name}: ${error.message}`;
   if (error.stack === "") return `${header}\n`;
-  // A V8 stack of an error thrown from a compiled script can begin with the source
+  // Why: a V8 stack of an error thrown from a compiled script can begin with the source
   // line, so the header is looked for anywhere in it, not just at its start.
   const hasHeader = error.stack.includes(header);
   return `${hasHeader ? error.stack : `${header}\n${error.stack}`}\n`;
@@ -346,7 +346,7 @@ export function scriptDescription(
   notes: Record<string, string> = {},
 ): string {
   const named = hostSpecifiers.map((specifier) => {
-    // A specifier may be an Object.prototype key, such as `constructor`: only an own note counts.
+    // Why: a specifier may be an Object.prototype key, such as `constructor`, so only an own note counts.
     const note = Object.hasOwn(notes, specifier) ? notes[specifier] : undefined;
     return note === undefined ? specifier : `${specifier} (${note})`;
   });
@@ -385,16 +385,13 @@ export function makeScriptTool(deps: ScriptToolDeps) {
       ctx: ExtensionToolContext | undefined,
     ): Promise<ToolResult> {
       const registry = deps.registry();
-      // specs/script-tool.md#validation: the source shape is checked before the row is registered,
-      // so a call without exactly one source leaves no row and creates no file.
+      // specs/script-tool.md#validation
       const shape = scriptSourceShape(params);
       if ("error" in shape) return textError(shape.error);
 
       const background = params.background === true;
 
-      // Exactly one row per invocation, registered before execution begins
-      // (specs/task.md#task-kinds); registration into a registry that is not live
-      // fails the invocation as a tool error (specs/task-registry.md#ownership).
+      // specs/task.md#task-kinds and specs/task-registry.md#ownership
       let row: ScriptTaskRow;
       try {
         row = registry.register({
@@ -408,12 +405,11 @@ export function makeScriptTool(deps: ScriptToolDeps) {
       } catch (error) {
         return textError(`Script error: ${errorMessage(error)}`);
       }
-      // A validation failure is a pre-start rejection: one failed row,
-      // consumed (foreground rows are born consumed), tool error returned.
+      // specs/script-tool.md#timeout-delivery and specs/task-registry.md#cohorts
       const reject = (message: string): ToolResult => rejectCall(registry, row, message);
 
-      // specs/script-tool.md#timeout-delivery: a cancellation before the worker starts must prevent the run, so
-      // the handler is installed at registration; the run takes it over once it exists.
+      // specs/script-tool.md#timeout-delivery: the handler is installed at registration; the
+      // run takes it over once it exists.
       let runCancel: (() => void) | undefined;
       let killedBeforeRun = false;
       row.cancel = () => {
@@ -429,8 +425,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
       // Source resolution (specs/script-tool.md#validation).
       const source = resolveScriptSource(shape, deps.catalog, cwd);
       if ("error" in source) return reject(source.error);
-      // specs/task-registry.md#task-row: the row's code is the resolved source, the
-      // plugin file's content included (specs/script-tool.md#result-contract).
+      // specs/task-registry.md#task-row, specs/script-tool.md#result-contract
       row.code = source.code;
       // The checks of specs/script-tool.md#validation passed (specs/task-ledger.md#ledger-row).
       ledgerDispatched(row, cwd);
@@ -441,8 +436,8 @@ export function makeScriptTool(deps: ScriptToolDeps) {
       const agentDir = deps.agentDir(host);
       const { outputPath } = outputPathsFor(agentDir, row.taskId);
 
-      // specs/script-tool.md#timeout-delivery: a kill that arrived before the run started settles `killed` with no
-      // run; it takes the same settlement path as a run, so the output file gets its block.
+      // specs/script-tool.md#timeout-delivery: a kill before the run starts takes the same
+      // settlement path as a run, so the output file gets its block.
       const notRun: ScriptRunResult = {
         stdout: "",
         stderr: "",
@@ -451,8 +446,8 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         durationMs: 0,
       };
 
-      // An unexpected failure after registration must settle the row, never
-      // leave it running (specs/script-tool.md#timeout-delivery).
+      // specs/script-tool.md#timeout-delivery: an unexpected failure after registration must
+      // settle the row, never leave it running.
       const failRun = (error: unknown): ToolResult =>
         reject(`Script error: ${errorMessage(error)}`);
 
@@ -464,8 +459,8 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         cwd,
         source: source.code,
         runStart: () => runHandle?.startedAt() ?? Date.now(),
-        // Writes happen only while a nested call is open, and every open call is logged
-        // when the run settles, before its result is built: the line always lands.
+        // Why: writes happen only while a nested call is open, and every open call is logged
+        // when the run settles, before its result is built, so the line always lands.
         reportFailure: (line) => void runHandle?.stderrLine(line),
         // The tool log's path is the row's session_path (specs/task-ledger.md#ledger-row).
         onCreated: (path) => ledgerToolLog(row, path),
@@ -508,7 +503,8 @@ export function makeScriptTool(deps: ScriptToolDeps) {
             const callId = toolLog.start(name, args);
             // specs/script-tool.md#tool-log: the row's count of the nested calls the run has started.
             registry.amend(row, { toolCalls: toolLog.calls });
-            // The run's settlement aborts the call: it is logged as aborted at that moment.
+            // specs/script-tool.md#tool-log: the run's settlement aborts the call, which is logged
+            // as aborted at that moment.
             const onAbort = (): void => toolLog.abort(callId);
             callSignal.addEventListener("abort", onAbort, { once: true });
             try {
@@ -541,20 +537,14 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         };
         const extra = deps.extraEnv?.();
         if (extra !== undefined && Object.keys(extra).length > 0) request.extraEnv = extra;
-        // The run's chunks feed the row's progress projection line by line, in
-        // arrival order, with lines formed as specs/bash-tool.md#output-capture states for
-        // the captured output (specs/script-tool.md#timeout-delivery): a line may start on one stream and
-        // end on the other, and each entry is that line's display text, cut.
-        // specs/script-tool.md#timeout-delivery: the output file takes the output in both deliveries. A write
-        // failure (e.g. the session's directory was already removed) never fails
-        // the call, and never throws out of the worker's message handler.
+        // specs/script-tool.md#timeout-delivery and specs/bash-tool.md#output-capture: a write
+        // failure (e.g. the session's directory was already removed) never fails the call, and
+        // never throws out of the worker's message handler.
         const appendOutput = (text: string): void => {
           try {
             appendFileSync(outputPath, text);
             // ast-grep-ignore: no-empty-catch -- specs/script-tool.md#timeout-delivery
-          } catch {
-            // Best effort.
-          }
+          } catch {}
         };
         const splitter = new ProgressLines();
         request.onOutput = (_stream, chunk) => {
@@ -589,8 +579,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         // specs/script-tool.md#execution-model: each host-package problem is a stderr line.
         for (const problem of imports.problems) handle.stderrLine(problem);
 
-        // Task-based cancellation (specs/script-tool.md#timeout-delivery) applies to foreground rows too:
-        // hard-terminating the worker settles the run with exitReason "killed".
+        // specs/script-tool.md#timeout-delivery
         runCancel = () => handle.cancel("killed");
 
         if (!background) {

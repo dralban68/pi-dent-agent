@@ -154,7 +154,7 @@ export function failureReason(error: unknown): string {
   return isCorruptError(error) ? `task ledger file is corrupt: ${message}` : message;
 }
 
-/** Roll back after a failed statement; SQLite may already have rolled it back itself. */
+// Why: SQLite may already have rolled a failed statement back itself.
 export function rollbackQuietly(db: DatabaseSync): void {
   if (!db.isTransaction) return;
   db.exec("ROLLBACK");
@@ -169,13 +169,12 @@ export interface LedgerFigureRow {
   dispatched: boolean;
   startedAt: number;
   settledAt: number | null;
-  /** The own usage: the six usage columns, a zero usage sum when they are null. */
+  // specs/task-ledger.md#derived-figures
   own: UsageSum;
-  /** The own tool-call count; undefined for a `bash` row, whose `tool_calls` is null. */
+  // specs/task-ledger.md#derived-figures
   toolCalls: number | undefined;
 }
 
-/** The SELECT list that `figureRowOf` reads. */
 export const FIGURE_COLUMNS =
   "row_id, parent_id, kind, status, dispatched, started_at, settled_at, input, output, cache_read, cache_write, cost, turns, tool_calls";
 
@@ -190,7 +189,7 @@ function isStatus(value: unknown): value is TaskStatus {
   return typeof value === "string" && STATUSES.includes(value);
 }
 
-/** A usage sum of six usage columns; a zero usage sum when they are null (specs/task-ledger.md#derived-figures). */
+/** specs/task-ledger.md#derived-figures */
 export function usageOfColumns(row: Record<string, unknown>): UsageSum {
   const zero = zeroUsageSum();
   return {
@@ -203,7 +202,6 @@ export function usageOfColumns(row: Record<string, unknown>): UsageSum {
   };
 }
 
-/** A `tasks` row read with `FIGURE_COLUMNS`; an error names a row that is not one. */
 export function figureRowOf(row: unknown): LedgerFigureRow {
   if (!isPlainObject(row)) throw new Error("task ledger row is not an object");
   const rowId = stringOf(row.row_id);

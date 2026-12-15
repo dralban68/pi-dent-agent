@@ -7,7 +7,6 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { agentSegment, formatTokens, partialMarker, type UsageSum } from "./usage.ts";
 
-/** A host theme colour the footer uses. */
 type FooterColor = "accent" | "dim" | "muted" | "warning" | "error";
 export type FooterPaint = (color: FooterColor, text: string) => string;
 
@@ -35,7 +34,6 @@ interface SessionTotals {
   cost: number;
 }
 
-/** The session totals and the cache-hit rate of the latest assistant message. */
 export interface SessionStats {
   totals: SessionTotals;
   cacheHitRate: number | undefined;
@@ -82,7 +80,6 @@ interface FooterModel {
   reasoning?: boolean | undefined;
 }
 
-/** The host's context usage (its `ContextUsage`, minus the token count). */
 interface FooterContextUsage {
   percent: number | null;
   contextWindow: number;
@@ -96,14 +93,13 @@ interface FooterTally {
   partial?: boolean | undefined;
 }
 
-/** The footer inputs other than the width, the paint, and the host data provider. */
 interface FooterValues {
   cwd: string;
   home: string | undefined;
   sessionName: string | undefined;
   model: FooterModel | undefined;
   thinkingLevel: string | undefined;
-  /** Whether the host model registry reports the current model as OAuth-paid. */
+  // specs/footer.md#stats-line
   subscription: boolean;
   autoCompact: boolean;
   tally: FooterTally;
@@ -116,12 +112,10 @@ export interface FooterInput extends FooterValues {
   statuses: ReadonlyMap<string, string>;
   paint: FooterPaint;
   contextUsage: FooterContextUsage | undefined;
-  /** The session statistics; computed from `entries` when absent. */
   stats?: SessionStats | undefined;
   entries?: readonly FooterEntry[] | undefined;
 }
 
-/** The columns between the left and the right side of the stats line. */
 const MIN_PADDING = 2;
 
 const TRUNCATION = "...";
@@ -206,7 +200,7 @@ function statsLine(
   let right = rightSide(input, input.providerCount > 1);
   const overflows = (): boolean => visibleWidth(left) + MIN_PADDING + visibleWidth(right) > width;
 
-  // The fit rule, in order: the agents segment, then the provider, then the right side itself.
+  // specs/footer.md#stats-line
   let movedAgents: string | undefined;
   if (agents !== undefined && overflows()) {
     movedAgents = agents;
@@ -228,7 +222,7 @@ function statsLine(
   };
 }
 
-/** One status text on a single line: no breaks or tabs, single spaces, no outer spaces. */
+// specs/footer.md#status-line
 export function sanitizeStatus(text: string): string {
   return text
     .replace(/[\r\n\t]/g, " ")
@@ -261,31 +255,22 @@ export function footerLines(input: FooterInput): string[] {
   return lines;
 }
 
-/** The fields of the host footer data provider the footer reads. */
 interface FooterData {
   getGitBranch(): string | null;
   getExtensionStatuses(): ReadonlyMap<string, string>;
   getAvailableProviderCount(): number;
 }
 
-/** The host surface the footer component needs. */
 export interface FooterComponentHost {
   paint: FooterPaint;
   footerData: FooterData;
-  /**
-   * The session and model state the cached values depend on. Every append moves the leaf, so a
-   * render with an unchanged key reuses the totals instead of scanning the session again.
-   */
+  // Why: every append moves the leaf, so a render with an unchanged sessionKey reuses the cached
+  // totals instead of scanning the session again.
   sessionKey(): string;
-  /** The session's entries, read only when `sessionKey` changes. */
   entries(): readonly FooterEntry[];
-  /** The host's context usage, read only when `sessionKey` changes. */
   contextUsage(): FooterContextUsage | undefined;
-  /** The remaining inputs, read at every render. */
   values(): FooterValues;
-  /** A render that threw: the footer reports it and renders no more lines. */
   failed(error: unknown): void;
-  /** The host dropped the component. */
   disposed(): void;
 }
 

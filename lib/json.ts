@@ -1,7 +1,6 @@
 import type { JsonObject, JsonValue } from "@earendil-works/pi-ai";
 import { isPlainObject } from "./util.ts";
 
-/** A value converted to pi's JSON types; `toJsonObject` always yields a JSON object form. */
 function toJsonValue(value: unknown): JsonValue | undefined {
   if (value === null || typeof value === "boolean" || typeof value === "string") return value;
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
@@ -26,7 +25,6 @@ function toJsonValue(value: unknown): JsonValue | undefined {
   return undefined;
 }
 
-/** The value as a `JsonObject`, or an empty one when it has no JSON object form. */
 export function toJsonObject(value: unknown): JsonObject {
   if (!isPlainObject(value)) return {};
   const converted = toJsonValue(value);
