@@ -134,8 +134,11 @@ a link.
 
 ## 6. Specification gaps {#gaps}
 
-At `session_shutdown` each step of the entry's shutdown reports its own failure as
-`pi-dent: session shutdown: <what> failed` and the shutdown goes on; no section states this.
+What pi-dent's `session_shutdown` handler does when one of its steps fails is not specified. The
+guarded steps each report a failure as a `warning` notification
+`pi-dent: session shutdown: <what> failed: <error>`, and the handler goes on to the next step.
+Disposing the plugin UI tool proxy reports `pi-dent: disposing plugin UI tool proxy failed:
+<error>`, and the UI teardown before them reports nothing.
 
 The behavior of `pi update --extensions` on the package's dependencies is not specified, and
 neither is the effect of a bundled extension failing to load on the remaining entries.

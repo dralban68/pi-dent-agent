@@ -744,8 +744,8 @@ export default function (pi: ExtensionAPI) {
       // The UI may already be gone at shutdown; no failure is reported (specs/agent-tool.md#usage).
     }
     taskDetail = undefined;
-    // specs/package.md#gaps. Why: a throwing step cannot leave a task run, a search continuation,
-    // or a schedule behind.
+    // specs/package.md#gaps. Why: an uncaught throw would skip the later steps and leave a task
+    // run, a Search continuation or a schedule behind.
     const reportShutdown = (message: string): void => {
       ctx?.ui?.notify(message, "warning");
     };
