@@ -10,7 +10,12 @@ import {
   type ScriptRunResult,
   type ScriptRunTools,
 } from "./script-runner.ts";
-import { callBoundTool, type NestedCallOutcome, type ToolCallReply } from "./script-tool-calls.ts";
+import {
+  callBoundTool,
+  type NestedCallOutcome,
+  toolCallFailure,
+  type ToolCallReply,
+} from "./script-tool-calls.ts";
 import {
   allowMatches,
   type CallableTool,
@@ -18,6 +23,7 @@ import {
   selectTools,
   toolDeclarations,
 } from "./script-tool-types.ts";
+import { returnFailureCode } from "./ui-payload.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import type { PluginUiToolProxy } from "./plugin-ui-proxy.ts";
 import { isMcpServerToolName } from "./mcp/names.ts";
@@ -107,7 +113,16 @@ export interface PluginUiCommandContext {
   extraEnv?: Record<string, string>;
 }
 
-type PluginResolution = { ok: true; plugin: PluginEntry } | { ok: false; error: string };
+/** The code of a failed reply, with its `server` and `detail` when it carries them (specs/plugin-ui.md#ui-feed). */
+interface ReplyFailure {
+  code: string;
+  server?: string;
+  detail?: string;
+}
+
+type PluginResolution =
+  | { ok: true; plugin: PluginEntry }
+  | ({ ok: false; error: string } & ReplyFailure);
 
 interface ActiveUiCall {
   handle: ScriptRunHandle;
@@ -372,28 +387,18 @@ export class PluginUiController {
           }
         } catch (error) {
           const failure = mcpFailureFields(error);
-          return {
-            ok: false,
-            error: {
-              name: "ToolError",
-              message: errorMessage(error),
-              ...(failure === undefined
-                ? {}
-                : {
-                    code: failure.code,
-                    ...(failure.server === undefined ? {} : { server: failure.server }),
-                  }),
-            },
-          };
+          return toolCallFailure(
+            failure?.code ?? "tool-error",
+            errorMessage(error),
+            "ToolError",
+            failure?.server,
+          );
         }
       }
       if (proxiedTool !== undefined) {
         const proxy = this.getOrCreateProxy();
         if (proxy === undefined) {
-          return {
-            ok: false,
-            error: { name: "Error", message: "No live host session for proxied tool call" },
-          };
+          return toolCallFailure("proxy-failed", "No live host session for proxied tool call");
         }
         const target = proxiedTool;
         return callBoundTool(
@@ -418,8 +423,12 @@ export class PluginUiController {
               }
               // A proxy wait's MCP failure keeps its code and server (specs/plugin-ui.md#tool-functions).
               const failure = mcpFailureFields(error);
+              const code = errorCode(error);
               return {
-                result: { content: [{ type: "text", text: errorMessage(error) }] },
+                result: {
+                  content: [{ type: "text", text: errorMessage(error) }],
+                  ...(code === undefined ? {} : { details: { code } }),
+                },
                 isError: true,
                 ...(failure === undefined ? {} : { mcpFailure: failure }),
               };
@@ -438,10 +447,7 @@ export class PluginUiController {
         );
       }
 
-      return {
-        ok: false,
-        error: { name: "Error", message: `tool ${name} is unavailable in a plugin UI call` },
-      };
+      return toolCallFailure("tool-unavailable", `tool ${name} is unavailable in a plugin UI call`);
     };
     return {
       names: boundNames,
@@ -479,12 +485,15 @@ export class PluginUiController {
         return {
           ok: false,
           error: `Failed to read the configuration for plugin "${namespace}": ${resolution.error}`,
+          code: "config-read-failed",
+          detail: resolution.error,
         };
       case "not-found": {
         const detail = resolution.diagnostics.map((diagnostic) => diagnostic.message).join("; ");
         return {
           ok: false,
           error: `Plugin "${namespace}" not found in the configuration${detail === "" ? "" : `: ${detail}`}`,
+          code: "plugin-not-found",
         };
       }
     }
@@ -522,7 +531,7 @@ export class PluginUiController {
         `{"piDent":${JSON.stringify(PLUGIN_UI_PROTOCOL)},"type":"reply","id":${JSON.stringify(id)},"ok":true,"value":${valueJson}${mcp === undefined ? "" : `,"mcpFailure":${JSON.stringify(mcp)}`}}`,
       );
     };
-    const emitReplyError = (error: string, failure?: { code?: string; server?: string }): void => {
+    const emitReplyError = (error: string, failure: ReplyFailure): void => {
       const mcp = runMcpFailure();
       emitLine(
         JSON.stringify({
@@ -531,21 +540,24 @@ export class PluginUiController {
           id,
           ok: false,
           error,
-          ...(failure?.code === undefined ? {} : { code: failure.code }),
-          ...(failure?.server === undefined ? {} : { server: failure.server }),
+          code: failure.code,
+          ...(failure.server === undefined ? {} : { server: failure.server }),
+          ...(failure.detail === undefined ? {} : { detail: failure.detail }),
           ...(mcp === undefined ? {} : { mcpFailure: mcp }),
         }),
       );
     };
 
-    if (this.active.has(id)) return emitReplyError(`UI call "${id}" is already running`);
+    if (this.active.has(id)) {
+      return emitReplyError(`UI call "${id}" is already running`, { code: "duplicate-id" });
+    }
     if (typeof parsed.namespace !== "string" || parsed.namespace === "") {
-      emitReplyError("Invalid plugin namespace");
+      emitReplyError("Invalid plugin namespace", { code: "plugin-not-found" });
       return;
     }
     const admission = this.admitPlugin(parsed.namespace);
     if (!admission.ok) {
-      emitReplyError(admission.error);
+      emitReplyError(admission.error, admission);
       return;
     }
     const plugin = admission.plugin;
@@ -553,7 +565,7 @@ export class PluginUiController {
       // specs/plugin-ui.md#plugin-admission: a late entry is forgotten on a mismatch, so a corrected
       // path is read again.
       this.live.forget(parsed.namespace);
-      emitReplyError(`Plugin "${parsed.namespace}" root mismatch`);
+      emitReplyError(`Plugin "${parsed.namespace}" root mismatch`, { code: "root-mismatch" });
       return;
     }
     let checkId: string | undefined;
@@ -563,11 +575,11 @@ export class PluginUiController {
     const hasRound = "round" in parsed && parsed.round !== undefined;
     if (hasCheck) {
       if (typeof parsed.check !== "string") {
-        emitReplyError("Invalid UI check");
+        emitReplyError("Invalid UI check", { code: "invalid-check" });
         return;
       }
       if (hasRound && typeof parsed.round !== "string") {
-        emitReplyError("Invalid check round");
+        emitReplyError("Invalid check round", { code: "invalid-round" });
         return;
       }
       const round = typeof parsed.round === "string" ? parsed.round : undefined;
@@ -578,27 +590,27 @@ export class PluginUiController {
       };
       this.events?.emit(PLUGIN_UI_RUN_OVERRIDE_EVENT, req);
       if (req.result === undefined) {
-        emitReplyError(`Unknown UI check "${parsed.check}"`);
+        emitReplyError(`Unknown UI check "${parsed.check}"`, { code: "unknown-check" });
         return;
       }
       if (!req.result.ok) {
-        emitReplyError(req.result.error);
+        emitReplyError(req.result.error, { code: "check-refused" });
         return;
       }
       checkId = parsed.check;
       overrideTools = req.result.tools;
       overrideStateDir = req.result.stateDir;
     } else if (hasRound) {
-      emitReplyError("Invalid check round");
+      emitReplyError("Invalid check round", { code: "invalid-round" });
       return;
     }
     if (typeof parsed.path !== "string" || parsed.path.trim() === "") {
-      emitReplyError("Invalid script path");
+      emitReplyError("Invalid script path", { code: "invalid-path" });
       return;
     }
     const resolved = resolvePluginScriptPath(plugin.root, parsed.path);
     if ("error" in resolved) {
-      emitReplyError(`plugin "${parsed.namespace}": ${resolved.error}`);
+      emitReplyError(`plugin "${parsed.namespace}": ${resolved.error}`, { code: "invalid-path" });
       return;
     }
     let code: string;
@@ -610,6 +622,7 @@ export class PluginUiController {
         codeName === "ENOENT"
           ? `plugin "${parsed.namespace}": missing script ${resolved.path}`
           : `plugin "${parsed.namespace}": failed to read ${resolved.path}: ${codeName ?? errorMessage(error)}`,
+        { code: "script-unreadable" },
       );
       return;
     }
@@ -663,7 +676,7 @@ export class PluginUiController {
         },
       });
     } catch (error) {
-      emitReplyError(`Failed to start script: ${errorMessage(error)}`);
+      emitReplyError(`Failed to start script: ${errorMessage(error)}`, { code: "start-failed" });
       return;
     }
 
@@ -680,7 +693,7 @@ export class PluginUiController {
       })
       .catch((error: unknown) => {
         this.active.delete(id);
-        emitReplyError(errorMessage(error), mcpFailureFields(error));
+        emitReplyError(errorMessage(error), mcpFailureFields(error) ?? { code: "script-threw" });
       });
   }
 
@@ -688,14 +701,14 @@ export class PluginUiController {
     result: ScriptRunResult,
     entry: ActiveUiCall,
     emitOkJson: (valueJson: string) => void,
-    emitError: (error: string, failure?: { code?: string; server?: string }) => void,
+    emitError: (error: string, failure: ReplyFailure) => void,
   ): void {
     switch (result.exitReason) {
       case "ok":
         if (result.uiReturn?.ok === true) {
           emitOkJson(result.uiReturn.json);
         } else if (result.uiReturn?.ok === false) {
-          emitError(result.uiReturn.error);
+          emitError(result.uiReturn.error, { code: returnFailureCode(result.uiReturn.error) });
         } else {
           emitOkJson("null");
         }
@@ -704,19 +717,22 @@ export class PluginUiController {
         if ((result.exitCode ?? 0) === 0) {
           emitOkJson("null");
         } else {
-          emitError(`Script exited with code ${result.exitCode}`);
+          emitError(`Script exited with code ${result.exitCode}`, { code: "exit-nonzero" });
         }
         return;
       case "threw":
-        emitError(formatThrownError(result.error), result.error);
+        emitError(formatThrownError(result.error), {
+          code: result.error?.code ?? "script-threw",
+          ...(result.error?.server === undefined ? {} : { server: result.error.server }),
+        });
         return;
       case "killed":
       case "aborted":
-        emitError(entry.cancelReason ?? "UI call was cancelled");
+        emitError(entry.cancelReason ?? "UI call was cancelled", { code: "cancelled" });
         return;
       case "timeout":
-        emitError("UI call timed out");
-        return;
+        // Why: a plugin UI call passes no timeout to the run (specs/plugin-ui.md#run), so the run never settles as timeout.
+        throw new Error("plugin UI call reached a timeout it has no limit for");
     }
   }
 

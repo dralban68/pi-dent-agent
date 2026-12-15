@@ -24,7 +24,7 @@ import {
 import type { McpStatusProbe } from "./plugin-ui/mcp-failure.ts";
 import { ProxyMcpRegistration } from "./plugin-ui/reconnect.ts";
 import type { NestedCallOutcome } from "./script-tool-calls.ts";
-import { errorMessage, isPlainObject } from "./util.ts";
+import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import { toJsonObject } from "./json.ts";
 import { settingsFor } from "./settings.ts";
 
@@ -35,6 +35,13 @@ import { settingsFor } from "./settings.ts";
 const PROXY_PROVIDER = "pi-dent-ui-proxy";
 const PROXY_MODEL_ID = "proxy";
 const PROXY_API = "pi-dent-ui-proxy-api";
+
+/** The codes of a failure the proxy's callers receive (specs/plugin-ui.md#tool-proxy). */
+type ProxyFailureCode = "proxy-failed" | "aborted" | "proxy-ended";
+
+/** A failure the proxy's callers receive, its `code` beside the message (specs/plugin-ui.md#tool-proxy). */
+const proxyError = (code: ProxyFailureCode, message: string): Error & { code: ProxyFailureCode } =>
+  Object.assign(new Error(message), { code });
 
 export interface PluginUiToolProxyOptions {
   cwd: string;
@@ -183,7 +190,11 @@ export class PluginUiToolProxy {
     try {
       session = await this.ensureStarted();
     } catch (error) {
-      throw new Error(`Proxy session failed to start: ${errorMessage(error)}`);
+      const ended = errorCode(error) === "proxy-ended";
+      throw proxyError(
+        ended ? "proxy-ended" : "proxy-failed",
+        `Proxy session failed to start: ${errorMessage(error)}`,
+      );
     }
     preparation.throwIfAborted();
     const failedExtError = this.failedTools.get(name);
@@ -196,6 +207,7 @@ export class PluginUiToolProxy {
               text: `Extension for tool "${name}" failed to load in proxy: ${failedExtError}`,
             },
           ],
+          details: { code: "proxy-failed" },
         },
         isError: true,
       };
@@ -219,7 +231,7 @@ export class PluginUiToolProxy {
           const idx = this.queue.indexOf(item);
           if (idx !== -1) {
             this.queue.splice(idx, 1);
-            reject(new Error("Tool call aborted"));
+            reject(proxyError("aborted", "Tool call aborted"));
           }
         },
       };
@@ -232,11 +244,11 @@ export class PluginUiToolProxy {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
-    this.lifetime.abort(new Error("Plugin UI proxy session ended"));
+    this.lifetime.abort(proxyError("proxy-ended", "Plugin UI proxy session ended"));
     const queued = this.queue.splice(0);
     for (const item of queued) {
       item.signal.removeEventListener("abort", item.onQueuedAbort);
-      item.reject(new Error("Plugin UI proxy session ended"));
+      item.reject(proxyError("proxy-ended", "Plugin UI proxy session ended"));
     }
     const pendingStart = this.startPromise;
     const session = this.session;
@@ -286,7 +298,7 @@ export class PluginUiToolProxy {
   }
 
   private async ensureStarted(): Promise<AgentSession> {
-    if (this.disposed) throw new Error("Plugin UI proxy session ended");
+    if (this.disposed) throw proxyError("proxy-ended", "Plugin UI proxy session ended");
     if (this.session) return this.session;
     if (this.startPromise) return this.startPromise;
     this.startPromise = this.startSession().catch((error: unknown) => {
@@ -390,7 +402,7 @@ export class PluginUiToolProxy {
     const session = created.session;
     if (this.disposed) {
       await this.shutdownSession(session, false);
-      throw new Error("Plugin UI proxy session ended");
+      throw proxyError("proxy-ended", "Plugin UI proxy session ended");
     }
 
     let extensionsBound = false;
@@ -401,7 +413,7 @@ export class PluginUiToolProxy {
         .getModels()
         .find((m) => m.provider === PROXY_PROVIDER && m.id === PROXY_MODEL_ID);
       if (!proxyModel) {
-        throw new Error("Proxy provider model was not registered");
+        throw proxyError("proxy-failed", "Proxy provider model was not registered");
       }
       await session.setModel(proxyModel);
 
@@ -412,7 +424,7 @@ export class PluginUiToolProxy {
       });
 
       if (this.disposed) {
-        throw new Error("Plugin UI proxy session ended");
+        throw proxyError("proxy-ended", "Plugin UI proxy session ended");
       }
     } catch (error) {
       await this.shutdownSession(session, extensionsBound);
@@ -466,14 +478,16 @@ export class PluginUiToolProxy {
         if (!item) continue;
         item.signal.removeEventListener("abort", item.onQueuedAbort);
         if (item.signal.aborted) {
-          item.reject(new Error("Tool call aborted"));
+          item.reject(proxyError("aborted", "Tool call aborted"));
           continue;
         }
         try {
           const outcome = await this.runOne(item);
           item.resolve(outcome);
         } catch (error) {
-          item.reject(error instanceof Error ? error : new Error(errorMessage(error)));
+          item.reject(
+            error instanceof Error ? error : proxyError("proxy-failed", errorMessage(error)),
+          );
         }
       }
     } finally {
@@ -492,8 +506,8 @@ export class PluginUiToolProxy {
     item.signal.addEventListener("abort", onAbort, { once: true });
 
     try {
-      if (this.disposed) throw new Error("Plugin UI proxy session ended");
-      if (item.signal.aborted) throw new Error("Tool call aborted");
+      if (this.disposed) throw proxyError("proxy-ended", "Plugin UI proxy session ended");
+      if (item.signal.aborted) throw proxyError("aborted", "Tool call aborted");
       // Why: pi declares no codemode or deferred tool to a provider by default, whatever its source.
       const exposure = session.getToolDefinition(item.name)?.exposure;
       if (exposure === "codemode" || exposure === "deferred") {
@@ -511,7 +525,7 @@ export class PluginUiToolProxy {
       this.capturedOutcome = undefined;
       await session.prompt(`proxy:${callId}`);
     } catch (error) {
-      if (item.signal.aborted) throw new Error("Tool call aborted");
+      if (item.signal.aborted) throw proxyError("aborted", "Tool call aborted");
       throw error;
     } finally {
       item.signal.removeEventListener("abort", onAbort);
@@ -533,7 +547,7 @@ export class PluginUiToolProxy {
       }
     }
 
-    if (item.signal.aborted) throw new Error("Tool call aborted");
+    if (item.signal.aborted) throw proxyError("aborted", "Tool call aborted");
     if (this.capturedOutcome !== undefined) {
       return this.capturedOutcome;
     }

@@ -3,6 +3,13 @@ language: TypeScript
 severity: error
 files:
   - lib/script-worker.ts
+  - lib/ui-payload.ts
+  - lib/plugin-ui-proxy.ts
+  - lib/plugin-ui/callable-tool.ts
+  - lib/plugin-ui/mcp-failure.ts
+  - lib/plugin-ui/reconnect.ts
+  - lib/plugin-ui/registration.ts
+  - lib/plugin-ui/supplied-tools.ts
 message: An Error whose failure a program receives carries no code. Build it with codedError. See specs/AGENTS.md, Differences.
 note: >-
   specs/AGENTS.md, Differences: a failure a program receives carries a code. The worker builds
