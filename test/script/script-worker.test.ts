@@ -386,6 +386,30 @@ test("builtin patching: process.getBuiltinModule returns the cwd-observing fs", 
   }
 });
 
+// specs/script-tool.md#timeout-delivery: the sync spawn error carries its code.
+test("sync child_process APIs throw an error with code sync-spawn-rejected", async () => {
+  const f = makeFixture();
+  try {
+    const r = await call(f, {
+      code: `
+        import * as cp from "node:child_process";
+        const codes = [];
+        for (const fn of ["spawnSync", "execSync", "execFileSync"]) {
+          try { cp[fn]("true"); } catch (e) { codes.push(e.code); }
+        }
+        export default codes;
+      `,
+    });
+    assert.deepEqual(r.details.returnValue, [
+      "sync-spawn-rejected",
+      "sync-spawn-rejected",
+      "sync-spawn-rejected",
+    ]);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("builtin patching: createRequire(...)(child_process).execSync is rejected", async () => {
   const f = makeFixture();
   try {

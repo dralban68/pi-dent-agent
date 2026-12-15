@@ -58,6 +58,7 @@ interface ScriptWorkerData {
 }
 
 const port = parentPort;
+// ast-grep-ignore: error-has-code-ts -- a startup check of the worker's own host, not a failure a program receives
 if (!port) throw new Error("script-worker must run inside a Worker");
 const data: ScriptWorkerData = workerData;
 
@@ -69,6 +70,10 @@ const data: ScriptWorkerData = workerData;
 let exitCalled = false;
 
 class ScriptExit extends Error {}
+
+/** A failure a program receives, its `code` beside the message (specs/script-tool.md#calling-tool). */
+const codedError = (code: string, message: string): Error & { code: string } =>
+  Object.assign(new Error(message), { code });
 
 const isScriptExit = (value: unknown): boolean => value instanceof ScriptExit;
 
@@ -91,7 +96,7 @@ const postExit = (code?: number): never => {
     port.postMessage({ type: "exit-called", code: code ?? 0 });
     // ast-grep-ignore: no-empty-catch -- port closed: the main thread is gone
   } catch {}
-  throw new ScriptExit("pi-dent: process.exit");
+  throw Object.assign(new ScriptExit("pi-dent: process.exit"), { code: "exit-called" });
 };
 
 const post = (type: "stdout" | "stderr" | "state-onChange-failed", chunk: string) => {
@@ -166,6 +171,7 @@ const reportError = (
 process.on("unhandledRejection", (reason) => {
   // Why: the exit has settled the run; its sentinel is not a script failure.
   if (exitCalled || isScriptExit(reason)) return;
+  // ast-grep-ignore: error-has-code-ts -- wraps the script's own rejection for the threw settlement (specs/script-tool.md#execution-model)
   const err = reason instanceof Error ? reason : new Error(String(reason));
   reportError(err, reason);
 });
@@ -173,6 +179,7 @@ process.on("uncaughtException", (thrown: unknown) => {
   // specs/script-tool.md#timeout-delivery: the sentinel leaves a timer or another callback when the
   // script calls process.exit outside its own flow; the loop must keep running.
   if (exitCalled || isScriptExit(thrown)) return;
+  // ast-grep-ignore: error-has-code-ts -- wraps the script's own throw for the threw settlement (specs/script-tool.md#execution-model)
   reportError(thrown instanceof Error ? thrown : new Error(String(thrown)), thrown);
 });
 
@@ -219,12 +226,11 @@ const onToolResult = (message: unknown): void => {
     return;
   }
   const failure = isRecord(reply) && isRecord(reply.error) ? reply.error : {};
-  const error: Error & { code?: string; server?: string } = new Error(
-    String(failure.message ?? "tool call failed"),
+  const error: Error & { code?: string; server?: string } = Object.assign(
+    new Error(String(failure.message ?? "tool call failed")),
+    typeof failure.code === "string" ? { code: failure.code } : {},
   );
   if (typeof failure.name === "string" && failure.name !== "Error") error.name = failure.name;
-  // The MCP failure a plugin UI tool call rejected with (specs/plugin-ui.md#ui-feed).
-  if (typeof failure.code === "string") error.code = failure.code;
   if (typeof failure.server === "string") error.server = failure.server;
   call.reject(error);
 };
@@ -237,7 +243,9 @@ const toolFunction =
       !Array.isArray(args) &&
       [Object.prototype, null].includes(Object.getPrototypeOf(args));
     if (!plain || !isJsonCompatible(args)) {
-      return Promise.reject(new Error(`tools.${name} args must be a JSON-compatible object`));
+      return Promise.reject(
+        codedError("invalid-args", `tools.${name} args must be a JSON-compatible object`),
+      );
     }
     return new Promise((resolveCall, rejectCall) => {
       const id = nextCallId++;
@@ -252,7 +260,7 @@ const toolFunction =
   };
 
 const unavailableToolFunction = (name: string) => (): Promise<never> =>
-  Promise.reject(new Error(`tool ${name} is unavailable in a plugin UI call`));
+  Promise.reject(codedError("tool-unavailable", `tool ${name} is unavailable in a plugin UI call`));
 
 /**
  * `tools.Script` in a `Script` run (specs/script-tool.md#bound-tools): not a bound tool and never a
@@ -260,7 +268,10 @@ const unavailableToolFunction = (name: string) => (): Promise<never> =>
  */
 const scriptToolFunction = (): Promise<never> =>
   Promise.reject(
-    new Error("tools.Script is not callable from a script; invoke the Script tool directly"),
+    codedError(
+      "script-not-callable",
+      "tools.Script is not callable from a script; invoke the Script tool directly",
+    ),
   );
 
 const boundToolNameSet = new Set(data.toolNames);
@@ -375,6 +386,7 @@ let cwd = data.cwd;
 const changeDir = (directory: string): void => {
   const next = resolve(cwd, directory);
   if (!statSync(next).isDirectory()) {
+    // ast-grep-ignore: error-has-code-ts -- Node's chdir errno, carried as Node carries it, not a pi-dent code
     const notDirectory = new Error(`ENOTDIR: not a directory, chdir '${cwd}' -> '${next}'`);
     Object.assign(notDirectory, { code: "ENOTDIR", path: cwd, errno: -20, syscall: "chdir" });
     throw notDirectory;
@@ -1010,7 +1022,8 @@ void (async () => {
   // Sync child-process calls are rejected with an error (specs/script-tool.md#timeout-delivery).
   for (const name of ["spawnSync", "execSync", "execFileSync"]) {
     realChildProcess[name] = () => {
-      throw new Error(
+      throw codedError(
+        "sync-spawn-rejected",
         `child_process.${name} is rejected in Script; use async spawn, exec, or execFile instead`,
       );
     };
@@ -1108,6 +1121,7 @@ void (async () => {
       babel: { parserOpts: { allowReturnOutsideFunction: true } },
     });
     if (typeof cjs !== "string" || cjs.length === 0) {
+      // ast-grep-ignore: error-has-code-ts -- an internal invariant of jiti's output, not a failure a program receives
       throw new Error("jiti.transform returned empty output");
     }
     const moduleObj: { exports: Record<string, unknown> } = { exports: {} };
@@ -1239,6 +1253,7 @@ void (async () => {
     // The exit already settled the run (specs/script-tool.md#execution-model); the worker stays up for the
     // runner's termination and the reaping of the tree it kills (specs/script-tool.md#timeout-delivery).
     if (exitCalled || isScriptExit(err)) return;
+    // ast-grep-ignore: error-has-code-ts -- wraps the script's own throw for the threw settlement (specs/script-tool.md#execution-model)
     const e = err instanceof Error ? err : new Error(String(err));
     reportError(e, err);
     return;

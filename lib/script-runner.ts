@@ -1,7 +1,7 @@
 import { Worker } from "node:worker_threads";
 import { isMcpServerToolName } from "./mcp/names.ts";
 import type { ReturnValueRender } from "./script-render.ts";
-import type { ToolCallReply } from "./script-tool-calls.ts";
+import { toolCallFailure, type ToolCallReply } from "./script-tool-calls.ts";
 import { toolDeclarations } from "./script-tool-types.ts";
 import { applySessionTmp } from "./session-tmp.ts";
 import { killTreeWindows, prefixBytes, signalGroup } from "./tool-common.ts";
@@ -441,16 +441,12 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
         (req.uiCall === true && req.tools?.lateMcpTools === true && isMcpServerToolName(name));
       const pending: Promise<ToolCallReply> =
         call === undefined || !allowed
-          ? Promise.resolve({
-              ok: false,
-              error: { name: "Error", message: `tool ${name} is not bound` },
-            })
+          ? Promise.resolve(toolCallFailure("tool-unavailable", `tool ${name} is not bound`))
           : call(name, args, controller.signal);
       void pending
-        .catch((error: unknown): ToolCallReply => ({
-          ok: false,
-          error: { name: "Error", message: errorMessage(error) },
-        }))
+        .catch((error: unknown): ToolCallReply =>
+          toolCallFailure("host-failed", errorMessage(error)),
+        )
         .then((reply) => {
           nestedCalls.delete(controller);
           if (settled) return;
@@ -461,7 +457,7 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
               worker?.postMessage({
                 type: "tool-result",
                 id,
-                reply: { ok: false, error: { name: "Error", message: errorMessage(error) } },
+                reply: toolCallFailure("host-failed", errorMessage(error)),
               });
               // ast-grep-ignore: no-empty-catch -- port closed: the worker is gone
             } catch {}

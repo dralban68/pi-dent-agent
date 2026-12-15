@@ -9,7 +9,7 @@ import { hostPackages, scriptImports } from "./bundled.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { type LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
 import { runScript, type ScriptRunHandle, type ScriptRunResult } from "./script-runner.ts";
-import { callBoundTool } from "./script-tool-calls.ts";
+import { callBoundTool, toolCallFailure } from "./script-tool-calls.ts";
 import { lookupPlugin } from "./plugin-catalog.ts";
 import { ScriptToolLog } from "./script-tool-log.ts";
 import { DEFAULT_TOOLS_ALLOW, selectTools, toolDeclarations } from "./script-tool-types.ts";
@@ -499,7 +499,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
           call: async (name, args, callSignal) => {
             const tool = selection.bound.find((candidate) => candidate.name === name);
             if (tool === undefined || ctx === undefined)
-              throw new Error(`tool ${name} is not bound`);
+              return toolCallFailure("tool-unavailable", `tool ${name} is not bound`);
             const callId = toolLog.start(name, args);
             // specs/script-tool.md#tool-log: the row's count of the nested calls the run has started.
             registry.amend(row, { toolCalls: toolLog.calls });
