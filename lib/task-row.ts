@@ -51,19 +51,16 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(total / 3600)}h${String(Math.floor((total % 3600) / 60)).padStart(2, "0")}m`;
 }
 
-// CSI, OSC (BEL or ST terminated), then other two-byte ESC sequences.
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex -- ANSI escape sequences start with a control character
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-_]?/g;
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex -- ANSI sequences contain control characters by definition
 const CONTROL = /[\x00-\x1f\x7f-\x9f]/g;
 
-/** Text with ANSI escape sequences and control characters removed. */
 export function plainText(text: string): string {
   return text.replace(ANSI, "").replace(CONTROL, "");
 }
 
-// Control characters other than the tab and the line breaks (\t, \n, \r).
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex -- control characters are matched by design
 const CONTROL_KEEPING_BREAKS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
 
 /**
@@ -74,9 +71,7 @@ export function feedText(text: string): string {
   return text.replace(ANSI, "").replace(CONTROL_KEEPING_BREAKS, "");
 }
 
-// Control characters other than the tab (\t) and the line feed: the tool card keeps a tab, which
-// indents source and output, and drops the rest, a carriage return included.
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex -- control characters are the point of this pattern
 const CONTROL_KEEPING_TABS_AND_BREAKS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 
 /**
@@ -114,15 +109,10 @@ export abstract class TaskRow {
   readonly cohort: string;
   label: string;
   status: TaskStatus = "running";
-  /** Registration time, milliseconds since the Unix epoch. */
   readonly startedAt: number;
-  /** Settlement time, milliseconds since the Unix epoch; present once settled. */
   settledAt?: number | undefined;
-  /** Result file, set by the owning contract at settlement. */
   resultPath?: string | undefined;
-  /** Progress projection entries, in append order; `at` is the append time (epoch ms). */
   progress: Array<{ at: number; line: string }> = [];
-  /** Settled result text; present once settled. */
   result?: string | undefined;
   /** Completion notification consumed: born consumed for foreground rows (specs/task-registry.md#cohorts). */
   consumed: boolean;
@@ -132,7 +122,6 @@ export abstract class TaskRow {
   browserKill = false;
   /** Tags of the row, set at `register`; never changed afterwards (specs/task-registry.md#tags). */
   readonly tags: TaskTags;
-  /** Cancellation handler, set by the owning contract; present while running. */
   cancel?: ((cause?: CancelCause) => void) | undefined;
   /** The row's ledger row (specs/task-ledger.md#ledger-row); absent when it has none. */
   ledger?: LedgerLink | undefined;
@@ -162,12 +151,10 @@ export abstract class TaskRow {
     return this.background ? "bg" : "fg";
   }
 
-  /** `<detail>` with ANSI escape sequences and control characters removed. */
   displayDetail(): string {
     return plainText(this.detail());
   }
 
-  /** Milliseconds `<elapsed>` counts: to `settledAt` once the row has one, else to `now`. */
   elapsedMs(now: number): number {
     return (this.settledAt ?? now) - this.startedAt;
   }
@@ -200,7 +187,6 @@ export abstract class TaskRow {
     return `${(paint.time ?? identityText)(time)} · ${elapsed} · ${fields} · ${tail}`;
   }
 
-  /** Live figures between `<elapsed> · ` and `<detail>`: none outside a running widget `agent` row. */
   protected liveFigures(): string {
     return "";
   }
@@ -208,19 +194,15 @@ export abstract class TaskRow {
 
 /** The `<context>` figures of a running agent row (specs/task.md#task-tree-widget). */
 export interface ContextOccupancy {
-  /** The latest ended child assistant message's token total; 0 while unknown. */
   used: number;
-  /** The child model's context window; 0 while unknown. */
   capacity: number;
 }
 
 export class AgentTaskRow extends TaskRow {
   readonly kind = "agent";
-  /** Canonical serialization of the dispatch plan's model, set by the owning contract. */
   model?: string | undefined;
   agent?: string | undefined;
   task?: string | undefined;
-  /** Session file of the current attempt's child session. */
   sessionPath?: string | undefined;
   /** Absolute path of the task record file; deleted when the row is consumed (specs/task-record.md#lifecycle). */
   recordPath?: string | undefined;
@@ -317,9 +299,7 @@ export class BashTaskRow extends TaskRow {
 /** An extension job's row (specs/task-registry.md#task-row, specs/extension-task-api.md#register). */
 export class ExtensionTaskRow extends TaskRow {
   readonly kind = "extension";
-  /** The registering extension's name; set by `register`. */
   extension = "";
-  /** The job key, when the request gave one; set by `register`. */
   key?: string | undefined;
   /** The job's counts; absent while the job has none (specs/extension-task-api.md#progress). */
   counts?: TaskCounts | undefined;
@@ -345,7 +325,6 @@ export class ExtensionTaskRow extends TaskRow {
   }
 }
 
-/** Whether two counts hold the same names, values, and order; no counts equals empty ones. */
 function sameCounts(a: TaskCounts, b: TaskCounts | undefined): boolean {
   const left = Object.entries(a);
   const right = Object.entries(b ?? {});

@@ -19,7 +19,6 @@ export function isNonNegativeInteger(value: unknown): value is number {
 }
 
 function copyStringLiteral(text: string, start: number, out: (s: string) => void): number {
-  // text[start] is the opening quote; returns the index after the closing quote.
   let i = start;
   out(text.charAt(start));
   i++;
@@ -56,8 +55,7 @@ function stripComments(text: string): string {
     }
     if (c === "/" && text[i + 1] === "*") {
       const end = text.indexOf("*/", i + 2);
-      // An unterminated block comment is a parse failure, never a silent truncation
-      // of the rest of the document (specs/config-file.md#format).
+      // specs/config-file.md#format
       if (end === -1) throw new SyntaxError("unterminated block comment");
       i = end + 2;
       emit(" ");
@@ -75,8 +73,7 @@ function stripTrailingCommas(text: string): string {
     out += s;
   };
   let i = 0;
-  // Whether the container or array entry being read holds a value: a comma with none
-  // before it is left in place, so `{,}` and `[,]` fail to parse instead of passing.
+  // Why: a comma with no value before it is kept, so `{,}` and `[,]` fail to parse.
   let hasValue = false;
   while (i < text.length) {
     const c = text.charAt(i);
@@ -105,7 +102,6 @@ function stripTrailingCommas(text: string): string {
   return out;
 }
 
-/** Parse a JSONC document (JSON with comments and trailing commas). Throws on invalid input. */
 export function parseJsonc(text: string): unknown {
   return JSON.parse(stripTrailingCommas(stripComments(text)));
 }
@@ -129,7 +125,6 @@ export function errorCode(error: unknown): string | undefined {
   return isPlainObject(error) && typeof error.code === "string" ? error.code : undefined;
 }
 
-/** The value for `key` in `map`, created with `create` when absent. */
 export function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {
   const existing = map.get(key);
   if (existing !== undefined) return existing;

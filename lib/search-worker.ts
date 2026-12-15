@@ -12,7 +12,6 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { isPlainObject } from "./util.ts";
 
-/** The texts of one request, or undefined when the message does not carry them. */
 function textsOf(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return;
   const texts: string[] = [];
@@ -40,8 +39,7 @@ port?.on("message", (message: unknown) => {
   for (let index = 0; index < texts.length; index += 1) {
     const text = texts[index];
     if (text === undefined) continue;
-    // A catastrophic pattern blocks here; the positions of the texts before it
-    // have already been posted, so they count as decided in the tool call.
+    // Why: a catastrophic pattern blocks this call; the texts before it are already posted, so they count as decided.
     const match = expression.exec(text);
     port.postMessage({ id, index, at: match === null ? -1 : match.index });
   }
