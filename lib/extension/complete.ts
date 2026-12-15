@@ -15,7 +15,53 @@ export interface CompletionRegistry {
   streamSimple(model: object, context: unknown, options: unknown): { result(): Promise<unknown> };
 }
 
-export type CompletionAnswer = { ok: true; value: unknown } | { ok: false; error: string };
+/** The codes a rejection of `complete` carries (specs/extension-task-api.md#complete). */
+export type CompletionCode =
+  | "invalid-request"
+  | "invalid-options"
+  | "aborted"
+  | "timed-out"
+  | "model-not-found"
+  | "credentials-failed"
+  | "provider-error"
+  | "unsendable-message";
+
+/** The codes the main thread answers; the worker checks the arguments (specs/extension-task-api.md#complete). */
+type AnswerCode = Exclude<CompletionCode, "invalid-request" | "invalid-options">;
+
+export type CompletionFailure = {
+  ok: false;
+  code: CompletionCode;
+  message: string;
+  detail?: string;
+};
+
+export type CompletionAnswer = { ok: true; value: unknown } | CompletionFailure;
+
+/** The message each code gives, from its subject (specs/extension-task-api.md#complete). */
+const MESSAGE: Record<AnswerCode, (subject: string) => string> = {
+  aborted: () => "aborted",
+  "timed-out": (subject) => `timed out after ${subject} ms`,
+  "model-not-found": (subject) => `model not found: ${subject}`,
+  "credentials-failed": (subject) => `credentials failed: ${subject}`,
+  "provider-error": (subject) => `provider error: ${subject}`,
+  "unsendable-message": (subject) => `unsendable message: ${subject}`,
+};
+
+/** The codes whose message ends in `<error>` (specs/extension-task-api.md#complete): their failure carries it as `detail`. */
+const WITH_DETAIL = new Set<AnswerCode>([
+  "credentials-failed",
+  "provider-error",
+  "unsendable-message",
+]);
+
+/** The failure of a code, its message built here from the subject (specs/extension-task-api.md#complete). Why: the subject is the detail too, for the codes that carry one. */
+export function completionFailure(code: AnswerCode, subject = ""): CompletionFailure {
+  const message = MESSAGE[code](subject);
+  return WITH_DETAIL.has(code)
+    ? { ok: false, code, message, detail: subject }
+    : { ok: false, code, message };
+}
 
 export interface CompletionJob {
   readonly extension: string;
@@ -55,8 +101,8 @@ class Completion {
     this.job.answer(this.request.id, answer);
   }
 
-  fail(error: string): void {
-    this.answer({ ok: false, error });
+  fail(code: AnswerCode, subject?: string): void {
+    this.answer(completionFailure(code, subject));
   }
 }
 
@@ -74,10 +120,10 @@ function textOf(content: unknown): string {
 /** The answer a final assistant message gives (specs/extension-task-api.md#complete). */
 function messageAnswer(message: Record<string, unknown>): CompletionAnswer {
   const { stopReason, errorMessage } = message;
-  if (stopReason === "aborted") return { ok: false, error: "aborted" };
+  if (stopReason === "aborted") return completionFailure("aborted");
   if (stopReason === "error") {
     const error = typeof errorMessage === "string" && errorMessage !== "" ? errorMessage : "";
-    return { ok: false, error: `provider error: ${error === "" ? "unknown error" : error}` };
+    return completionFailure("provider-error", error === "" ? "unknown error" : error);
   }
   return { ok: true, value: { text: textOf(message.content), stopReason, message } };
 }
@@ -170,7 +216,7 @@ export class Completions {
       timeout === undefined
         ? undefined
         : setTimeout(() => {
-            completion.fail(`timed out after ${timeout} ms`);
+            completion.fail("timed-out", String(timeout));
             completion.abort.abort();
             if (!completion.streaming) this.release(completion);
           }, timeout);
@@ -181,7 +227,7 @@ export class Completions {
       completion.streaming = true;
       await this.stream(completion, prepared);
     } catch (error) {
-      completion.fail(`provider error: ${errorText(error)}`);
+      completion.fail("provider-error", errorText(error));
     } finally {
       clearTimeout(timer);
       this.release(completion);
@@ -198,23 +244,23 @@ export class Completions {
     try {
       model = registry?.find(provider, modelId);
     } catch (error) {
-      completion.fail(`provider error: ${errorText(error)}`);
+      completion.fail("provider-error", errorText(error));
       return;
     }
     if (registry === undefined || model === undefined) {
-      completion.fail(`model not found: ${provider}/${modelId}`);
+      completion.fail("model-not-found", `${provider}/${modelId}`);
       return;
     }
     let auth: { ok: true } | { ok: false; error: string };
     try {
       auth = await registry.getApiKeyAndHeaders(model);
     } catch (error) {
-      completion.fail(`credentials failed: ${errorText(error)}`);
+      completion.fail("credentials-failed", errorText(error));
       return;
     }
     if (completion.abort.signal.aborted) return;
     if (!auth.ok) {
-      completion.fail(`credentials failed: ${auth.error}`);
+      completion.fail("credentials-failed", auth.error);
       return;
     }
     return { registry, model };
@@ -234,13 +280,13 @@ export class Completions {
       });
       message = await stream.result();
     } catch (error) {
-      completion.fail(`provider error: ${errorText(error)}`);
+      completion.fail("provider-error", errorText(error));
       return;
     }
     // specs/extension-task-api.md#complete
     this.release(completion);
     if (!isPlainObject(message)) {
-      completion.fail("provider error: unknown error");
+      completion.fail("provider-error", "unknown error");
       return;
     }
     completion.job.addUsage(usageOf(message.usage));

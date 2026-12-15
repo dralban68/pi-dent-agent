@@ -1,0 +1,24 @@
+id: error-has-code
+language: JavaScript
+severity: error
+files:
+  - lib/extension/job-worker.mjs
+message: An Error whose failure a program receives carries no code. Build it with codedError. See specs/AGENTS.md, Differences.
+note: >-
+  specs/AGENTS.md, Differences: a failure a program receives carries a code. The worker builds
+  every rejection of complete with codedError, which sets the code (and a detail when given).
+  The cancel reason is the one Error that is no rejection, and carries an ast-grep-ignore comment.
+rule:
+  pattern: new Error($$$)
+  not:
+    inside:
+      stopBy: end
+      kind: call_expression
+      pattern: Object.assign(new Error($$$), $OBJ)
+      has:
+        stopBy: end
+        any:
+          - kind: shorthand_property_identifier
+            regex: "^code$"
+          - kind: property_identifier
+            regex: "^code$"

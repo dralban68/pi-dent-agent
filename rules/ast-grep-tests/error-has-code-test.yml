@@ -1,0 +1,19 @@
+id: error-has-code
+valid:
+  - |
+    const error = Object.assign(new Error(message), { code });
+  - |
+    const error = Object.assign(new Error(message), { name: "x", code: "aborted" });
+  - |
+    function codedError(code, message) {
+      return Object.assign(new Error(message), { code });
+    }
+invalid:
+  - |
+    reject(new Error("aborted"));
+  - |
+    throw new Error();
+  - |
+    const error = Object.assign(new Error(message), { name: "AbortError" });
+  - |
+    reject(new Error(failure.message));

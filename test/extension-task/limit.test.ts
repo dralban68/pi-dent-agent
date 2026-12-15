@@ -95,7 +95,7 @@ test("aborting a completion stuck in its credentials frees its slot for the next
   await settled();
   assert.deepEqual(fake.lookups, ["slow", "m", "m", "m"], "the fifth waits");
   completions.abortOne(one, 1);
-  assert.deepEqual(one.answers.get(1), { ok: false, error: "aborted" });
+  assert.deepEqual(one.answers.get(1), { ok: false, code: "aborted", message: "aborted" });
   await until(() => fake.lookups.length === 5, "the fifth completion's lookup");
   assert.equal(fake.credentials.length, 1, "the aborted completion's credentials never returned");
 });
@@ -108,7 +108,7 @@ test("a completion request of a stopping job is answered aborted without a looku
   const stopping = job();
   stopping.stopping = true;
   completions.request(stopping, request(1));
-  assert.deepEqual(stopping.answers.get(1), { ok: false, error: "aborted" });
+  assert.deepEqual(stopping.answers.get(1), { ok: false, code: "aborted", message: "aborted" });
   await settled();
   assert.deepEqual(fake.lookups, []);
 });
@@ -126,8 +126,8 @@ test("a waiting completion that is aborted leaves the queue and is never looked 
   completions.request(one, request(7, "seventh"));
   completions.abortOne(one, 5);
   completions.abortJob(other);
-  assert.deepEqual(one.answers.get(5), { ok: false, error: "aborted" });
-  assert.deepEqual(other.answers.get(6), { ok: false, error: "aborted" });
+  assert.deepEqual(one.answers.get(5), { ok: false, code: "aborted", message: "aborted" });
+  assert.deepEqual(other.answers.get(6), { ok: false, code: "aborted", message: "aborted" });
   fake.streams[0]?.end.resolve(stopMessage);
   await until(() => fake.lookups.length === 5, "the next lookup");
   assert.deepEqual(fake.lookups, ["m", "m", "m", "m", "seventh"]);
@@ -151,7 +151,11 @@ test("a completion's time limit does not run while it waits for the completion l
   await settled();
   assert.equal(one.answers.has(5), false);
   t.mock.timers.tick(1);
-  assert.deepEqual(one.answers.get(5), { ok: false, error: "timed out after 20 ms" });
+  assert.deepEqual(one.answers.get(5), {
+    ok: false,
+    code: "timed-out",
+    message: "timed out after 20 ms",
+  });
   assert.equal(fake.streams[4]?.signal.aborted, true);
 });
 
@@ -169,7 +173,11 @@ test("a completion that times out while resolving its credentials frees its slot
   await settled();
   assert.equal(fake.lookups.includes("fifth"), false, "the fifth waits");
   t.mock.timers.tick(20);
-  assert.deepEqual(one.answers.get(1), { ok: false, error: "timed out after 20 ms" });
+  assert.deepEqual(one.answers.get(1), {
+    ok: false,
+    code: "timed-out",
+    message: "timed out after 20 ms",
+  });
   await until(() => fake.lookups.includes("fifth"), "the fifth completion's lookup");
 });
 
@@ -181,5 +189,10 @@ test("a model registry that throws when read answers a provider error", async ()
   const one = job();
   completions.request(one, request(1));
   await until(() => one.answers.has(1), "the answer");
-  assert.deepEqual(one.answers.get(1), { ok: false, error: "provider error: stale context" });
+  assert.deepEqual(one.answers.get(1), {
+    ok: false,
+    code: "provider-error",
+    message: "provider error: stale context",
+    detail: "stale context",
+  });
 });
