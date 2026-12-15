@@ -4,29 +4,47 @@ severity: error
 files:
   - lib/plugin-state.ts
   - lib/plugin-inventory.ts
-message: An Error whose failure a program receives carries no code. Build it with this module's coded-error helper (invalidListenerError, invalidCwdError). See specs/AGENTS.md, Differences.
+message: An Error whose failure a program receives carries no code. Build it with the module's coded-error helper. See specs/AGENTS.md, Differences.
 note: >-
-  specs/AGENTS.md, Differences: a failure a program receives carries a code. lib/plugin-state.ts
-  builds every PluginStateError through its constructor and the onChange listener failure through
-  invalidListenerError; lib/plugin-inventory.ts builds its cwd failure through invalidCwdError.
-  Object.assign(new Error(...), { code }) is the compliant shape those helpers use. The wrapped
-  value for onError and the inventory's internal checks receive no program and carry an
-  ast-grep-ignore comment.
+  specs/AGENTS.md, Differences: a failure a program receives carries a code. Each listed module
+  builds such an Error with Object.assign(new <Error class>(...), { code }) inside one helper, or
+  with an error class whose constructor takes the code; an Error no program receives carries an
+  ast-grep-ignore comment with its reason. The rule body is error-has-code's, for TypeScript.
+constraints:
+  E:
+    regex: ^(Error|TypeError|RangeError|SyntaxError|ReferenceError|EvalError|URIError|AggregateError)$
 rule:
   any:
-    - pattern: new Error($$$)
-    - pattern: new TypeError($$$)
+    - pattern: new $E
+    - pattern: $E($$$)
   not:
-    inside:
-      stopBy: end
-      kind: call_expression
-      any:
-        - pattern: Object.assign(new Error($$$), $OBJ)
-        - pattern: Object.assign(new TypeError($$$), $OBJ)
-      has:
-        stopBy: end
-        any:
-          - kind: shorthand_property_identifier
-            regex: "^code$"
-          - kind: property_identifier
-            regex: "^code$"
+    all:
+      - nthChild:
+          position: 1
+      - inside:
+          stopBy: neighbor
+          kind: arguments
+          has:
+            stopBy: neighbor
+            all:
+              - nthChild:
+                  position: 2
+              - kind: object
+              - has:
+                  stopBy: neighbor
+                  any:
+                    - kind: shorthand_property_identifier
+                      regex: "^code$"
+                    - all:
+                        - kind: pair
+                        - has:
+                            field: key
+                            regex: "^code$"
+                        - has:
+                            field: value
+                            any:
+                              - kind: string
+                              - kind: identifier
+          inside:
+            stopBy: neighbor
+            pattern: Object.assign($A, $B)
