@@ -39,6 +39,7 @@ import {
   fleetListSession,
   formatFleetList,
 } from "./fleet.ts";
+import { fleetPromptTexts } from "./fleet-texts.ts";
 
 /**
  * Tool surfaces per specs/agent-tool.md, specs/task-tool.md,
@@ -957,8 +958,7 @@ export function makeFleetTool(deps: FleetToolDeps) {
     renderShell: "self",
     description:
       "Coordinate with the other sessions on this machine and the agents you spawned: `list` sessions and their recent activity; `send` a message to one, several, or all (`followUp` waits until the target is idle, `steer` enters its running turn); `query` one, where an isolated child session of the target answers and the reply arrives later as a message here; `status` reports delivery of a message you sent.",
-    promptSnippet:
-      "List, message, query, or check delivery status across local sessions and your agents",
+    ...fleetPromptTexts(),
     parameters: fleetParameterSchema,
     // oxlint-disable-next-line max-lines-per-function -- accepted size debt: Fleet tool execute
     async execute(
