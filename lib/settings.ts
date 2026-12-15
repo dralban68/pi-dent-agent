@@ -20,7 +20,6 @@ import { errorMessage } from "./util.ts";
  * is not applied (specs/bash-tool.md#execution-model, specs/agent-tool.md#child-session).
  */
 
-/** The settings manager of `cwd`, read with the session's trust. */
 export function settingsFor(cwd: string, projectTrusted: boolean): SettingsManager {
   return SettingsManager.create(cwd, getAgentDir(), { projectTrusted });
 }
@@ -32,11 +31,8 @@ export function contextTrusted(ctx: {
   return typeof ctx.isProjectTrusted === "function" ? ctx.isProjectTrusted() : false;
 }
 
-/**
- * A path as the host's session manager resolves a session cwd (pi-coding-agent `resolvePath`,
- * not exported): a Windows shell drive path made native, a leading `~` expanded to the home
- * directory, a `file://` URL converted, and the result resolved against `process.cwd()`.
- */
+// Why: pi-coding-agent's `resolvePath` is not exported; this replicates its resolution of a
+// session cwd.
 function hostResolvedPath(path: string): string {
   const win32 = process.platform === "win32";
   const native = (value: string): string => {
@@ -151,7 +147,7 @@ export function readMainCompaction(
   return { compaction: manager.getSettings().compaction, errors };
 }
 
-/** The host's own default thinking level, when its settings set none (pi-coding-agent `DEFAULT_THINKING_LEVEL`). */
+// Why: pi-coding-agent's `DEFAULT_THINKING_LEVEL`, not exported; keep it in step.
 const HOST_DEFAULT_THINKING_LEVEL: ThinkingLevel = "medium";
 
 /**
@@ -164,8 +160,9 @@ export function resumeRunLevel(
   settings: SettingsManager,
   model: Model<Api>,
 ): ThinkingLevel {
-  // The host's own order and tests (an empty per-model value counts as none); its clamp also
-  // maps a level it does not know to the model's first supported one.
+  // specs/agent-tool.md#model-thinking: the host's own order and tests (an empty per-model value
+  // counts as none); its clamp also maps a level it does not know to the model's first supported
+  // one.
   const level =
     effective ??
     (settings.getModelThinkingLevel(model.provider, model.id) ||

@@ -1,12 +1,7 @@
 import { statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 
-/**
- * The `cwd` parameter of `Agent`, `Script`, and `Bash` (specs/task.md#cwd-parameter):
- * a blank value is absent, a relative one resolves against the invoking session's
- * working directory, and a present one must name an existing directory.
- * `cwd` is undefined when the parameter is absent: the default is the caller's.
- */
+/** The `cwd` parameter of `Agent`, `Script`, and `Bash` (specs/task.md#cwd-parameter). */
 export function resolveCwdParam(
   value: string | undefined,
   sessionCwd: string,
@@ -17,8 +12,6 @@ export function resolveCwdParam(
   try {
     ok = statSync(cwd).isDirectory();
     // ast-grep-ignore: no-empty-catch -- probe: a miss is returned as the not-a-directory error
-  } catch {
-    // Missing or unreadable: not an existing directory.
-  }
+  } catch {}
   return ok ? { cwd } : { error: `cwd is not an existing directory: ${cwd}` };
 }

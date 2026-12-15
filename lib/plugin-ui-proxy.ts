@@ -29,11 +29,7 @@ import { toJsonObject } from "./json.ts";
 import { settingsFor } from "./settings.ts";
 
 /**
- * Plugin UI tool proxy (specs/plugin-ui.md#tool-proxy): one lazily created,
- * long-lived in-memory proxy `AgentSession` per parent session on a scripted
- * `streamSimple` provider. Executes non-pi-dent tools (built-in host tools,
- * MCP tools, other extensions' tools) through pi's real tool pipeline with
- * zero LLM calls, zero disk/index/task footprint, and FIFO serialization.
+ * Plugin UI tool proxy (specs/plugin-ui.md#tool-proxy).
  */
 
 const PROXY_PROVIDER = "pi-dent-ui-proxy";
@@ -44,18 +40,13 @@ export interface PluginUiToolProxyOptions {
   cwd: string;
   isProjectTrusted: boolean;
   extensions: InheritedExtensions;
-  /** Tool names to exclude from the proxy session (e.g. deactivated built-ins like `bash`). */
   excludeTools?: readonly string[];
-  /** Built-in extension factories; defaults to `defaultBuiltinExtensions()`. */
   builtinExtensions?: readonly InlineExtension[];
-  /** Additional inline extension factories (used by tests to inject stand-in tools/extensions). */
   extraExtensionFactories?: readonly ExtensionFactory[];
-  /** Override for bounded extension shutdown wait (defaults to `EXTENSION_SHUTDOWN_TIMEOUT_MS`). */
   shutdownTimeoutMs?: number;
   /**
    * Report a failed abort or dispose of the proxy session, or a failed restore or message clear
-   * after a proxied call (specs/plugin-ui.md#tool-proxy), as a warning of the parent session;
-   * writing it to stderr would corrupt an interactive terminal UI.
+   * after a proxied call (specs/plugin-ui.md#tool-proxy).
    */
   reportWarning: (message: string) => void;
 }
@@ -140,7 +131,6 @@ export class PluginUiToolProxy {
   private readonly lifetime = new AbortController();
   private callSeq = 0;
 
-  /** Shared per-turn handoff between `runOne` and the scripted `streamSimple` provider. */
   private pendingCall: PendingProxyCall | undefined;
   private activeCallId: string | undefined;
   private capturedOutcome: NestedCallOutcome | undefined;
@@ -153,14 +143,13 @@ export class PluginUiToolProxy {
     return this.session !== undefined;
   }
 
-  /** Start the child while a late MCP call waits for host registration. */
+  /** specs/plugin-ui.md#tool-proxy */
   async warm(): Promise<void> {
     await this.ensureStarted();
   }
 
   /**
-   * The proxy session's MCP status reads, starting the proxy session when needed: a late host MCP
-   * call probes its server's status through them (specs/plugin-ui.md#tool-functions).
+   * The proxy session's MCP status reads (specs/plugin-ui.md#tool-functions).
    */
   async mcpStatus(): Promise<ProxyMcpRegistration> {
     const session = await this.ensureStarted();
@@ -169,9 +158,7 @@ export class PluginUiToolProxy {
   }
 
   /**
-   * The rejection of a registered MCP call whose owning server needs sign-in or has failed, from one
-   * bounded status read and no reconnect (specs/plugin-ui.md#tool-functions). `undefined` before the
-   * proxy session starts.
+   * The rejection of a registered MCP call (specs/plugin-ui.md#tool-functions).
    */
   async mcpRejection(
     name: string,
@@ -242,7 +229,6 @@ export class PluginUiToolProxy {
     });
   }
 
-  /** Abort any in-flight call, reject queued calls, and shut down the proxy session. */
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
@@ -258,7 +244,7 @@ export class PluginUiToolProxy {
     if (session) {
       await this.shutdownSession(session, true);
     } else if (pendingStart) {
-      // Wait for an in-flight startSession() to observe `this.disposed` and shut down cleanly.
+      // Why: an in-flight startSession() must observe `this.disposed` and shut down cleanly.
       // ast-grep-ignore: no-empty-promise-catch -- the start failure goes to the callers awaiting ensureStarted
       await pendingStart.catch(() => {});
     }
@@ -296,9 +282,7 @@ export class PluginUiToolProxy {
     try {
       this.options.reportWarning(message);
       // ast-grep-ignore: no-empty-catch -- specs/AGENTS.md nothing-silent exemption: failed host notify
-    } catch {
-      // The reporter itself failed: reported nowhere, and no stderr line corrupts the terminal UI.
-    }
+    } catch {}
   }
 
   private async ensureStarted(): Promise<AgentSession> {
@@ -314,7 +298,7 @@ export class PluginUiToolProxy {
 
   private async startSession(): Promise<AgentSession> {
     const { cwd, isProjectTrusted, extensions } = this.options;
-    // Read with the trust from the start: an untrusted project's file is never read.
+    // specs/agent-tool.md#child-session
     const settingsManager = settingsFor(cwd, isProjectTrusted);
 
     const providerFactory: ExtensionFactory = (pi) => {
@@ -421,8 +405,6 @@ export class PluginUiToolProxy {
       }
       await session.setModel(proxyModel);
 
-      // Subscribe to tool_execution_end to capture full result including structuredContent,
-      // filtered strictly to the active proxied toolCallId.
       session.subscribe((event) => {
         if (event.type === "tool_execution_end" && event.toolCallId === this.activeCallId) {
           this.capturedOutcome = extractOutcomeFromResult(event.result, event.isError);
@@ -512,7 +494,7 @@ export class PluginUiToolProxy {
     try {
       if (this.disposed) throw new Error("Plugin UI proxy session ended");
       if (item.signal.aborted) throw new Error("Tool call aborted");
-      // Pi declares no codemode or deferred tool to a provider by default, whatever its source.
+      // Why: pi declares no codemode or deferred tool to a provider by default, whatever its source.
       const exposure = session.getToolDefinition(item.name)?.exposure;
       if (exposure === "codemode" || exposure === "deferred") {
         const active = session.getActiveToolNames();

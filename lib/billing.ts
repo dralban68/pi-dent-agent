@@ -9,11 +9,8 @@ import {
 import { type Diagnostic, errorMessage } from "./util.ts";
 
 /**
- * The billing service client and held billing per specs/billing.md#service-protocol
- * and specs/billing.md#queries. One `BillingService` is one extension instance's billing state: its
- * event bus subscription, held billing, and pending queries. It never throws
- * and never produces a notification or session message; a failure outside a
- * query outcome goes to the diagnostic sink (specs/billing.md#diagnostics).
+ * The billing service client and held billing (specs/billing.md#service-protocol,
+ * specs/billing.md#queries).
  */
 
 const QUERY_CHANNEL = "purse:query:v1";
@@ -24,7 +21,6 @@ const CACHED_WAIT_MS = 500;
 /** `maxWaitMs` of a report query (specs/billing.md#request-outcome). */
 const REPORT_MAX_WAIT_MS = 5000;
 
-/** The part of the host event bus pi-dent uses. */
 export interface BillingBus {
   emit(channel: string, data: unknown): void;
   on(channel: string, handler: (data: unknown) => void): () => void;
@@ -34,7 +30,6 @@ export interface TimerHandle {
   clear(): void;
 }
 
-/** Injectable timers (tests use a fake clock). */
 export interface Timers {
   set(callback: () => void, ms: number): TimerHandle;
   clear(handle: TimerHandle | undefined): void;
@@ -54,17 +49,14 @@ export type Outcome =
   | {
       status: "no-service" | "invalid" | "timeout" | "not-ready" | "bad-request" | "cancelled";
     }
-  /** Internal: the service was shut down while the query was pending. */
+  // Why: internal — the service was shut down while the query was pending.
   | { status: "closed" };
 
 export type QueryMode = "cached" | "auto";
 
 export interface StartedQuery {
-  /** Settles with the outcome; never rejects. */
   outcome: Promise<Outcome>;
-  /** The outcome when it was known without waiting (`no-service` or `invalid`). */
   immediate?: Outcome;
-  /** Abandon the query: its timer is cleared and its outcome becomes `closed`. */
   cancel(): void;
 }
 
@@ -150,11 +142,9 @@ export function startQuery(
 
 export interface BillingServiceDeps {
   bus: BillingBus;
-  /** The guidance billing providers now; MUST NOT throw. */
   guidanceProviders: () => string[];
   timeZone: string;
   timers?: Timers;
-  /** The clock for the past-reset rule; defaults to `Date.now`. */
   now?: () => number;
   /** Where a failure that is not a query outcome goes (specs/billing.md#diagnostics). */
   diagnostics?: (diagnostic: Diagnostic) => void;
@@ -177,7 +167,6 @@ export class BillingService {
   private changeDuringPoll = false;
   private answerWaiters: (() => void)[] = [];
   private cachedQuery: Promise<void> | undefined;
-  /** The providers the pending cached query names; empty when none is pending. */
   private cachedQueryProviders = new Set<string>();
   private shut = false;
 
@@ -207,7 +196,6 @@ export class BillingService {
     return this.shut;
   }
 
-  /** Held billing as the text functions read it. */
   view(): BillingView {
     const now = this.now();
     const entries = new Map<string, BillingEntry>();
@@ -216,7 +204,6 @@ export class BillingService {
     return { zone: this.zone, entries };
   }
 
-  /** Whether held billing has an entry for any of the providers. */
   holds(providers: readonly string[]): boolean {
     return providers.some((p) => this.held.has(p));
   }
@@ -249,7 +236,7 @@ export class BillingService {
     }
   }
 
-  /** Emit a query; its `ok` outcome updates held billing unless the service is closed. */
+  /** specs/billing.md#held-billing */
   private run(
     providers: readonly string[],
     mode: QueryMode,
@@ -281,9 +268,7 @@ export class BillingService {
     }
   }
 
-  // ------------------------------------------------------------ poll (4.2)
-
-  /** Start a billing poll when one is due. */
+  /** specs/billing.md#billing-poll */
   startPoll(): void {
     if (this.shut || this.pollPromise) return;
     const providers = this.safeGuidanceProviders();
@@ -291,7 +276,7 @@ export class BillingService {
     this.changeDuringPoll = false;
     const query = this.run(providers, "auto");
     if (query.immediate) {
-      // An immediate outcome is still an answer other than `not-ready`: a deferred
+      // Why: an immediate outcome is still an answer other than `not-ready`; a deferred
       // session_start that registered while the last poll was not ready waits on it.
       this.lastPollNotReady = false;
       this.releaseWaiters();
@@ -310,7 +295,6 @@ export class BillingService {
     this.pollPromise = pending;
   }
 
-  /** Fire and clear the `onPollAnswer` callbacks registered so far. */
   private releaseWaiters(): void {
     if (this.shut) return;
     const waiters = this.answerWaiters;
@@ -326,12 +310,9 @@ export class BillingService {
     if (!this.shut) this.answerWaiters.push(callback);
   }
 
-  /** The pending poll's settlement, or `undefined` when no poll is pending. */
   pendingPoll(): Promise<void> | undefined {
     return this.pollPromise;
   }
-
-  // ------------------------------------------------------------ cached query (4.3)
 
   private onChanged(payload: unknown): void {
     if (this.shut) return;
@@ -372,12 +353,7 @@ export class BillingService {
     this.cachedQueryProviders = new Set(providers);
   }
 
-  /**
-   * The cached-query step of a guidance computation (specs/billing.md#cached-query): the providers
-   * no pending cached query names join the waiting set, a cached query starts for
-   * it when none is pending, and the call then waits for at most 500 ms until no
-   * cached query is pending.
-   */
+  /** specs/billing.md#cached-query: the cached-query step of a guidance computation. */
   async cachedQueryWait(providers: readonly string[]): Promise<void> {
     if (this.shut || providers.length === 0) return;
     for (const provider of providers) {
@@ -405,8 +381,6 @@ export class BillingService {
     }
     this.timers.clear(timer);
   }
-
-  // ------------------------------------------------------------ report (4.4)
 
   /** The report query of one `Session` call and its billing report (specs/billing.md#billing-report). */
   async report(models: readonly ModelRef[], signal?: AbortSignal): Promise<BillingReport | null> {
