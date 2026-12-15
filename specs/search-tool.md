@@ -655,6 +655,7 @@ absolute path, times in milliseconds since the Unix epoch, and `path`, `startedA
 
 ## 7. Specification gaps {#gaps}
 
+- The `RangeError` of [test seam](#test-seam) carries no `code` yet ([specs/AGENTS.md](AGENTS.md)).
 - No time budget bounds `sessions`, or a `get` beyond the covering of its one session
   ([coverage](#coverage)); only the abort of [abort and responsiveness](#abort) ends either early. A
   `get` answered from the index reads one line; one answered by direct read reads one session

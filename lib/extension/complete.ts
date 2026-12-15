@@ -16,7 +16,7 @@ export interface CompletionRegistry {
 }
 
 /** The codes a rejection of `complete` carries (specs/extension-task-api.md#complete). */
-export type CompletionCode =
+type CompletionCode =
   | "invalid-request"
   | "invalid-options"
   | "aborted"

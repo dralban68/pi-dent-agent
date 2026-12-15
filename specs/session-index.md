@@ -307,6 +307,7 @@ titles(paths: readonly string[]): ReadOutcome<Map<string, SessionTitle>>;
 
 ## 9. Specification gaps {#gaps}
 
+- The `{ ok: false, reason }` answer of an unusable index ([failures](#failures)) carries no `code` yet ([specs/AGENTS.md](AGENTS.md)).
 - The SQLite file format, the FTS5 extension, its `trigram` tokenizer and that tokenizer's case
   folding are SQLite's.
 - A session file changed anywhere before its last consumed line, with that line left as it was

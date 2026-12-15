@@ -425,7 +425,7 @@ plugin catalog through five synchronous `pi.events` channels:
 
 ## 8. Specification gaps {#gaps}
 
-- The failures a `reply` carries for a refused or failed call ([run](#run), [ui feed](#ui-feed)), the errors `dent.ui.send` throws ([dent ui](#dent-ui)), and the tool proxy's own rejections ([tool proxy](#tool-proxy)) carry no `code` yet ([specs/AGENTS.md](AGENTS.md)).
+- The failures a `reply` carries for a refused or failed call ([run](#run), [ui feed](#ui-feed)), the errors `dent.ui.send` throws ([dent ui](#dent-ui)), the `tool <Name> is unavailable in a plugin UI call` rejection ([tool functions](#tool-functions)), and the tool proxy's rejections other than its registration timeout ([tool proxy](#tool-proxy)) carry no `code` yet ([specs/AGENTS.md](AGENTS.md)).
 - Exact wording of `reply` `error` strings is not specified beyond naming the cause, the
   non-JSON message of [the `dent.ui` binding](#dent-ui), the fixed texts of
   [plugin admission](#plugin-admission), and the message prefixes of

@@ -33,3 +33,7 @@ invalid:
     Object.assign(new Error(wrap(new Error("inner"))), { code: "x" });
   - |
     Object.assign(new Error(m), { code: "x" }, extra);
+  - |
+    throw new Error;
+  - |
+    Object.assign(new Error(m), { code: null });
