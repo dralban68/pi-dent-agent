@@ -671,7 +671,7 @@ test("mcpFailure names the failure a script caught and rethrew without a cause",
 
   assert.equal(reply.ok, false);
   assert.match(reply.error ?? "", /^Error: odoo whoami: /);
-  assert.equal(reply.code, undefined, "the rethrown error carries no code");
+  assert.equal(reply.code, "script-threw", "the rethrown error carries no code of its own");
   assert.equal(reply.server, undefined);
   assert.deepEqual(reply.mcpFailure, { code: "mcp-needs-sign-in", server: "odoo" });
 });
@@ -716,7 +716,7 @@ test("a thrown value whose field getter throws keeps its own message", async (t)
     assert.equal(reply.ok, false);
     assert.match(reply.error ?? "", /original failure/, "the script's own error survives");
     assert.doesNotMatch(reply.error ?? "", /getter threw/);
-    assert.equal(reply.code, undefined);
+    assert.equal(reply.code, "script-threw");
     assert.equal(reply.server, undefined);
     assert.equal(reply.mcpFailure, undefined);
   }
@@ -863,7 +863,7 @@ test("a registered MCP call whose server is connected keeps its own error", asyn
   const caught = reply.value as { name: string; code: unknown; server: unknown; message: string };
   assert.equal(caught.name, "ToolError");
   assert.match(caught.message, /whoami failed on purpose/);
-  assert.equal(caught.code, null);
+  assert.equal(caught.code, "tool-error");
   assert.equal(caught.server, null);
   assert.equal(reply.mcpFailure, undefined);
 });
@@ -1007,7 +1007,7 @@ test("a registered MCP call whose status read is slower than 1 s keeps its own e
 
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
   const caught = reply.value as Caught;
-  assert.equal(caught.code, null);
+  assert.equal(caught.code, "tool-error");
   assert.equal(caught.server, null);
   assert.match(caught.message, /whoami failed on purpose/);
   assert.equal(reply.mcpFailure, undefined);
@@ -1038,7 +1038,7 @@ test("a registered MCP call whose status is unreadable keeps its own error", asy
 
   assert.equal(reply.ok, true, JSON.stringify(reply.error));
   const caught = reply.value as Caught;
-  assert.equal(caught.code, null);
+  assert.equal(caught.code, "tool-error");
   assert.equal(caught.server, null);
   assert.match(caught.message, /whoami failed on purpose/);
   assert.equal(reply.mcpFailure, undefined);
@@ -1077,7 +1077,7 @@ test("a registered MCP call whose owner names no server keeps its own error unre
 
     assert.equal(reply.ok, true, `${id}: ${JSON.stringify(reply.error)}`);
     const caught = reply.value as Caught;
-    assert.equal(caught.code, null, id);
+    assert.equal(caught.code, "tool-error", id);
     assert.equal(caught.server, null, id);
     assert.match(caught.message, /whoami failed on purpose/, id);
     assert.equal(reply.mcpFailure, undefined, id);
