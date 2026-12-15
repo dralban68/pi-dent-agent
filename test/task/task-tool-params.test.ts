@@ -81,7 +81,7 @@ test("schema: timeout is an optional integer of 1 or more (specs/task-tool.md#pa
   }
 });
 
-test("tool checks: taskId is omitted with list, present with read, kill, and wait (specs/task-tool.md#parameter-schema)", async () => {
+test("tool checks: taskId is omitted with list, present with read, kill, and wait (specs/task-tool.md#registration)", async () => {
   const registry = new TaskRegistry(() => undefined);
   const tool = makeTaskTool({ registry: () => registry });
 
@@ -103,6 +103,7 @@ test("tool checks: taskId is omitted with list, present with read, kill, and wai
   );
   assert.equal(withId.isError, true);
   assert.equal(textOf(withId), 'taskId must be omitted when action is "list"');
+  assert.deepEqual(withId.details, { code: "invalid-arguments" });
 
   for (const action of ["read", "kill", "wait"]) {
     const missing = await tool.execute(
@@ -114,10 +115,11 @@ test("tool checks: taskId is omitted with list, present with read, kill, and wai
     );
     assert.equal(missing.isError, true);
     assert.equal(textOf(missing), `taskId is required when action is "${action}"`);
+    assert.deepEqual(missing.details, { code: "invalid-arguments" });
   }
 });
 
-test("tool checks: timeout is rejected with a non-wait action, the first failure reported (specs/task-tool.md#parameter-schema)", async () => {
+test("tool checks: timeout is rejected with a non-wait action, the first failure reported (specs/task-tool.md#registration)", async () => {
   const registry = new TaskRegistry(() => undefined);
   const tool = makeTaskTool({ registry: () => registry });
   const withTimeout = (action: string, extra: Record<string, unknown>) =>
@@ -131,11 +133,13 @@ test("tool checks: timeout is rejected with a non-wait action, the first failure
   const list = await withTimeout("list", {});
   assert.equal(list.isError, true);
   assert.equal(textOf(list), TIMEOUT_ERROR);
+  assert.deepEqual(list.details, { code: "invalid-arguments" });
   // An unknown taskId would be the later check, so the timeout is reported first.
   for (const action of ["read", "kill"]) {
     const result = await withTimeout(action, { taskId: "aaaa0009" });
     assert.equal(result.isError, true, `action ${action}`);
     assert.equal(textOf(result), TIMEOUT_ERROR);
+    assert.deepEqual(result.details, { code: "invalid-arguments" });
   }
   // The order of specs/task-tool.md#registration: a taskId with list is reported before the timeout.
   const both = await withTimeout("list", { taskId: "aaaa0001" });
@@ -143,7 +147,7 @@ test("tool checks: timeout is rejected with a non-wait action, the first failure
   assert.equal(textOf(both), 'taskId must be omitted when action is "list"');
 });
 
-test("tool checks: an unknown taskId is a tool error and no row is registered (specs/task-tool.md#parameter-schema)", async () => {
+test("tool checks: an unknown taskId is a tool error and no row is registered (specs/task-tool.md#registration)", async () => {
   const registry = new TaskRegistry(() => undefined);
   const tool = makeTaskTool({ registry: () => registry });
   for (const action of ["read", "kill"]) {
@@ -156,6 +160,7 @@ test("tool checks: an unknown taskId is a tool error and no row is registered (s
     );
     assert.equal(result.isError, true);
     assert.equal(textOf(result), 'no task "aaaa0009" is owned by this session');
+    assert.deepEqual(result.details, { code: "task-not-found" });
   }
   assert.equal(registry.list().length, 0, "Task registers no task row");
 });

@@ -115,17 +115,37 @@ test("wait on a running row blocks, then returns the settled result with action 
   assert.equal(row.consumed, true, "the woken wait consumes the row");
 });
 
-test("wait expires at the deadline with the verbatim error and leaves the row running", async () => {
+test("wait expires at the deadline with the verbatim error and leaves the row running (specs/task-tool.md#wait)", async () => {
   const registry = reg();
   const row = registry.register({ kind: "script", cohort: "c", label: "spin", background: true });
   const result = await wait(registry, { taskId: row.taskId, timeout: 50 });
   assert.equal(result.isError, true);
   assert.equal(textOf(result), `Task ${row.taskId} still running after 50ms`);
+  assert.deepEqual(result.details, { code: "timed-out" });
   assert.equal(row.status, "running", "the row is untouched by the expiry");
   assert.equal(row.consumed, false, "the row stays unconsumed");
   const followUp = await read(registry, row.taskId);
   assert.equal(textOf(followUp), "(running, no output yet)");
   assert.equal(followUp.isError, undefined);
+});
+
+test("wait returns the read's result-file error with its code and consumes nothing (specs/task-tool.md#wait)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "task-tool-wait-missing-"));
+  try {
+    const resultPath = join(dir, "gone.result.md");
+    const registry = reg();
+    const row = registry.register({ kind: "bash", cohort: "c", label: "emit", background: true });
+    registry.settle(row, { status: "completed", result: undefined, resultPath });
+    const result = await wait(registry, { taskId: row.taskId });
+    assert.equal(result.isError, true);
+    const text = textOf(result);
+    assert.ok(text.startsWith(`cannot read the result file ${resultPath}: `), text);
+    const detail = text.slice(`cannot read the result file ${resultPath}: `.length);
+    assert.deepEqual(result.details, { code: "result-unreadable", detail });
+    assert.equal(row.consumed, false, "the row is not consumed");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("wait on an interrupted row returns the resume line at once and consumes it", async () => {
@@ -143,11 +163,12 @@ test("wait on an interrupted row returns the resume line at once and consumes it
   assert.equal(row.consumed, true, "the wait consumes it as a read does");
 });
 
-test("wait with an unknown taskId is a tool error (specs/task-tool.md#parameter-schema)", async () => {
+test("wait with an unknown taskId is a tool error (specs/task-tool.md#registration)", async () => {
   const registry = reg();
   const result = await wait(registry, { taskId: "aaaa0009" });
   assert.equal(result.isError, true);
   assert.equal(textOf(result), 'no task "aaaa0009" is owned by this session');
+  assert.deepEqual(result.details, { code: "task-not-found" });
   assert.equal(registry.list().length, 0, "Task registers no task row");
 });
 
@@ -193,6 +214,7 @@ test("wait without a timeout expires after the default 600000ms (specs/task-tool
   const result = await pending;
   assert.equal(result.isError, true);
   assert.equal(textOf(result), `Task ${row.taskId} still running after 600000ms`);
+  assert.deepEqual(result.details, { code: "timed-out" });
   assert.equal(row.status, "running");
   assert.equal(row.consumed, false);
 });
