@@ -662,8 +662,9 @@ while the cancelled one is still stopping ([joining](#joining)).
 
 ## 8. Specification gaps {#gaps}
 
-- An answer whose final message the structured clone algorithm refuses has no row in the
-  [complete](#complete) answer table; the implementation answers `provider error: <error>`.
+- An answer whose final assistant message the structured clone algorithm refuses has no row in
+  the [complete](#complete) answer table; pi-dent answers `provider error: <error>`, `<error>` the
+  message of the clone failure.
 - A job terminated while it writes a file can leave that file partial: pi-dent gives a job no
   way to finish a write, so a job has to write its files atomically, to a temporary file that it
   then renames.
