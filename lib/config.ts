@@ -12,10 +12,7 @@ import {
   parseJsonc,
 } from "./util.ts";
 
-/**
- * Layered configuration per specs/config-file.md: optional bundled layer plus global and project
- * JSONC layers, deep merge, `${...}` value substitution at layer read time, and a boot snapshot.
- */
+// specs/config-file.md
 
 export const SUPPORTED_ROOT_KEYS = [
   "modelClasses",
@@ -37,7 +34,6 @@ export type SupportedRootKey = (typeof SUPPORTED_ROOT_KEYS)[number];
 
 interface LayerRead {
   path: string;
-  /** Post-substitution values, restricted to supported root keys. */
   values: Record<string, unknown>;
 }
 
@@ -47,14 +43,12 @@ interface LivenessDeadlines {
 }
 
 export interface BootConfig {
-  /** Merged raw values over the supported root keys. */
   merged: Record<string, unknown>;
   layers: {
     bundled?: LayerRead | undefined;
     global?: LayerRead | undefined;
     project?: LayerRead | undefined;
   };
-  /** Process working directory at the boot read. */
   projectRoot: string;
   diagnostics: Diagnostic[];
   liveness: LivenessDeadlines;
@@ -128,7 +122,6 @@ function substituteString(
   return out;
 }
 
-/** Path of a value in the layer's root object: dotted keys, array indices in brackets. */
 function childPath(parent: string, key: string): string {
   return parent === "" ? key : `${parent}.${key}`;
 }
@@ -178,17 +171,13 @@ function substituteValue(
   return value;
 }
 
-/** The read outcome of one layer: its state, its values when read, and its own diagnostics. */
 interface LayerLoad {
-  /** `missing` (no file, no layer), `dropped` (one diagnostic, no values), or `read`. */
   state: "missing" | "dropped" | "read";
-  /** The layer's post-substitution values; present only when `state` is `read`. */
   layer?: LayerRead;
   /** This layer's read diagnostics, in production order (specs/config-file.md#format and specs/config-file.md#value-substitution). */
   diagnostics: string[];
 }
 
-/** The configuration read with each layer's outcome kept apart: the plugin inventory's view. */
 export interface ConfigRead {
   config: BootConfig;
   /** Per-layer read outcomes (specs/config-file.md#layers), for the plugin inventory (specs/plugin.md#plugin-inventory). */
@@ -373,7 +362,6 @@ function attributePath(
   );
 }
 
-/** Read all configured layers, substitute, validate, merge, and resolve liveness deadlines. */
 export function readConfig(cwd: string): BootConfig {
   return readConfigDetailed(cwd).config;
 }
@@ -412,7 +400,7 @@ export function readConfigDetailed(cwd: string): ConfigRead {
         (key) => key !== "idleTimeoutMs" && key !== "absoluteTimeoutMs",
       );
       if (unknownKeys.length > 0) {
-        // Exactly one diagnostic per object, each key attributed to its own layer.
+        // specs/config-file.md#format
         report(
           diagnostics,
           `config: ${unknownKeysMessage("agentLiveness", unknownKeys, (key) => attributePath(layers, cwd, ["agentLiveness", key]))}`,
@@ -472,11 +460,7 @@ export function readConfigDetailed(cwd: string): ConfigRead {
   };
 }
 
-/**
- * The owning layer of a configuration key path: the highest-priority layer that
- * declares it as an own property. When no layer declares it, the highest-priority
- * existing layer's file path (or the project path when neither exists).
- */
+// specs/config-file.md#attribution
 export function attributeKey(config: BootConfig, path: string[]): string {
   return attributePath(config.layers, config.projectRoot, path);
 }
@@ -544,7 +528,6 @@ function readRootField(
   };
 }
 
-/** The merged value of a supported root key, when it is a plain object. */
 export function mergedObject(
   config: BootConfig,
   key: SupportedRootKey,
@@ -677,7 +660,6 @@ export function parseScript(config: BootConfig): {
     diagnostics: string[];
   } = { networkAllow: undefined, toolsAllow: undefined, diagnostics: [] };
   const at = (path: string[]): string => attributePath(config.layers, config.projectRoot, path);
-  /** The object at `path` when it is one; a diagnostic when it is present and is not. */
   const object = (
     value: unknown,
     path: string[],

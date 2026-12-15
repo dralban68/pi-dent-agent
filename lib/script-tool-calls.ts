@@ -2,18 +2,15 @@ import { Value } from "typebox/value";
 import type { McpFailure } from "./plugin-ui/mcp-failure.ts";
 import type { CallableTool } from "./script-tool-types.ts";
 
-/**
- * A nested call of a tool function, host side (specs/script-tool.md#calling-tool, steps 2 to 4).
- * Step 1 runs in the script worker.
- */
+// specs/script-tool.md#calling-tool
 
-/** A `ToolContent` part (specs/script-tool.md#tool-declarations). */
+// specs/script-tool.md#tool-declarations
 type ToolCallContent =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: string }
   | { type: "other"; kind: string };
 
-/** The resolved value of a tool function, before the worker freezes it (specs/script-tool.md#calling-tool). */
+// specs/script-tool.md#calling-tool
 interface ToolCallValue {
   text: string;
   content: ToolCallContent[];
@@ -25,7 +22,7 @@ export type ToolCallReply =
   | { ok: true; value: ToolCallValue }
   | { ok: false; error: ToolCallFailure };
 
-/** A rejection a tool function settles with, and the MCP failure fields it may carry (specs/plugin-ui.md#ui-feed). */
+// specs/plugin-ui.md#ui-feed
 interface ToolCallFailure {
   name: string;
   message: string;
@@ -33,11 +30,10 @@ interface ToolCallFailure {
   server?: string;
 }
 
-/** The host's outcome of a nested call, as `ctx.executeTool` resolves it. */
 export interface NestedCallOutcome {
   result: { content: readonly unknown[]; details?: unknown; structuredContent?: unknown };
   isError: boolean;
-  /** The MCP failure of a plugin UI call's proxied tool, carried onto its rejection (specs/plugin-ui.md#tool-functions). */
+  // specs/plugin-ui.md#tool-functions
   mcpFailure?: McpFailure;
 }
 
@@ -51,7 +47,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-/** A content part as a `ToolContent` (specs/script-tool.md#calling-tool): text, image, or `other` naming its type. */
+// specs/script-tool.md#calling-tool
 function contentPart(part: unknown): ToolCallContent {
   if (!isRecord(part)) return { type: "other", kind: "" };
   if (part.type === "text" && typeof part.text === "string") {
@@ -63,7 +59,7 @@ function contentPart(part: unknown): ToolCallContent {
   return { type: "other", kind: typeof part.type === "string" ? part.type : "" };
 }
 
-/** `details` through a JSON round trip; `undefined` when it does not survive one (specs/script-tool.md#calling-tool). */
+// specs/script-tool.md#calling-tool
 function jsonDetails(details: unknown): unknown {
   if (details === undefined) return undefined;
   let json: string | undefined;
@@ -71,25 +67,23 @@ function jsonDetails(details: unknown): unknown {
     json = JSON.stringify(details);
     // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#calling-tool: details that JSON.stringify throws on are undefined in the result
   } catch {
-    // specs/script-tool.md#calling-tool: details that JSON.stringify rejects become undefined.
     return undefined;
   }
   return json === undefined ? undefined : JSON.parse(json);
 }
 
-/** Whether `value` validates against a JSON Schema; a schema the validator rejects matches nothing. */
+// specs/script-tool.md#calling-tool
 function validates(schema: unknown, value: unknown): boolean {
   if (typeof schema !== "boolean" && (typeof schema !== "object" || schema === null)) return false;
   try {
     return Value.Check(schema, value);
     // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#calling-tool, step 3: a schema the validator cannot evaluate makes the call reject
   } catch {
-    // The mismatch rejection reports it to the script (specs/script-tool.md#calling-tool, step 3).
     return false;
   }
 }
 
-/** Run one nested call and settle it per specs/script-tool.md#calling-tool, steps 2 to 4. */
+// specs/script-tool.md#calling-tool
 export async function callBoundTool(
   tool: CallableTool,
   args: unknown,

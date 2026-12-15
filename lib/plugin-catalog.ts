@@ -1,9 +1,7 @@
 import type { LivePluginCatalog, PluginEntry } from "./plugins.ts";
 
-/**
- * Resolve a plugin namespace for a tool call: a failed configuration read is reported
- * as a warning, and an unresolved namespace gives the error text the caller returns.
- */
+// specs/plugin.md#plugin-catalog
+// specs/plugin.md#live-catalog
 export function lookupPlugin(
   catalog: LivePluginCatalog,
   name: string,

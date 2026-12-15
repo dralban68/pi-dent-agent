@@ -1,6 +1,5 @@
-// Fails when a clone in .jscpd-baseline.json no longer occurs: a fixed clone must leave the
-// baseline, or its return would pass silently. New clones are failed by jscpd itself
-// (`--fail-on-new-clones` in the `clones` script); this checks only the stale direction.
+// Why: a fixed clone left in the baseline could pass silently if it returned; jscpd itself fails
+// new clones (`--fail-on-new-clones`), so this checks only the stale direction.
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +12,6 @@ const BASELINE = ".jscpd-baseline.json";
 
 type Fingerprints = Map<string, number>;
 
-/** The fingerprint counts of a jscpd baseline file (`{ "fingerprints": { <key>: <count> } }`). */
 export async function readFingerprints(path: string): Promise<Fingerprints> {
   const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
   if (typeof parsed !== "object" || parsed === null || !("fingerprints" in parsed)) {
@@ -31,10 +29,6 @@ export async function readFingerprints(path: string): Promise<Fingerprints> {
   return counts;
 }
 
-/**
- * Compares the committed baseline with the current one. Returns `key xN` for each baselined
- * occurrence that no longer occurs. Clones only in `now` are not reported here.
- */
 export async function staleClones(committedPath: string, currentPath: string): Promise<string[]> {
   const committed = await readFingerprints(committedPath);
   const now = await readFingerprints(currentPath);
@@ -50,7 +44,6 @@ async function main(): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "check-clones-"));
   try {
     const current = join(dir, "current-baseline.json");
-    // Rewrites a temporary baseline from this run; the committed file is only read.
     await execFileAsync("pnpm", [
       "exec",
       "jscpd",
