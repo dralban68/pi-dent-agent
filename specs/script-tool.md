@@ -330,6 +330,9 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   ([task-registry.md, task row](task-registry.md#task-row)): an inline call to the call's `code` text; a
   plugin call, to the file's content once the source resolution of [validation](#validation) has succeeded and
   before the run starts, so a call failing it leaves `code` empty.
+- Registering into a task registry that is not live fails the call with the tool error of
+  [task-registry.md, ownership](task-registry.md#ownership); the error's `details` carries
+  `code` `registry-not-live`.
 - In both foreground and background delivery, the run's stdout and stderr chunks MUST be appended
   to the row's progress projection as they arrive, in arrival order, and not one line per stream,
   with lines formed, and each entry built from its line's display text and cut, as

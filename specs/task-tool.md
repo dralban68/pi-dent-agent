@@ -38,13 +38,16 @@ and rejects a call whose arguments do not satisfy it ([task.md, task kinds](task
 registers no task row ([task.md, task kinds](task.md#task-kinds)), so a schema rejection is a tool error
 whose text is the host's.
 
-The checks the schema cannot express MUST reject the call as a tool error (`isError: true`),
-checked in this order, the first failure reported:
+The checks the schema cannot express MUST reject the call as a tool error (`isError: true`)
+whose `details` carries the `code` of its row, checked in this order, the first failure
+reported:
 
-- `taskId` provided when `action` is `"list"`.
-- `taskId` absent when `action` is `"read"`, `"kill"`, or `"wait"`.
-- `timeout` provided when `action` is not `"wait"`.
-- `taskId` naming no task owned by the invoking session.
+| Check                                                             | `details.code`      |
+| ----------------------------------------------------------------- | ------------------- |
+| `taskId` provided when `action` is `"list"`.                      | `invalid-arguments` |
+| `taskId` absent when `action` is `"read"`, `"kill"`, or `"wait"`. | `invalid-arguments` |
+| `timeout` provided when `action` is not `"wait"`.                 | `invalid-arguments` |
+| `taskId` naming no task owned by the invoking session.            | `task-not-found`    |
 
 ## 2. Operations {#operations}
 
@@ -82,7 +85,8 @@ Returns a point-in-time snapshot of `taskId`:
   and that file cannot be read, the call MUST return a tool error whose text is
   `cannot read the result file <resultPath>: <error>`, `<error>` being the `message` of the
   error the read threw, or that error converted to a string when it carries no string
-  `message`. Such a read MUST NOT `consume` the row.
+  `message`. The error's `details` carries `code` `result-unreadable` and `detail` the `<error>`
+  text. Such a read MUST NOT `consume` the row.
 - Every read that is not an error MUST carry `details` `{ action: "read", taskId, status, resultPath?, counts? }`,
   `counts` being the row's `counts` ([task-registry.md, task row](task-registry.md#task-row)), present
   only for an `extension` row that has them.
@@ -149,18 +153,18 @@ wait that is not an error MUST carry `details` `{ action: "wait", taskId, status
   begins. A row that is not `running` when the wait begins returns without waiting. When the
   deadline expires first, the call returns a tool error (`isError: true`) whose text is verbatim
   `Task <taskId> still running after <timeout>ms`, `<timeout>` being the wait's effective timeout
-  in milliseconds; the row is left as it was, unconsumed, its completion notification unaffected.
+  in milliseconds, and whose `details` carries `code` `timed-out`; the row is left as it was,
+  unconsumed, its completion notification unaffected.
 - A tool-call signal that aborts the call ends the wait; the call returns the host's abort
   result, and the row is left as a deadline expiry leaves it.
 
 ## 3. Specification gaps {#gaps}
 
-- The tool's error results carry no `details.code` yet ([specs/AGENTS.md](AGENTS.md)).
 - Whether the host, when it validates against the schema of [parameter schema](#parameter-schema), first coerces an
   argument to the type the schema names, and so whether a convertible value of the wrong type is
   admitted rather than rejected as a schema rejection, is the host's.
-- The error text returned for the tool errors of [tool registration surface](#registration), and the `details` those tool
-  errors carry, are unspecified.
+- The error text returned for the tool errors of [tool registration surface](#registration) is
+  unspecified, as are the `details` of the result the abort of [`wait`](#wait) returns.
 - The `renderResult` output other than the agent-directory substitution of
   [agent-tool.md, child session](agent-tool.md#child-session), is unspecified.
 - The wait deadline of [`wait`](#wait) uses a host timer; delays in servicing it, and in waking the
