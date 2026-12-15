@@ -14,12 +14,14 @@ body loads only on demand.
   the tool with `name` `Skill`, `label` `Skill`, and the parameter schema of [parameter schema](#parameter-schema),
   backed by the boot-snapshot skill catalog. A child session MUST register it when the skill
   catalog is non-empty and its tool cap includes `Skill` ([agent-tool.md, tools](agent-tool.md#tools)).
-- A session whose active tools include `Skill` MUST carry, appended to its system prompt after
-  a blank line, exactly `<available_skills>\n<lines>\n</available_skills>`, where `<lines>` is
+- A session whose active tools include `Skill` MUST carry in its system prompt exactly
+  `<available_skills>\n<lines>\n</available_skills>`, where `<lines>` is
   one `<key> — <description>` line per skill catalog entry ([skill.md, skill files](skill.md#skill-files)),
   `<key>` its catalog key (`name` or `namespace:name`), joined by `\n`. `—` is U+2014 with one
   space on each side. Each run of `\r\n`, `\r` or `\n` in a description is replaced by one
-  space. This is appended on every main-session turn and in a child session per
+  space. A main session carries it on every turn as the `available_skills` prompt section, whose
+  content is `<lines>` ([session-tool.md, main-session prompt sections](session-tool.md#prompt-sections));
+  a child session carries it appended after a blank line per
   [agent-tool.md, child session](agent-tool.md#child-session). A session without `Skill` MUST carry no injection.
 - A session MUST NOT expose the host's own skill store in its system prompt: on every
   main-session turn, whether or not the skill catalog is empty, pi-dent MUST clear the host's

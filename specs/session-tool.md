@@ -3,7 +3,7 @@
 This document specifies the `Session` tool: a read-only report on the invoking session — its
 identity, session kind and user-input availability, session file, model, the configured models,
 model guidance, billing, and usage — together with the session kind classification, environment
-variable, and system prompt mode line. Model strings and the inventory are owned by
+variable, system prompt mode line, and the main session's prompt sections. Model strings and the inventory are owned by
 [model-string.md](model-string.md); the billing report by [billing.md](billing.md); the usage
 figures by [task-ledger.md](task-ledger.md).
 
@@ -121,19 +121,44 @@ a user session and `"agent"` for an agent session:
 
 ### 3.2 System prompt mode line {#prompt-mode}
 
-Every session's system prompt MUST include its session mode line as its final part, joined to any
-preceding text by `"\n\n"`:
+Every session's system prompt MUST include its session mode line:
 
 | Session kind  | Mode line                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | user session  | `Session mode: user session (user input is available; run long-running or substantial tools with background: true and end your turn with no tool calls so you do not block user input — never call Task wait when you can simply end your turn, as notifications arrive automatically).`                                                                                                                |
 | agent session | `Session mode: agent session (no user input is available; do not ask the user questions or wait for user confirmation — complete the task autonomously or report blockers in your final response; never call Task wait when you can simply end your turn, as ending your turn with no tool calls pauses the session until background tasks finish and delivers their notifications in your next turn).` |
 
-For a main session, pi-dent MUST append the mode line on `before_agent_start`, after the skill
-catalog ([skill-tool.md, binding and catalog injection](skill-tool.md#binding)) and the plugin context blocks, in the
-order [plugin.md, plugin context](plugin.md#plugin-context) states. For a child session, the mode line is the final part of the
-child's system prompt ([agent-tool.md, child session](agent-tool.md#child-session)).
+For a main session, the mode line is the content of the `session_mode` prompt section
+([main-session prompt sections](#prompt-sections)). For a child session, the mode line is the final
+part of the child's system prompt, joined to any preceding text by `"\n\n"`
+([agent-tool.md, child session](agent-tool.md#child-session)).
+
+### 3.3 Main-session prompt sections {#prompt-sections}
+
+The host builds a session's system prompt from prompt options that every `before_agent_start`
+handler can change in place; among them is a map of custom sections, from a section name to its
+content. The host renders each custom section with non-empty content as `<name>\n<content>\n</name>`,
+after its own sections, and patches only the sections that changed since the previous request. A
+handler that instead returns a replacement system prompt makes that text the whole prompt for the
+rest of the run, and the host then renders no section, its own or another extension's.
+
+On every `before_agent_start` of a main session, pi-dent MUST:
+
+- write its contributions into the event's custom sections in place, removing each of the names below
+  and then setting, in the order listed, each whose content is non-empty;
+- return no replacement system prompt.
+
+| Section name       | Content                                                                                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `available_skills` | The skill catalog lines, when the active tools include `Skill` ([skill-tool.md, binding and catalog injection](skill-tool.md#binding)); otherwise none.   |
+| `plugins`          | The plugin context blocks ([plugin.md, plugin context](plugin.md#plugin-context)), joined by `"\n\n"`; none when no admitted plugin has a plugin context. |
+| `session_mode`     | The mode line of the session's kind ([system prompt mode line](#prompt-mode)); none when the kind is not yet known.                                       |
+
+A section with no content is absent from the prompt. The position of these sections relative to
+the host's own sections and to other extensions' sections is the host's.
 
 ## 4. Specification gaps {#gaps}
 
-None.
+- Another extension that returns a replacement system prompt from `before_agent_start` discards
+  the sections of [main-session prompt sections](#prompt-sections) for that run; pi-dent neither
+  detects nor reports it.
