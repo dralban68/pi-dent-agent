@@ -230,6 +230,7 @@ running.
 
 ## 8. Specification gaps {#gaps}
 
+- The `task registry is not live` failure ([ownership](#ownership)) carries no `code` yet ([specs/AGENTS.md](AGENTS.md)).
 - No rule removes an interrupted row that no `Task` `read`, `wait` or `kill` and no `resume` of its
   session file acts on, so the row can stay in the task tree widget for the session's whole life.
 - A host send into a child session can fail after it was accepted: the host's message call returns

@@ -155,6 +155,7 @@ wait that is not an error MUST carry `details` `{ action: "wait", taskId, status
 
 ## 3. Specification gaps {#gaps}
 
+- The tool's error results carry no `details.code` yet ([specs/AGENTS.md](AGENTS.md)).
 - Whether the host, when it validates against the schema of [parameter schema](#parameter-schema), first coerces an
   argument to the type the schema names, and so whether a convertible value of the wrong type is
   admitted rather than rejected as a schema rejection, is the host's.
