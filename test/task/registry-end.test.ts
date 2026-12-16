@@ -361,3 +361,26 @@ test("taskIds stay unique across registries", () => {
   }
   assert.equal(ids.size, 100);
 });
+
+test("a listener sees the rows a notification consumes as consumed, on settle and on adoption (specs/task-registry.md#registry-changes)", () => {
+  const { root, notify } = fixture();
+  const seen: boolean[] = [];
+  const settled = root.register({ kind: "script", cohort: "s", label: "s", background: true });
+  const unsubscribe = root.subscribe(() => seen.push(settled.consumed));
+  root.settle(settled, { status: "completed", result: "ok" });
+  assert.deepEqual(seen, [false, true], "settle, then the notification's consumption");
+  unsubscribe();
+
+  const agent = root.register({ kind: "agent", cohort: "a", label: "agent", background: true });
+  const child = new TaskRegistry(() => undefined);
+  root.attach(agent, child);
+  const orphan = child.register({ kind: "script", cohort: "o", label: "o", background: true });
+  child.settle(orphan, { status: "completed", result: "ok" });
+  assert.equal(orphan.consumed, false, "a child with no host leaves the row unconsumed");
+  const adopted: boolean[] = [];
+  root.subscribe(() => adopted.push(orphan.consumed));
+  child.end();
+  assert.equal(notify.length, 2);
+  assert.equal(adopted.at(-1), true, "the last change the adopter emits shows the row consumed");
+  assert.equal(adopted.at(0), false, "adoption, then the notification's consumption");
+});
