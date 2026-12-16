@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { HostSession } from "../../lib/host.ts";
 import { feedsAnnounced } from "../../lib/feeds.ts";
 import { AgentTaskRow, TaskRegistry } from "../../lib/registry.ts";
 import { startTaskFeed, taskFeedTasks } from "../../lib/task-feed.ts";
@@ -87,6 +91,7 @@ test("the payload carries every member of the task tree with every task field", 
     kind: "agent",
     background: true,
     status: "running",
+    consumed: false,
     orphan: false,
     startedAt: a.startedAt,
     detail: "anthropic/claude:high",
@@ -99,6 +104,7 @@ test("the payload carries every member of the task tree with every task field", 
     kind: "agent",
     background: true,
     status: "running",
+    consumed: false,
     orphan: false,
     startedAt: b.startedAt,
     detail: "",
@@ -107,6 +113,7 @@ test("the payload carries every member of the task tree with every task field", 
   });
   assert.equal(tcFeed?.kind, "script");
   assert.equal(tcFeed?.background, false);
+  assert.equal(tcFeed?.consumed, true, "a foreground task is consumed from registration");
   assert.equal(tdeepFeed?.kind, "bash");
   assert.deepEqual(td, {
     taskId: d.taskId,
@@ -114,6 +121,7 @@ test("the payload carries every member of the task tree with every task field", 
     kind: "bash",
     background: true,
     status: "interrupted",
+    consumed: false,
     orphan: true,
     startedAt: d.startedAt,
     settledAt: d.startedAt + 5000,
@@ -180,9 +188,11 @@ test("a settled task stays in the feed with its status and settledAt", () => {
   const task = must(lastPayload(calls).tasks[0]);
   assert.equal(task.status, "failed");
   assert.equal(task.settledAt, a.settledAt);
-  // Consuming changes no field of the feed: no set.
+  assert.equal(task.consumed, false);
+  // Consuming flips the task's consumed flag: one set.
   r.consume(a);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
+  assert.equal(must(lastPayload(calls).tasks[0]).consumed, true);
   feed.stop();
   assert.deepEqual(calls.at(-1), [TASK_WIDGET_ID, undefined]);
 });
@@ -321,5 +331,63 @@ test("an agent or script task carries its toolCalls; a bash or rebuilt task has 
   assert.equal(rec.calls.length, before + 2, "each change of a count sets the feed");
   assert.equal(counts().get(agent.taskId), 3);
   assert.equal(counts().get(script.taskId), 1);
+  feed.stop();
+});
+
+test("each task carries its consumed flag; consuming an interrupted agent row with a record sets the feed", () => {
+  const root = reg();
+  const rec = recorder();
+  const feed = startTaskFeed(root, rec.host);
+  const dir = mkdtempSync(join(tmpdir(), "task-feed-consumed-"));
+  try {
+    const fg = root.register({ kind: "bash", cohort: "c", label: "fg", background: false });
+    const interrupted = new AgentTaskRow({
+      taskId: "0000cafe",
+      cohort: "c",
+      label: "rebuilt",
+      background: true,
+      startedAt: 1,
+    });
+    interrupted.status = "interrupted";
+    interrupted.settledAt = 2;
+    interrupted.recordPath = join(dir, "0000cafe.task.json");
+    writeFileSync(interrupted.recordPath, "{}");
+    root.rebuild([interrupted]);
+
+    const flags = () => new Map(lastPayload(rec.calls).tasks.map((t) => [t.taskId, t.consumed]));
+    assert.deepEqual(
+      flags(),
+      new Map([
+        [fg.taskId, true],
+        [interrupted.taskId, false],
+      ]),
+    );
+
+    const before = rec.calls.length;
+    root.consume(interrupted);
+    assert.equal(rec.calls.length, before + 1, "consumption sets the feed once");
+    assert.equal(flags().get(interrupted.taskId), true);
+    assert.equal(lastPayload(rec.calls).tasks.length, 2, "a consumed row stays in the feed");
+    root.consume(interrupted);
+    assert.equal(rec.calls.length, before + 1, "a consume that changes nothing does not set it");
+  } finally {
+    feed.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("rows a completion notification consumes reach the feed as consumed", () => {
+  const notified: string[] = [];
+  const host = { notify: (m: string) => notified.push(m) } as unknown as HostSession;
+  const root = new TaskRegistry(() => host);
+  const rec = recorder();
+  const feed = startTaskFeed(root, rec.host);
+  const row = root.register({ kind: "script", cohort: "c", label: "s", background: true });
+  root.settle(row, { status: "completed", result: "done" });
+  assert.equal(notified.length, 1);
+  assert.equal(row.consumed, true);
+  const task = must(lastPayload(rec.calls).tasks.find((t) => t.taskId === row.taskId));
+  assert.equal(task.status, "completed");
+  assert.equal(task.consumed, true);
   feed.stop();
 });
