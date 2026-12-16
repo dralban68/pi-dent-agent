@@ -287,6 +287,8 @@ export class TaskRegistry {
     this.notifiedCohorts.add(cohort);
     // specs/task-record.md#lifecycle
     for (const row of notification.rows) row.consumed = true;
+    // specs/task-registry.md#registry-changes
+    this.emit();
   }
 
   /** Send `message` into the session's conversation; the failure when no host accepted it (specs/task-registry.md#cohorts). */

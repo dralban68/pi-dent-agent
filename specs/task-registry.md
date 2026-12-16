@@ -216,8 +216,9 @@ label ([task row](#task-row)); the completion and interrupted notifications use 
 ## 7. Registry changes {#registry-changes}
 
 A registry change is any `register`, `insert`, `settle`, `progress`, `amend`, `attach`, a `consume` that
-changes `consumed`, or adoption, and any registry change in an attached `children` task
-registry, recursively. Each listener MUST
+changes `consumed`, the consumption of the rows a completion notification lists
+([cohorts and completion notification](#cohorts)), or adoption, and any registry change in an
+attached `children` task registry, recursively. Each listener MUST
 be called synchronously once per registry change, after the change is applied. A throwing
 listener MUST NOT affect the operation or other listeners. Its exception MUST be reported as one
 `warning` through the reporter [cohorts and completion notification](#cohorts) gives the task

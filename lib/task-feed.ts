@@ -12,6 +12,7 @@ export interface TaskFeedTask {
   kind: string;
   background: boolean;
   status: string;
+  consumed: boolean;
   orphan: boolean;
   startedAt: number;
   settledAt?: number;
@@ -32,6 +33,7 @@ export function taskFeedTasks(registry: TaskRegistry): TaskFeedTask[] {
       kind: row.kind,
       background: row.background,
       status: row.status,
+      consumed: row.consumed,
       orphan: row.orphan,
       startedAt: row.startedAt,
       ...(row.settledAt === undefined ? {} : { settledAt: row.settledAt }),
