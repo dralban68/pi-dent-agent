@@ -225,7 +225,12 @@ them, and the recipients read the copies.
   MUST fail as a tool error with the text `attachments need a session folder: <message>`. When a
   copy fails, the call MUST fail as a
   tool error with the text `attachment "<entry>" could not be copied: <message>`, remove the
-  folder, and enqueue nothing.
+  folder, and enqueue nothing; when that removal fails too, the text continues with
+  `; removing <folder> failed: <message>`.
+- A call with no resolved recipient makes no copies. When a call that made copies enqueues no
+  message, because every recipient was rejected or a waited query failed before enqueuing, the
+  tool MUST remove the folder; a failed removal appends the line
+  `removing <folder> failed: <message>` to the result text.
 - One set of copies serves every recipient of the call. The copies are a snapshot: a later change
   to an original reaches no recipient.
 - The message's body is the `body`, a blank line, the line `Attachments:`, and one line
