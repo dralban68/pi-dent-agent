@@ -94,13 +94,13 @@ import {
 } from "./task-ledger-wiring.ts";
 import {
   makeAgentTool,
-  makeFleetTool,
   makePluginTool,
   makeSessionTool,
   makeSkillTool,
   makeTaskTool,
   CohortTracker,
 } from "./tools.ts";
+import { makeChildFleetTool } from "./fleet-tool.ts";
 import { makeScriptTool } from "./script-tool.ts";
 import { DEFAULT_TOOLS_ALLOW } from "./script-tool-types.ts";
 import { registerReadErrorHint } from "./output-file.ts";
@@ -1889,13 +1889,7 @@ export class DispatchEngine {
         makeMarkdownTool(markdownRuntime()),
       ];
       if (this.fleet)
-        childTools.push(
-          makeFleetTool({
-            fleet: this.fleet,
-            hostProvider: () => childHost,
-            extraEnv: childToolDeps.extraEnv,
-          }),
-        );
+        childTools.push(makeChildFleetTool(this.fleet, () => childHost, childToolDeps.extraEnv));
       if (plan.skills.length > 0) childTools.push(makeSkillTool(this.boot));
 
       const inheritedTools = availableInheritedTools(snapshot.extensions, loadOutcome.unavailable);

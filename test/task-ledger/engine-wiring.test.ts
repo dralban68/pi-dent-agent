@@ -22,7 +22,8 @@ import { readRecord } from "../../lib/task-record.ts";
 import { must } from "../support/must.ts";
 import { makeBashTool } from "../../lib/bash-tool.ts";
 import { FleetCoordinator } from "../../lib/fleet.ts";
-import { makeFleetTool, makeTaskTool } from "../../lib/tools.ts";
+import { makeTaskTool } from "../../lib/tools.ts";
+import { makeFleetTool } from "../../lib/fleet-tool.ts";
 import { openLedger, raw, tempDir } from "./support.ts";
 
 /**

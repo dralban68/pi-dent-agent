@@ -12,7 +12,7 @@ import { test } from "node:test";
 import type { BootSnapshot } from "../../lib/engine.ts";
 import { FleetCoordinator } from "../../lib/fleet.ts";
 import type { HostSession } from "../../lib/host.ts";
-import { makeFleetTool } from "../../lib/tools.ts";
+import { makeFleetTool } from "../../lib/fleet-tool.ts";
 
 /** The Fleet tool params these tests drive; `FleetToolParams`'s Static type is all-`unknown`, so a local shape is used. */
 type FleetCallParams = {

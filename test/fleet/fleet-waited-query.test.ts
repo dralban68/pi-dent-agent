@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import type { BootSnapshot } from "../../lib/engine.ts";
 import { FleetCoordinator } from "../../lib/fleet.ts";
 import type { HostSession } from "../../lib/host.ts";
-import { makeFleetTool } from "../../lib/tools.ts";
+import { makeFleetTool } from "../../lib/fleet-tool.ts";
 import { at, must } from "../support/must.ts";
 
 /**

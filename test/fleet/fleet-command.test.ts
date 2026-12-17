@@ -13,7 +13,7 @@ import {
   runFleetCommand,
 } from "../../lib/fleet-command.ts";
 import type { HostSession } from "../../lib/host.ts";
-import { makeFleetTool } from "../../lib/tools.ts";
+import { makeFleetTool } from "../../lib/fleet-tool.ts";
 
 /**
  * `/fleet` (specs/slash-commands.md#fleet): sibling sessions are the

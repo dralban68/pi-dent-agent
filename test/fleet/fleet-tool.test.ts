@@ -14,7 +14,7 @@ import {
   runFleetQuery,
 } from "../../lib/fleet.ts";
 import type { HostSession } from "../../lib/host.ts";
-import { fleetParameterSchema, makeFleetTool } from "../../lib/tools.ts";
+import { fleetParameterSchema, makeFleetTool } from "../../lib/fleet-tool.ts";
 import { at, must } from "../support/must.ts";
 
 function emptyBoot(cwd: string): BootSnapshot {
