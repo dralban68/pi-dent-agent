@@ -1889,7 +1889,13 @@ export class DispatchEngine {
         makeMarkdownTool(markdownRuntime()),
       ];
       if (this.fleet)
-        childTools.push(makeFleetTool({ fleet: this.fleet, hostProvider: () => childHost }));
+        childTools.push(
+          makeFleetTool({
+            fleet: this.fleet,
+            hostProvider: () => childHost,
+            extraEnv: childToolDeps.extraEnv,
+          }),
+        );
       if (plan.skills.length > 0) childTools.push(makeSkillTool(this.boot));
 
       const inheritedTools = availableInheritedTools(snapshot.extensions, loadOutcome.unavailable);
