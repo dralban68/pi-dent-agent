@@ -40,6 +40,7 @@ import {
   fleetListSession,
   formatFleetList,
 } from "./fleet.ts";
+import { shareFleetAttachments } from "./fleet-attachments.ts";
 import { fleetPromptTexts } from "./fleet-texts.ts";
 
 /**
@@ -187,6 +188,13 @@ export const fleetParameterSchema = Type.Object(
       Type.String({
         description:
           "Required for send and query (non-empty). The message text queued for the target session (or passed as task on a query).",
+      }),
+    ),
+    attachments: Type.Optional(
+      Type.Array(Type.String(), {
+        minItems: 1,
+        description:
+          "Files shared with the recipients, each a path, relative to the invoking session's cwd unless absolute ([attachments](#attachments)).",
       }),
     ),
     target: Type.Optional(
@@ -929,19 +937,22 @@ const FLEET_ALLOWED_FIELDS: Record<string, ReadonlySet<string>> = {
     "action",
     "subject",
     "body",
+    "attachments",
     "target",
     "targets",
     "broadcast",
     "deliver",
     "abort",
   ]),
-  query: new Set(["action", "subject", "body", "target"]),
+  query: new Set(["action", "subject", "body", "attachments", "target"]),
   status: new Set(["action", "messageId"]),
 };
 
 export interface FleetToolDeps {
   fleet: FleetCoordinator;
   hostProvider: () => HostSession | undefined;
+  // specs/agent-tool.md#child-session: the invoking session's environment overrides, as Bash sees them.
+  extraEnv?: () => Record<string, string> | undefined;
 }
 
 // oxlint-disable-next-line max-lines-per-function -- accepted size debt: Fleet tool definition
@@ -979,6 +990,13 @@ export function makeFleetTool(deps: FleetToolDeps) {
       const host = deps.hostProvider();
       const callerSessionId = ctx?.sessionManager?.getSessionId?.() ?? host?.sessionId();
       const callerCwd = ctx?.cwd ?? host?.cwd() ?? process.cwd();
+      const shareAttachments = (body: string) =>
+        shareFleetAttachments({
+          entries: params.attachments,
+          body,
+          cwd: callerCwd,
+          env: deps.extraEnv?.(),
+        });
       if (!callerSessionId && (action !== "list" || params.scope === "children")) {
         return textError(`no session ID for Fleet action "${action}"`);
       }
@@ -1045,6 +1063,10 @@ export function makeFleetTool(deps: FleetToolDeps) {
           return textError('abort: true is valid only with deliver: "steer"');
         }
         const abort = params.abort === true;
+        // specs/fleet-tool.md#attachments
+        if (params.attachments !== undefined && params.body.startsWith("/")) {
+          return textError("attachments are not valid with a slash-command body");
+        }
 
         const hasTarget = params.target !== undefined;
         const hasTargets = params.targets !== undefined;
@@ -1061,11 +1083,13 @@ export function makeFleetTool(deps: FleetToolDeps) {
           }
           const resolved = fleet.resolveRecipient(params.target, callerSessionId);
           if ("error" in resolved) return textError(resolved.error);
+          const unicast = shareAttachments(params.body);
+          if (!unicast.ok) return textError(unicast.error);
           const sent = fleet.enqueueSend({
             senderSessionId: callerSessionId,
             target: resolved.session,
             subject: params.subject,
-            body: params.body,
+            body: unicast.body,
             deliver,
             abort,
           });
@@ -1135,12 +1159,15 @@ export function makeFleetTool(deps: FleetToolDeps) {
           state: string;
           status: string;
         }> = [];
+        // specs/fleet-tool.md#attachments: one copy set serves every recipient.
+        const copied = shareAttachments(params.body);
+        if (!copied.ok) return textError(copied.error);
         for (const recipient of resolvedRecipients) {
           const sent = fleet.enqueueSend({
             senderSessionId: callerSessionId,
             target: recipient,
             subject: params.subject,
-            body: params.body,
+            body: copied.body,
             deliver,
             abort,
           });
@@ -1194,6 +1221,8 @@ export function makeFleetTool(deps: FleetToolDeps) {
         }
         const resolved = fleet.resolveRecipient(params.target, callerSessionId);
         if ("error" in resolved) return textError(resolved.error);
+        const shared = shareAttachments(params.body);
+        if (!shared.ok) return textError(shared.error);
         if (identity === "child") {
           // A child session's query waits for the reply (specs/fleet-tool.md#waited-query).
           let waited: ReturnType<FleetCoordinator["queryAndWait"]>;
@@ -1203,7 +1232,7 @@ export function makeFleetTool(deps: FleetToolDeps) {
               cwd: callerCwd,
               target: resolved.session,
               subject: params.subject,
-              body: params.body,
+              body: shared.body,
               signal,
             });
           } catch (error) {
@@ -1236,7 +1265,7 @@ export function makeFleetTool(deps: FleetToolDeps) {
           senderSessionId: callerSessionId,
           target: resolved.session,
           subject: params.subject,
-          body: params.body,
+          body: shared.body,
         });
         const text = `Fleet query ${queued.messageId} enqueued to ${queued.target} (correlationId: ${queued.correlationId}, target state: ${queued.state}). Do not poll for the reply — the target will deliver a followUp reply quoting correlationId ${queued.correlationId} when its child session settles.`;
         return {
