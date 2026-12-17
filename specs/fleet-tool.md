@@ -216,11 +216,14 @@ them, and the recipients read the copies.
   no agent directory ([agent-tool.md, child session](agent-tool.md#child-session)).
 - Each entry, after trimming, resolves against the invoking session's cwd unless absolute. An entry
   that does not name a regular file the invoking session can read fails the call as a tool error
-  with the text `attachment "<entry>" is not a readable file: <message>`, `<entry>` as given.
+  with the text `attachment "<entry>" is not a readable file: <message>`, `<entry>` as given;
+  `<message>` is `not a regular file` for an entry that exists but is not one.
 - After every other check passes and before any message is enqueued, the tool MUST copy the files
   into a new folder `fleet-attachments/<id>/` of the invoking session's agent directory, `<id>`
   being 8 lowercase hexadecimal digits that name no existing folder there. The copy of the entry at
-  1-based position `<i>` is named `<i>-<basename>`. When a copy fails, the call MUST fail as a
+  1-based position `<i>` is named `<i>-<basename>`. When the folder cannot be created, the call
+  MUST fail as a tool error with the text `attachments need a session folder: <message>`. When a
+  copy fails, the call MUST fail as a
   tool error with the text `attachment "<entry>" could not be copied: <message>`, remove the
   folder, and enqueue nothing.
 - One set of copies serves every recipient of the call. The copies are a snapshot: a later change
