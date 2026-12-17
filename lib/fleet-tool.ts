@@ -9,7 +9,11 @@ import {
   fleetListSession,
   formatFleetList,
 } from "./fleet.ts";
-import { shareFleetAttachments } from "./fleet-attachments.ts";
+import {
+  removeFleetAttachments,
+  shareFleetAttachments,
+  type FleetAttachmentShare,
+} from "./fleet-attachments.ts";
 import { fleetPromptTexts } from "./fleet-texts.ts";
 import { textError } from "./tool-common.ts";
 import { errorMessage } from "./util.ts";
@@ -51,7 +55,7 @@ export const fleetParameterSchema = Type.Object(
       Type.Array(Type.String(), {
         minItems: 1,
         description:
-          "Files shared with the recipients, each a path, relative to the invoking session's cwd unless absolute ([attachments](#attachments)).",
+          "For send and query: files shared with the recipients, each a path, relative to the invoking session's cwd unless absolute; Fleet copies them and lists the copies' paths in the message.",
       }),
     ),
     target: Type.Optional(
@@ -119,6 +123,13 @@ export interface FleetToolDeps {
   extraEnv?: () => Record<string, string> | undefined;
 }
 
+// specs/fleet-tool.md#attachments
+async function withoutAttachmentCopies(folder: string | undefined, text: string): Promise<string> {
+  if (folder === undefined) return text;
+  const failure = await removeFleetAttachments(folder);
+  return failure === undefined ? text : `${text}\n${failure}`;
+}
+
 // oxlint-disable-next-line max-lines-per-function -- accepted size debt: Fleet tool definition
 export function makeFleetTool(deps: FleetToolDeps) {
   return defineTool({
@@ -154,12 +165,13 @@ export function makeFleetTool(deps: FleetToolDeps) {
       const host = deps.hostProvider();
       const callerSessionId = ctx?.sessionManager?.getSessionId?.() ?? host?.sessionId();
       const callerCwd = ctx?.cwd ?? host?.cwd() ?? process.cwd();
-      const shareAttachments = (body: string) =>
+      const shareAttachments = (body: string, copy: boolean) =>
         shareFleetAttachments({
           entries: params.attachments,
           body,
           cwd: callerCwd,
           env: deps.extraEnv?.(),
+          copy,
         });
       if (!callerSessionId && (action !== "list" || params.scope === "children")) {
         return textError(`no session ID for Fleet action "${action}"`);
@@ -211,6 +223,10 @@ export function makeFleetTool(deps: FleetToolDeps) {
         if (typeof params.body !== "string" || params.body.trim() === "") {
           return textError('body is required and must be a non-empty string for action "send"');
         }
+        // specs/fleet-tool.md#attachments
+        if (params.attachments !== undefined && params.body.startsWith("/")) {
+          return textError("attachments are not valid with a slash-command body");
+        }
         if (params.subject !== undefined && typeof params.subject !== "string") {
           return textError("subject must be a string when provided");
         }
@@ -227,10 +243,6 @@ export function makeFleetTool(deps: FleetToolDeps) {
           return textError('abort: true is valid only with deliver: "steer"');
         }
         const abort = params.abort === true;
-        // specs/fleet-tool.md#attachments
-        if (params.attachments !== undefined && params.body.startsWith("/")) {
-          return textError("attachments are not valid with a slash-command body");
-        }
 
         const hasTarget = params.target !== undefined;
         const hasTargets = params.targets !== undefined;
@@ -247,7 +259,12 @@ export function makeFleetTool(deps: FleetToolDeps) {
           }
           const resolved = fleet.resolveRecipient(params.target, callerSessionId);
           if ("error" in resolved) return textError(resolved.error);
-          const unicast = shareAttachments(params.body);
+          let unicast: FleetAttachmentShare;
+          if (params.attachments === undefined) {
+            unicast = { ok: true, body: params.body };
+          } else {
+            unicast = await shareAttachments(params.body, true);
+          }
           if (!unicast.ok) return textError(unicast.error);
           const sent = fleet.enqueueSend({
             senderSessionId: callerSessionId,
@@ -257,10 +274,13 @@ export function makeFleetTool(deps: FleetToolDeps) {
             deliver,
             abort,
           });
-          const text =
+          let text =
             sent.status === "rejected"
               ? `Fleet send to ${sent.target} rejected (messageId ${sent.messageId}): ${sent.rejectionReason ?? "rejected"}`
               : `Fleet message ${sent.messageId} (${sent.status}) to ${sent.target} (target state: ${sent.state}, deliver: ${deliver}). Do not resend — poll Fleet status with messageId ${sent.messageId}.`;
+          if (sent.status === "rejected") {
+            text = await withoutAttachmentCopies(unicast.folder, text);
+          }
           return {
             content: [{ type: "text", text }],
             details: {
@@ -324,7 +344,12 @@ export function makeFleetTool(deps: FleetToolDeps) {
           status: string;
         }> = [];
         // specs/fleet-tool.md#attachments: one copy set serves every recipient.
-        const copied = shareAttachments(params.body);
+        let copied: FleetAttachmentShare;
+        if (params.attachments === undefined) {
+          copied = { ok: true, body: params.body };
+        } else {
+          copied = await shareAttachments(params.body, resolvedRecipients.length > 0);
+        }
         if (!copied.ok) return textError(copied.error);
         for (const recipient of resolvedRecipients) {
           const sent = fleet.enqueueSend({
@@ -358,10 +383,12 @@ export function makeFleetTool(deps: FleetToolDeps) {
           ),
           ...failed.map((f) => `failed target=${f.target}: ${f.error}`),
         ];
+        let text = lines.length > 0 ? lines.join("\n") : "(no recipients matched)";
+        if (recipients.length === 0) {
+          text = await withoutAttachmentCopies(copied.folder, text);
+        }
         return {
-          content: [
-            { type: "text", text: lines.length > 0 ? lines.join("\n") : "(no recipients matched)" },
-          ],
+          content: [{ type: "text", text }],
           details: {
             action: "send",
             deliver,
@@ -385,7 +412,12 @@ export function makeFleetTool(deps: FleetToolDeps) {
         }
         const resolved = fleet.resolveRecipient(params.target, callerSessionId);
         if ("error" in resolved) return textError(resolved.error);
-        const shared = shareAttachments(params.body);
+        let shared: FleetAttachmentShare;
+        if (params.attachments === undefined) {
+          shared = { ok: true, body: params.body };
+        } else {
+          shared = await shareAttachments(params.body, true);
+        }
         if (!shared.ok) return textError(shared.error);
         if (identity === "child") {
           // A child session's query waits for the reply (specs/fleet-tool.md#waited-query).
@@ -400,7 +432,12 @@ export function makeFleetTool(deps: FleetToolDeps) {
               signal,
             });
           } catch (error) {
-            return textError(`Fleet query failed: ${errorMessage(error)}`);
+            return textError(
+              await withoutAttachmentCopies(
+                shared.folder,
+                `Fleet query failed: ${errorMessage(error)}`,
+              ),
+            );
           }
           const headline = `Fleet query ${waited.messageId} to ${waited.target}`;
           try {
