@@ -19,7 +19,7 @@ import {
 } from "../../lib/engine.ts";
 import { FleetCoordinator, type FleetEndpoint } from "../../lib/fleet.ts";
 import type { HostSession } from "../../lib/host.ts";
-import { makeFleetTool } from "../../lib/tools.ts";
+import { makeFleetTool } from "../../lib/fleet-tool.ts";
 import { engineDeps } from "../support/engine-deps.ts";
 import { at, must } from "../support/must.ts";
 

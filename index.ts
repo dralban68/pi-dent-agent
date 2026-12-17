@@ -51,12 +51,12 @@ import { rebuildInterruptedTasks } from "./lib/task-rebuild.ts";
 import {
   AgentToolRegistry,
   CohortTracker,
-  makeFleetTool,
   makePluginTool,
   makeSessionTool,
   makeSkillTool,
   makeTaskTool,
 } from "./lib/tools.ts";
+import { makeFleetTool } from "./lib/fleet-tool.ts";
 import { makeScriptTool } from "./lib/script-tool.ts";
 import { DEFAULT_TOOLS_ALLOW } from "./lib/script-tool-types.ts";
 import { makeBashTool } from "./lib/bash-tool.ts";

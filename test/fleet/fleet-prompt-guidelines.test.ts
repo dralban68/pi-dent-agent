@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { type FleetToolDeps, makeFleetTool } from "../../lib/tools.ts";
+import { type FleetToolDeps, makeFleetTool } from "../../lib/fleet-tool.ts";
 
 const spec = readFileSync(new URL("../../specs/fleet-tool.md", import.meta.url), "utf8");
 
