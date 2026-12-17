@@ -314,6 +314,7 @@ interface QueuedQuery {
   correlationId: string;
   target: string;
   state: FleetTargetState;
+  status: "pending" | "delivered" | "rejected";
 }
 
 export class FleetCoordinator {
@@ -1020,6 +1021,7 @@ export class FleetCoordinator {
       correlationId,
       target: input.target.sessionId,
       state,
+      status: this.getMessageById(messageId)?.status ?? "pending",
     };
   }
 
@@ -1092,13 +1094,7 @@ export class FleetCoordinator {
       waiter.onAbort = onAbort;
       input.signal.addEventListener("abort", onAbort, { once: true });
     }
-    return {
-      messageId: queued.messageId,
-      correlationId,
-      target: queued.target,
-      state: queued.state,
-      reply,
-    };
+    return { ...queued, reply };
   }
 
   // specs/fleet-tool.md#waited-query

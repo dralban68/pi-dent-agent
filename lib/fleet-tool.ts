@@ -459,7 +459,11 @@ export function makeFleetTool(deps: FleetToolDeps) {
               },
             };
           } catch (error) {
-            return textError(`${headline} failed: ${errorMessage(error)}`);
+            const failure = `${headline} failed: ${errorMessage(error)}`;
+            if (waited.status === "rejected") {
+              return textError(await withoutAttachmentCopies(shared.folder, failure));
+            }
+            return textError(failure);
           }
         }
         const queued = fleet.enqueueQuery({
@@ -468,7 +472,10 @@ export function makeFleetTool(deps: FleetToolDeps) {
           subject: params.subject,
           body: shared.body,
         });
-        const text = `Fleet query ${queued.messageId} enqueued to ${queued.target} (correlationId: ${queued.correlationId}, target state: ${queued.state}). Do not poll for the reply — the target will deliver a followUp reply quoting correlationId ${queued.correlationId} when its child session settles.`;
+        let text = `Fleet query ${queued.messageId} enqueued to ${queued.target} (correlationId: ${queued.correlationId}, target state: ${queued.state}). Do not poll for the reply — the target will deliver a followUp reply quoting correlationId ${queued.correlationId} when its child session settles.`;
+        if (queued.status === "rejected") {
+          text = await withoutAttachmentCopies(shared.folder, text);
+        }
         return {
           content: [{ type: "text", text }],
           details: {
