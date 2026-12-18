@@ -14,20 +14,19 @@ The parameter schema is a JSON object schema with `type: "object"` and
 or `status`. All other fields are optional in the schema; each action accepts only its fields
 below, and every other action/field combination MUST be rejected as a tool error at execution time.
 
-| Field         | Type                                      | Actions         | Contract                                                                                                                                                                                                                                                      |
-| ------------- | ----------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `action`      | `"list" \| "send" \| "query" \| "status"` | all             | The sub-command to run.                                                                                                                                                                                                                                       |
-| `scope`       | `"children" \| "repo" \| "machine"`?      | `list`          | `machine` (default): every fleet session on this machine, across repositories. `repo`: the fleet sessions of the current Git repository only, worktrees shared. `children`: the live child sessions the invoking session dispatched ([action `list`](#list)). |
-| `format`      | `"compact" \| "full" \| "json"`?          | `list`          | `compact` (default): one line per session; `full`: recent turns per session; `json`: structured ([action `list`](#list)).                                                                                                                                     |
-| `subject`     | string?                                   | `send`, `query` | Short subject, carried in the message envelope ([delivery modes](#delivery-modes)).                                                                                                                                                                           |
-| `body`        | string?                                   | `send`, `query` | Required for `send` and `query` (non-empty after trimming). The message text queued for the target session (or passed as `task` on a `query`).                                                                                                                |
-| `attachments` | string[] (min 1)?                         | `send`, `query` | Files shared with the recipients, each a path, relative to the invoking session's cwd unless absolute ([attachments](#attachments)).                                                                                                                          |
-| `target`      | string?                                   | `send`, `query` | One target.                                                                                                                                                                                                                                                   |
-| `targets`     | string[] (min 1)?                         | `send`          | Several targets; resolved targets are deduplicated.                                                                                                                                                                                                           |
-| `broadcast`   | `"repo" \| "machine"`?                    | `send`          | Fan-out scope: the sessions a `list` of that scope returns, without the invoking session.                                                                                                                                                                     |
-| `deliver`     | delivery mode?                            | `send`          | `steer` or `followUp` ([delivery modes](#delivery-modes)). Default `followUp`.                                                                                                                                                                                |
-| `abort`       | boolean?                                  | `send`          | `true` is valid only with `deliver: "steer"`, else the call MUST be rejected as a tool error: abort the target's active turn before injecting. `false` (default) is a no-op with any delivery mode.                                                           |
-| `messageId`   | number?                                   | `status`        | Required for `status`, an integer. The id returned by a prior `send` or `query`. Only messages the caller sent are visible.                                                                                                                                   |
+| Field       | Type                                      | Actions         | Contract                                                                                                                                                                                                                                                      |
+| ----------- | ----------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `action`    | `"list" \| "send" \| "query" \| "status"` | all             | The sub-command to run.                                                                                                                                                                                                                                       |
+| `scope`     | `"children" \| "repo" \| "machine"`?      | `list`          | `machine` (default): every fleet session on this machine, across repositories. `repo`: the fleet sessions of the current Git repository only, worktrees shared. `children`: the live child sessions the invoking session dispatched ([action `list`](#list)). |
+| `format`    | `"compact" \| "full" \| "json"`?          | `list`          | `compact` (default): one line per session; `full`: recent turns per session; `json`: structured ([action `list`](#list)).                                                                                                                                     |
+| `subject`   | string?                                   | `send`, `query` | Short subject, carried in the message envelope ([delivery modes](#delivery-modes)).                                                                                                                                                                           |
+| `body`      | string?                                   | `send`, `query` | Required for `send` and `query` (non-empty after trimming). The message text queued for the target session (or passed as `task` on a `query`).                                                                                                                |
+| `target`    | string?                                   | `send`, `query` | One target.                                                                                                                                                                                                                                                   |
+| `targets`   | string[] (min 1)?                         | `send`          | Several targets; resolved targets are deduplicated.                                                                                                                                                                                                           |
+| `broadcast` | `"repo" \| "machine"`?                    | `send`          | Fan-out scope: the sessions a `list` of that scope returns, without the invoking session.                                                                                                                                                                     |
+| `deliver`   | delivery mode?                            | `send`          | `steer` or `followUp` ([delivery modes](#delivery-modes)). Default `followUp`.                                                                                                                                                                                |
+| `abort`     | boolean?                                  | `send`          | `true` is valid only with `deliver: "steer"`, else the call MUST be rejected as a tool error: abort the target's active turn before injecting. `false` (default) is a no-op with any delivery mode.                                                           |
+| `messageId` | number?                                   | `status`        | Required for `status`, an integer. The id returned by a prior `send` or `query`. Only messages the caller sent are visible.                                                                                                                                   |
 
 The session ID of the invoking session ([task.md, host terms](task.md#host-terms)) is the sender of
 the call's messages. A `Fleet` call other than `list` MUST fail as a tool error, checked in this
@@ -70,11 +69,11 @@ arguments' property order, rejecting the first invalid field with
 `field "<field>" is not valid for action "<action>"`. It MUST then check the invoking session's
 identity as above, then the action-specific checks in this order, reporting the first failure:
 
-| Action   | Check order                                                                                                                                                                                | Error text for a failed check                                                                                                                                                                                                                                                                   |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `send`   | Non-empty `body`; no `attachments` with a `/` body; `abort` with delivery mode; exactly one target mode; target validation and resolution above; attachments ([attachments](#attachments)) | `body is required and must be a non-empty string for action "send"`; `attachments are not valid with a slash-command body`; `abort: true is valid only with deliver: "steer"`; `send requires exactly one recipient mode: target, targets, or broadcast`; target error above; attachment errors |
-| `query`  | Non-empty `body`; non-empty `target`; target resolution above; attachments ([attachments](#attachments))                                                                                   | `body is required and must be a non-empty string for action "query"`; `target must be a non-empty string`; resolution error above; attachment errors                                                                                                                                            |
-| `status` | Present integer `messageId`                                                                                                                                                                | `messageId is required and must be an integer for action "status"`                                                                                                                                                                                                                              |
+| Action   | Check order                                                                                                   | Error text for a failed check                                                                                                                                                                                         |
+| -------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `send`   | Non-empty `body`; `abort` with delivery mode; exactly one target mode; target validation and resolution above | `body is required and must be a non-empty string for action "send"`; `abort: true is valid only with deliver: "steer"`; `send requires exactly one recipient mode: target, targets, or broadcast`; target error above |
+| `query`  | Non-empty `body`; non-empty `target`; target resolution above                                                 | `body is required and must be a non-empty string for action "query"`; `target must be a non-empty string`; resolution error above                                                                                     |
+| `status` | Present integer `messageId`                                                                                   | `messageId is required and must be an integer for action "status"`                                                                                                                                                    |
 
 ## 2. Action `list` {#list}
 
@@ -205,39 +204,6 @@ attempt delivers.
   commands apply to the child session; its plugin commands render against the catalog of the boot
   window that runs the child, which is the dispatching session's. The dispatch's wait for such a
   turn, and what a Fleet abort does to it, follow [agent-tool.md, child session](agent-tool.md#child-session).
-
-### 3.3 Attachments {#attachments}
-
-`attachments` shares files with the recipients of a `send` or `query`, by path: Fleet copies
-them, and the recipients read the copies.
-
-- With `attachments`, the call MUST fail as a tool error with the text
-  `attachments need a session folder: PI_DENT_SESSION_DIR is not set` when the invoking session has
-  no agent directory ([agent-tool.md, child session](agent-tool.md#child-session)).
-- Each entry, after trimming, resolves against the invoking session's cwd unless absolute. An entry
-  that does not name a regular file the invoking session can read fails the call as a tool error
-  with the text `attachment "<entry>" is not a readable file: <message>`, `<entry>` as given;
-  `<message>` is `not a regular file` for an entry that exists but is not one.
-- After every other check passes and before any message is enqueued, the tool MUST copy the files
-  into a new folder `fleet-attachments/<id>/` of the invoking session's agent directory, `<id>`
-  being 8 lowercase hexadecimal digits that name no existing folder there. The copy of the entry at
-  1-based position `<i>` is named `<i>-<basename>`. When the folder cannot be created, the call
-  MUST fail as a tool error with the text `attachments need a session folder: <message>`. When a
-  copy fails, the call MUST fail as a
-  tool error with the text `attachment "<entry>" could not be copied: <message>`, remove the
-  folder, and enqueue nothing; when that removal fails too, the text continues with
-  `; removing <folder> failed: <message>`.
-- A call with no resolved recipient makes no copies. When a call that made copies enqueues no
-  message, because every recipient was rejected or a waited query failed before enqueuing, the
-  tool MUST remove the folder; a failed removal appends the line
-  `removing <folder> failed: <message>` to the result text.
-- One set of copies serves every recipient of the call. The copies are a snapshot: a later change
-  to an original reaches no recipient.
-- The message's body is the `body`, a blank line, the line `Attachments:`, and one line
-  `- <absolute path of the copy>` per entry, in entry order. That body is what the envelope
-  ([delivery modes](#delivery-modes)) carries and what a `query` passes as `task`.
-- The copies live as long as the invoking session's agent directory
-  ([agent-tool.md, retention sweep](agent-tool.md#retention-sweep)).
 
 ## 4. Action `query` {#query}
 
@@ -376,7 +342,7 @@ guideline each, in order:
 
 ```text
 Change files, run commands, and dispatch agents only in your working folder (your cwd and its worktrees); reading a file outside it, such as a screenshot or a log the user names, is allowed. Never change files or Git state in another session's folder or another repository, even when a task names the path.
-To share files with another session, pass their paths as `Fleet` `attachments` on `send` or `query`; read files another session attached with `read`.
+To share a file with another session, send its absolute path; when the file may change or disappear (temp, clipboard), copy it under your `$TMPDIR` first and send the copy's path. Read files another session names with `read`.
 For work outside your working folder, `Fleet` `list` the sessions and `send` the work to the session whose cwd owns that folder, or `query` it to ask; when no session owns it, ask the user.
 Before changing files or Git state that other sessions may share, `Fleet` `list` the sessions of this repository and coordinate with those whose work overlaps.
 ```
