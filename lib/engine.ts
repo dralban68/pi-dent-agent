@@ -1888,8 +1888,7 @@ export class DispatchEngine {
         // specs/agent-tool.md#tools, pi-dent-markdown markdown-tool.md#registration
         makeMarkdownTool(markdownRuntime()),
       ];
-      if (this.fleet)
-        childTools.push(makeChildFleetTool(this.fleet, () => childHost, childToolDeps.extraEnv));
+      if (this.fleet) childTools.push(makeChildFleetTool(this.fleet, () => childHost));
       if (plan.skills.length > 0) childTools.push(makeSkillTool(this.boot));
 
       const inheritedTools = availableInheritedTools(snapshot.extensions, loadOutcome.unavailable);

@@ -151,13 +151,13 @@
     {
       "files": ["lib/engine.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 2263, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 2261, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
       "files": ["lib/fleet.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 1715, "skipBlankLines": true, "skipComments": true }]
+        "max-lines": ["error", { "max": 1712, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
