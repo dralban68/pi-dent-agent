@@ -135,7 +135,13 @@ payload cap is 262,144 bytes.
 ### 4.2 Tool functions {#tool-functions}
 
 - This section binds the tools of a plugin UI call unless a run override ([extension event seam](#extension-event-seam)) supplies a
-  replacement `tools` object.
+  replacement `tools` object. Either way, [disabled tools](config-file.md#disabled-tools) apply to
+  the final binding: a disabled name MUST NOT be among its bound names, MUST be bound as the
+  unavailable rejection below, MUST be rejected with that rejection by its call dispatcher and by
+  a late MCP lookup, and its declaration (the `readonly <Name>:` member line in the form of
+  [script-tool.md, tool declarations](script-tool.md#tool-declarations), with the doc-comment
+  line directly before it) MUST be removed from `dent.toolTypes()`. The run override's
+  `sessionToolNames` MUST NOT name a disabled tool.
 - A plugin UI call MUST bind two sets of callable tools, each filtered by `script.tools.allow`
   ([script-tool.md, configuration](script-tool.md#configuration)) and the object-schema check
   ([script-tool.md, bound tools](script-tool.md#bound-tools)), with `Script`, `AskUserQuestion`,
@@ -167,7 +173,9 @@ payload cap is 262,144 bytes.
   On invocation, the call MUST wait for the host to register that name before applying the same
   eligibility, validation, and execution rules as for a bound tool. A name excluded by
   `script.tools.allow` or [disabled tools](config-file.md#disabled-tools) MUST reject without waiting
-  as the unavailable rejection above states. The host and proxy registration
+  as the unavailable rejection above states. A disabled tool also cannot run as a nested call of a
+  proxied tool: the proxy session excludes it and blocks its call
+  ([config-file.md, disabled tools](config-file.md#disabled-tools)). The host and proxy registration
   waits share one 12,000 ms deadline from invocation. Cancelling the call MUST stop the wait.
   While the host registration wait runs, the call MUST probe the status of its owning server — the
   server `/mcp` names for that tool ([tool proxy](#tool-proxy)) — through the proxy session's

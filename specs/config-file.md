@@ -85,19 +85,34 @@ An entry matches the exact, case-sensitive registered tool name, including a pi 
 pi-dent tool, or a tool from another extension. Entries are not trimmed or expanded as patterns.
 Duplicate names have the same effect as one entry.
 
-- At session start pi-dent MUST remove disabled names from the active tools, after its other
-  session-start tool selection. Before a model run, pi-dent MUST remove disabled names from the
-  tool selection available to its `before_agent_start` handler, including in an Agent child.
-- When the host emits a `tool_call` event for a disabled name in the main session or an Agent
-  child, pi-dent MUST block execution with `Tool <name> is disabled by tools.disabled.` where
-  `<name>` is the tool name as a JSON string.
-- The tool cap of an Agent dispatch, including a Fleet query child, MUST exclude disabled names,
-  even if they are active at dispatch or supplied through an extension. Neither of the child's
-  active-tool resets can restore them.
-- A `Script` call MUST exclude disabled names from its bound tools regardless of
-  `script.tools.allow`. Pi-dent's plugin UI tool bindings MUST treat disabled names as unavailable,
-  including names that would otherwise wait for late MCP registration. Its tool proxy MUST NOT
-  activate a disabled name to execute it.
+A disabled tool stays excluded for the whole session: no later activation, by pi-dent, the host
+or another extension, may declare it to the model or execute it, except as the main-session gap
+below allows.
+
+- **Sessions pi-dent creates.** An Agent child session and the plugin UI tool proxy session
+  ([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) MUST pass every disabled name to the
+  host's tool exclusion when the session is created, so that the host never registers, activates,
+  declares or executes a tool of that name in that session.
+- **Main session.** pi-dent does not create the main session and cannot exclude a tool from its
+  registry. At session start pi-dent MUST remove disabled names from the active tools, after its
+  other session-start tool selection, and before every model run it MUST remove them from the
+  active tools and the run's tool selection. Every tool pi-dent registers in the main session MUST
+  carry the host's loadout hook, which the host calls each time it applies an active-tool set
+  (including an activation during a run, such as by the host's `tool_search` or another
+  extension); the hook MUST hide the declaration of every active disabled tool from model requests
+  and the system prompt.
+- **Calls.** When the host emits a `tool_call` event for a disabled name in the main session, an
+  Agent child or the tool proxy session, including a nested call another tool makes through the
+  host's tool execution, pi-dent MUST block it with `Tool <name> is disabled by tools.disabled.`
+  where `<name>` is the tool name as a JSON string.
+- **Tool caps.** The tool cap of an Agent dispatch, including a Fleet query child, MUST exclude
+  disabled names, even if they are active at dispatch or supplied through an extension.
+- **Bound tools.** A `Script` call MUST exclude disabled names from its bound tools regardless of
+  `script.tools.allow`. A plugin UI call MUST treat disabled names as unavailable, in the tools
+  pi-dent binds and in the replacement tools of a run override alike
+  ([plugin-ui.md, tool functions](plugin-ui.md#tool-functions)), including names that would
+  otherwise wait for late MCP registration. The tool proxy MUST reject a disabled name before it
+  activates or executes anything.
 - At main-session start, pi-dent MUST compare the disabled names with all tool names registered
   in the host at the check, including inactive ones. If any do not match, pi-dent MUST issue a
   single warning `pi-dent: <file>: tools.disabled: no registered tool named <names>` through
@@ -192,3 +207,8 @@ String values in a layer can contain placeholders of the form `${token}`. The to
 
 - Configuration-key diagnostic wording is open: any wording that names the file path selected by
   [attribution](#attribution) and the affected key is allowed.
+- [Disabled tools](#disabled-tools) in the main session: the host offers an extension no way to
+  exclude a tool from a session it did not create. While no tool pi-dent registers is active, a
+  disabled tool activated during a run is declared to the model until the next run starts; and the
+  text of host tools that list other tools (the result of `tool_search`, the description of
+  `codemode`) can name a disabled tool. A call to it is still blocked.
