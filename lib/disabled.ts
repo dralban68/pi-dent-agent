@@ -94,11 +94,13 @@ export function exactExclusions(disabled: ReadonlySet<string> | undefined): stri
 
 // specs/config-file.md#disabled-tools
 export function childDisabledTools(config: BootConfig): {
+  names: ReadonlySet<string>;
   enforce: (pi: ExtensionAPI) => void;
   exclusions: string[];
 } {
   const disabled = parseDisabledTools(config).names;
   return {
+    names: disabled,
     enforce: (pi) => enforceDisabledTools(pi, disabled),
     exclusions: exactExclusions(disabled),
   };

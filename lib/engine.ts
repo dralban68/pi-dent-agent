@@ -1874,6 +1874,7 @@ export class DispatchEngine {
           catalog: this.liveCatalog,
           ...childToolDeps,
           toolsAllow: () => parseScript(this.boot.config).toolsAllow ?? DEFAULT_TOOLS_ALLOW,
+          disabledTools: childDisabledTools(this.boot.config).names,
         }),
         // specs/agent-tool.md#tools
         makeSearchTool({
@@ -1924,8 +1925,6 @@ export class DispatchEngine {
       // specs/agent-tool.md#tools. Why: the SDK keeps an MCP tool callable without the allowlist naming it.
       const excludedToolNames = MCP_RESOURCE_TOOL_NAMES.filter((name) => !cap.includes(name));
       if (!cap.some((name) => name.startsWith("mcp__"))) excludedToolNames.push("mcp__*");
-      // specs/config-file.md#disabled-tools
-      excludedToolNames.push(...childDisabledTools(this.boot.config).exclusions);
       // specs/agent-tool.md#model-thinking
       const sessionOptions: CreateAgentSessionOptions = {
         cwd: plan.cwd,
@@ -1933,7 +1932,8 @@ export class DispatchEngine {
         model: plan.model,
         ...(plan.runLevel === undefined ? {} : { thinkingLevel: plan.runLevel }),
         tools: cap,
-        excludeTools: excludedToolNames,
+        // specs/config-file.md#disabled-tools
+        excludeTools: [...excludedToolNames, ...childDisabledTools(this.boot.config).exclusions],
         customTools: childTools,
         resourceLoader: loader,
         sessionManager: manager,

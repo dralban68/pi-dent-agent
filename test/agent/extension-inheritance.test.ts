@@ -1262,6 +1262,62 @@ test("disabled entries write* and * leave a child's write and read in place", as
   assert.deepEqual(declared, [["Agent", "read", "write"]]);
 });
 
+// specs/config-file.md#disabled-tools: the SDK reads the child's allowlist entry `lookup*` as a
+// pattern and registers the disabled deferred `lookup*old`; the child Script still never binds it.
+test("a child Script neither binds nor declares a disabled tool a literal-star cap entry admits", async () => {
+  const root = newRoot();
+  const out = join(root, "script-tools.json");
+  const extension = writeExtension(
+    root,
+    "stars.mjs",
+    `export default function (pi) {
+  for (const [name, exposure] of [["lookup*", "direct"], ["lookup*old", "deferred"]]) {
+    pi.registerTool({
+      name,
+      label: name,
+      description: name + " probe",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+      exposure,
+      async execute() {
+        return { content: [{ type: "text", text: name + " ran" }], details: {} };
+      },
+    });
+  }
+}
+`,
+  );
+  const code = [
+    'import { writeFileSync } from "node:fs";',
+    `writeFileSync(${JSON.stringify(out)}, JSON.stringify({ keys: Object.keys(tools), types: dent.toolTypes() }));`,
+    'export default "ok";',
+  ].join("\n");
+  faux.setResponses([
+    () => fauxAssistantMessage([fauxToolCall("Script", { code })], { stopReason: "toolUse" }),
+    () => fauxAssistantMessage("done"),
+  ]);
+  const base = boot().config;
+  const config = { ...base, merged: { ...base.merged, tools: { disabled: ["lookup*old"] } } };
+  const result = await dispatchWith(
+    root,
+    {
+      allTools: [
+        { name: "lookup*", sourceInfo: { path: extension } },
+        { name: "lookup*old", sourceInfo: { path: extension } },
+      ],
+      activeTools: ["Agent", "Script", "lookup*"],
+    },
+    {},
+    { config },
+  );
+  assert.equal(textOf(result), "done");
+  assert.deepEqual(toolResults(result), [["Script", false]]);
+  const seen = JSON.parse(readFileSync(out, "utf8")) as { keys: string[]; types: string };
+  assert.ok(seen.keys.includes("lookup*"), "the active literal-star tool stays bound");
+  assert.equal(seen.keys.includes("lookup*old"), false);
+  assert.ok(seen.types.includes('readonly "lookup*":'));
+  assert.equal(seen.types.includes("lookup*old"), false);
+});
+
 // specs/config-file.md#disabled-tools and specs/fleet-tool.md#query
 test("a Fleet query child never gets a disabled read-only tool and keeps the others", async () => {
   const root = newRoot();
