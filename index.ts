@@ -774,7 +774,7 @@ export default function (pi: ExtensionAPI) {
     step("cancelling plugin UI calls", () => pluginUi.cancelAll("Session ended"));
     await stepAsync("disposing the plugin UI tool proxy", () => pluginUi.disposeProxy());
     // specs/search-tool.md#coverage
-    step("stopping Search", () => search.stop());
+    step("stopping SessionSearch", () => search.stop());
     const sid = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
     if (sid) {
       window.activeSessions.delete(sid);

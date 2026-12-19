@@ -1,5 +1,5 @@
 /**
- * The evaluation engine of the `Search` tool (specs/search-tool.md): covering a
+ * The evaluation engine of the `SessionSearch` tool (specs/search-tool.md): covering a
  * call's sessions by catch-up or by a direct read (specs/search-tool.md#coverage), the candidates
  * and the call's order (specs/search-tool.md#candidates and specs/search-tool.md#evaluation), matching (specs/search-tool.md#matching) with a
  * regular expression evaluated in a worker thread, evaluation (specs/search-tool.md#evaluation), and
@@ -44,7 +44,7 @@ import {
 import { isPlainObject } from "./util.ts";
 
 /** The tool name (specs/search-tool.md#registration); the own-calls rule of specs/search-tool.md#candidates names it exactly. */
-const SEARCH_TOOL_NAME = "Search";
+const SEARCH_TOOL_NAME = "SessionSearch";
 
 /** The default `find` limit (specs/search-tool.md#parameter-schema). */
 const FIND_LIMIT = 20;
@@ -369,7 +369,7 @@ export function isAborted(call: Call): boolean {
 }
 
 export function abortedResult(): ToolResult {
-  return textError("Search aborted");
+  return textError("SessionSearch aborted");
 }
 
 export function note(call: Call, event: SearchProgress): void {
@@ -2113,7 +2113,7 @@ async function prepareSlot(call: Call, slot: Slot, query: Query | undefined): Pr
   if (slot.narrowedOut) return { kind: "skip" };
   if (!filterSlot(call, slot)) return { kind: "skip" };
   const wantedTool = settings.tool === undefined ? undefined : asciiLower(settings.tool);
-  if (slot.tool === "search" && wantedTool !== "search") {
+  if (slot.tool === "sessionsearch" && wantedTool !== "sessionsearch") {
     const read = itemOf(call, slot);
     if (read === undefined || "stale" in read) return staleOf(call, slot);
     if (read.item.label === SEARCH_TOOL_NAME) return { kind: "skip" };
@@ -2321,7 +2321,7 @@ interface MergeEntry {
 }
 
 /** Evaluate the call's hits in the call's order (specs/search-tool.md#evaluation). */
-// oxlint-disable-next-line max-lines-per-function -- accepted size debt: Search hit evaluation
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: SessionSearch hit evaluation
 export async function evaluate(call: Call): Promise<FindEvaluation> {
   const newest = call.settings.order === "newest";
   const limit = call.settings.limit ?? FIND_LIMIT;

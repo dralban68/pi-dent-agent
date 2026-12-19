@@ -276,7 +276,7 @@ test("a call stopped by its budget names the last decided item, and every hit up
   assert.deepEqual(hitAddresses(outcome), ["self:u3", "self:u2", "self:u1"]);
   assert.equal(
     outcome.lines.at(-1),
-    'Search stopped after 5000 ms at self:u1: every hit of the searched sessions up to there is shown. Continue with after: "self:u1"',
+    'SessionSearch stopped after 5000 ms at self:u1: every hit of the searched sessions up to there is shown. Continue with after: "self:u1"',
   );
   // Continuing from an earlier item of the run returns the rest.
   h.hook(undefined);
@@ -303,7 +303,7 @@ test("a call stopped before any item was examined has no stop item", async () =>
   assert.deepEqual(hitAddresses(outcome), []);
   assert.equal(
     outcome.lines.at(-1),
-    "Search stopped after 5000 ms before any item was examined. Repeat the call.",
+    "SessionSearch stopped after 5000 ms before any item was examined. Repeat the call.",
   );
 });
 
@@ -370,7 +370,7 @@ test("a window the budget ends keeps the items its evaluation decided", async ()
     "1 hits, oldest first",
     shown[1],
     `${unmatched} items were not matched: the pattern ran over 1000 ms on each. Simplify the pattern.`,
-    `Search stopped after 5000 ms at ${String(next)}: every hit of the searched sessions up to there is shown. Continue with after: "${String(next)}"`,
+    `SessionSearch stopped after 5000 ms at ${String(next)}: every hit of the searched sessions up to there is shown. Continue with after: "${String(next)}"`,
   ]);
 });
 
@@ -387,7 +387,7 @@ test("a stopped call without the index says a session is too large to read", asy
   assert.deepEqual(hitAddresses(outcome), []);
   assert.equal(
     outcome.lines.at(-1),
-    "Search stopped after 5000 ms before any item was examined: a session is too large to read without the search index.",
+    "SessionSearch stopped after 5000 ms before any item was examined: a session is too large to read without the search index.",
   );
 });
 
@@ -417,7 +417,7 @@ test("a stop with no stop item while a session other than after is uncovered", a
   // generic stop line and the uncovered-sessions line are both present (specs/search-tool.md#result).
   assert.deepEqual(outcome.lines, [
     "(no hits)",
-    "Search stopped after 5000 ms before any item was examined. Repeat the call.",
+    "SessionSearch stopped after 5000 ms before any item was examined. Repeat the call.",
     "1 of 2 sessions are not indexed yet and were not searched; indexing continues in the background. Repeat the call later, without after, to include them.",
   ]);
 });
@@ -823,7 +823,7 @@ test("an uncovered after session has its own stopped line, without the uncovered
   assert.equal(outcome.details.uncovered, 2, outcome.text);
   assert.deepEqual(outcome.lines, [
     "(no hits)",
-    "Search stopped after 5000 ms: the session of after is not indexed yet. Repeat the call later.",
+    "SessionSearch stopped after 5000 ms: the session of after is not indexed yet. Repeat the call later.",
   ]);
 });
 
@@ -850,7 +850,7 @@ test("an uncovered after session with an unusable index reports the index, not t
   // the sessions it could not search (specs/search-tool.md#result).
   assert.deepEqual(outcome.lines, [
     "(no hits)",
-    "Search stopped after 5000 ms before any item was examined: a session is too large to read without the search index.",
+    "SessionSearch stopped after 5000 ms before any item was examined: a session is too large to read without the search index.",
     "2 of 2 sessions were not searched: the search index is unavailable (unsupported index version 7). Narrow the scope.",
   ]);
 });

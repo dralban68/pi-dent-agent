@@ -93,7 +93,7 @@ for (const flags of [undefined, ["--input-type=module"]]) {
     assert.notDeepEqual(readdirSync(join(root, "session", "tmp", "jiti")), []);
   });
 
-  test(`the Search regex worker matches under node_modules ${mode}`, async () => {
+  test(`the SessionSearch regex worker matches under node_modules ${mode}`, async () => {
     const result = await runInstalled(
       `
     const s = await load("test/search-tool/support.ts");

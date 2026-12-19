@@ -14,7 +14,7 @@ import type { SearchHost } from "../../lib/search-tool.ts";
 
 /**
  * specs/search-tool.md#abort: an aborted call ends within 1000 ms as the
- * tool error `Search aborted`, including while one regular expression is being
+ * tool error `SessionSearch aborted`, including while one regular expression is being
  * evaluated on one item, and it starts no continuation of catch-up.
  */
 
@@ -55,7 +55,7 @@ test("a signal that aborted before the call ends every action at once", async ()
   ]) {
     const outcome = await h.call(made.host, params, controller.signal);
     assert.equal(outcome.isError, true, JSON.stringify(params));
-    assert.equal(outcome.text, "Search aborted");
+    assert.equal(outcome.text, "SessionSearch aborted");
     assert.equal(outcome.elapsed < 1000, true);
   }
 });
@@ -69,7 +69,7 @@ test("an abort during the evaluation of a find returns the abort error", async (
   });
   const outcome = await h.call(made.host, { action: "find", query: "alpha" }, controller.signal);
   assert.equal(outcome.isError, true);
-  assert.equal(outcome.text, "Search aborted");
+  assert.equal(outcome.text, "SessionSearch aborted");
   assert.equal(outcome.elapsed < 1000, true);
 });
 
@@ -95,7 +95,7 @@ test("an abort stops a regular expression that backtracks without end", async ()
     controller.signal,
   );
   assert.equal(outcome.isError, true);
-  assert.equal(outcome.text, "Search aborted");
+  assert.equal(outcome.text, "SessionSearch aborted");
   assert.equal(outcome.elapsed < 1000, true, `took ${outcome.elapsed} ms`);
 });
 
@@ -131,7 +131,7 @@ test("the end of the budget stops a regular expression that backtracks without e
   assert.equal(outcome.details.stopped, true);
   assert.deepEqual(outcome.lines, [
     "(no hits)",
-    "Search stopped after 5000 ms before any item was examined. Repeat the call.",
+    "SessionSearch stopped after 5000 ms before any item was examined. Repeat the call.",
   ]);
   assert.equal(outcome.elapsed < 1000, true, `took ${outcome.elapsed} ms`);
 });
@@ -145,7 +145,7 @@ test("an abort during a sessions call ends it while its previews are read", asyn
   });
   const outcome = await h.call(made.host, { action: "sessions" }, controller.signal);
   assert.equal(outcome.isError, true);
-  assert.equal(outcome.text, "Search aborted");
+  assert.equal(outcome.text, "SessionSearch aborted");
   assert.equal(outcome.elapsed < 1000, true);
 });
 
@@ -162,7 +162,7 @@ test("an abort during a get answered by a direct read ends it", async () => {
   });
   const outcome = await h.call(made.host, { action: "get", address: "self:u1" }, controller.signal);
   assert.equal(outcome.isError, true);
-  assert.equal(outcome.text, "Search aborted");
+  assert.equal(outcome.text, "SessionSearch aborted");
   assert.equal(outcome.elapsed < 1000, true);
 });
 
@@ -189,7 +189,7 @@ test("an aborted call starts no continuation of catch-up", async () => {
     { action: "find", query: "alpha", scope: "tree" },
     controller.signal,
   );
-  assert.equal(outcome.text, "Search aborted");
+  assert.equal(outcome.text, "SessionSearch aborted");
   await h.runtime.backgroundDone();
   const handle = new DatabaseSync(made.db);
   try {

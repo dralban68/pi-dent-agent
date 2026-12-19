@@ -16,7 +16,7 @@ import { openSessionIndex } from "../../lib/session-index.ts";
 import { must } from "../support/must.ts";
 
 /**
- * The wiring of specs/search-tool.md#registration and specs/agent-tool.md#tools, specs/agent-tool.md#child-session, and specs/agent-tool.md#retention-sweep: `Search` is registered for the main session, a child session
+ * The wiring of specs/search-tool.md#registration and specs/agent-tool.md#tools, specs/agent-tool.md#child-session, and specs/agent-tool.md#retention-sweep: `SessionSearch` is registered for the main session, a child session
  * binds it when the tool cap includes it and carries its session-notes line, and
  * the index prune runs after the retention sweep. index.ts is loaded through
  * jiti, as in test/schedule-tool/wiring.test.ts.
@@ -137,15 +137,15 @@ function makeCtx(project: string, sessionFile: string): ExtensionContext {
   } as unknown as ExtensionContext;
 }
 
-test("Search is registered for the main session with its label and parameter schema", async () => {
+test("SessionSearch is registered for the main session with its label and parameter schema", async () => {
   const sandbox = makeSandbox();
   try {
     const stub = makeStubPi();
     await factory(stub.pi);
-    const tools = stub.tools.filter((tool) => tool.name === "Search");
+    const tools = stub.tools.filter((tool) => tool.name === "SessionSearch");
     assert.equal(tools.length, 1);
     const tool = must(tools[0]);
-    assert.equal(tool.label, "Search");
+    assert.equal(tool.label, "SessionSearch");
     const schema = tool.parameters;
     assert.equal(typeof schema, "object");
     assert.equal((schema as { type?: string }).type, "object");
@@ -179,28 +179,34 @@ test("Search is registered for the main session with its label and parameter sch
   }
 });
 
-test("a child session binds Search when the tool cap includes it, and carries its notes line", () => {
+test("a child session binds SessionSearch when the tool cap includes it, and carries its notes line", () => {
   const tool = makeSearchTool({
     runtime: searchRuntime({ zone: "UTC" }),
     host: () => ({ sessionFile: undefined, agentDirectory: "/tmp/pi-dent-test", main: false }),
   });
-  assert.equal(tool.name, "Search");
+  assert.equal(tool.name, "SessionSearch");
   // The effective tool cap is the cap filtered to the tools the child binds in process.
-  assert.deepEqual(effectiveToolCap(["Search", "Bash", "Schedule", "read"], [tool], []), [
-    "Search",
+  assert.deepEqual(effectiveToolCap(["SessionSearch", "Bash", "Schedule", "read"], [tool], []), [
+    "SessionSearch",
     "read",
   ]);
-  // A child whose cap omits Search does not bind it.
+  // A child whose cap omits SessionSearch does not bind it.
   assert.deepEqual(effectiveToolCap(["Bash"], [tool], []), []);
   // The line is for a child that can both search and dispatch (specs/agent-tool.md#child-session).
   const line =
-    "- Everything an agent you dispatched ran, printed, or said is in its transcript, not only its final message: `Search` `find` with `session` set to its task ID, or to its session file path for a resumed agent, then `get` the hit by its address. A bare `find` searches this session; use it before redoing work and after a summary replaced earlier turns. Never read session files through `Bash`.";
-  const notes = sessionNotes("/tmp/pi-dent-test", ["Search", "Agent"]);
+    "- Everything an agent you dispatched ran, printed, or said is in its transcript, not only its final message: `SessionSearch` `find` with `session` set to its task ID, or to its session file path for a resumed agent, then `get` the hit by its address. A bare `find` searches this session; use it before redoing work and after a summary replaced earlier turns. Never read session files through `Bash`.";
+  const notes = sessionNotes("/tmp/pi-dent-test", ["SessionSearch", "Agent"]);
   assert.equal(notes.includes(line), true, notes);
-  // Without Agent nothing it could search for exists; without Search it cannot look back.
-  assert.equal(sessionNotes("/tmp/pi-dent-test", ["Search"]).includes("`Search` `find`"), false);
-  assert.equal(sessionNotes("/tmp/pi-dent-test", ["Agent"]).includes("`Search` `find`"), false);
-  assert.equal(sessionNotes("/tmp/pi-dent-test", ["read"]).includes("`Search`"), false);
+  // Without Agent nothing it could search for exists; without SessionSearch it cannot look back.
+  assert.equal(
+    sessionNotes("/tmp/pi-dent-test", ["SessionSearch"]).includes("`SessionSearch` `find`"),
+    false,
+  );
+  assert.equal(
+    sessionNotes("/tmp/pi-dent-test", ["Agent"]).includes("`SessionSearch` `find`"),
+    false,
+  );
+  assert.equal(sessionNotes("/tmp/pi-dent-test", ["read"]).includes("`SessionSearch`"), false);
 });
 
 test("the index prune runs after the retention sweep", async () => {

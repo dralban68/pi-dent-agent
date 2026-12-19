@@ -1,6 +1,6 @@
-# `Search`: implementation notes
+# `SessionSearch`: implementation notes
 
-Non-normative. How `Search` is built, why, and what it costs. The specs decide:
+Non-normative. How `SessionSearch` is built, why, and what it costs. The specs decide:
 [search-tool.md](../specs/search-tool.md), [session-index.md](../specs/session-index.md),
 [session-transcript.md](../specs/session-transcript.md).
 
@@ -47,7 +47,7 @@ tool cap names it, and runs the index prune after the retention sweep.
    the rest of the call, its `after` session excepted, and a `get` answers from a direct read.
 5. **Stop** at the limit or the time budget ([search-tool.md, evaluation](../specs/search-tool.md#evaluation)): the
    call returns a prefix, a stop address, and `after` continues from it. An abort instead ends the
-   call with the tool error `Search aborted`
+   call with the tool error `SessionSearch aborted`
    ([search-tool.md, abort and responsiveness](../specs/search-tool.md#abort)). Filters applied in SQL
    count as decided items, so a continuation always makes progress.
 

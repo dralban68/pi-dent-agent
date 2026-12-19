@@ -416,7 +416,7 @@ test("tool functions: a background run makes nested calls and names its tool log
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     assert.equal(row.status, "completed");
-    const block = `--- tool calls: 1; log: ${logPath}; Search it with session ${taskId} ---`;
+    const block = `--- tool calls: 1; log: ${logPath}; read it with SessionSearch, session ${taskId} ---`;
     assert.match(String(row.result), /^pong\n/);
     assert.ok(String(row.result).includes(`ms ---\n${block}\n--- return metadata ---\n`));
     assert.ok(readFileSync(String(details.outputPath), "utf8").includes(`\n${block}\n`));
@@ -427,7 +427,7 @@ test("tool functions: a background run makes nested calls and names its tool log
   }
 });
 
-test("tool log: the source and every nested call, readable by Search through the task ID", async () => {
+test("tool log: the source and every nested call, readable by SessionSearch through the task ID", async () => {
   const f = makeFixture([objectTool("echo"), objectTool("fail")], (call) =>
     call.name === "fail"
       ? Promise.resolve({ result: { content: [{ type: "text", text: "boom" }] }, isError: true })
@@ -444,7 +444,7 @@ test("tool log: the source and every nested call, readable by Search through the
     assert.equal(details.toolLogPath, logPath);
     assert.ok(
       textOf(result).includes(
-        `ms ---\n--- tool calls: 2; log: ${logPath}; Search it with session ${taskId} ---\n--- return metadata ---\n`,
+        `ms ---\n--- tool calls: 2; log: ${logPath}; read it with SessionSearch, session ${taskId} ---\n--- return metadata ---\n`,
       ),
     );
 

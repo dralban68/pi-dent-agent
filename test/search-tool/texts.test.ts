@@ -70,7 +70,7 @@ const schemaProperties = (schema: unknown): Record<string, unknown> => {
   return isRecord(properties) ? properties : {};
 };
 
-test("the registered Search tool carries the specification's name, label, description, promptSnippet, and promptGuidelines", () => {
+test("the registered SessionSearch tool carries the specification's name, label, description, promptSnippet, and promptGuidelines", () => {
   const tool = registeredTool();
   assert.equal(tool.name, registrationValue("name"));
   assert.equal(tool.label, registrationValue("label"));

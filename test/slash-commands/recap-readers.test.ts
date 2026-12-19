@@ -22,7 +22,7 @@ const entry = {
   timestamp: "2026-11-15T10:00:00.000Z",
 };
 
-test("recap follows the custom-entry rule: no Search item, one generic task-browser event", () => {
+test("recap follows the custom-entry rule: no SessionSearch item, one generic task-browser event", () => {
   assert.deepEqual(
     entryItems({ line: 1, entryId: entry.id, time: Date.parse(entry.timestamp), value: entry }),
     [],

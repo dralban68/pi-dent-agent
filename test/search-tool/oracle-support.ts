@@ -168,8 +168,8 @@ export function passes(placed: Placed, filters: Filters, expression: RegExp | un
   if (filters.branches !== true && !placed.onLineage) return false;
   const tool = filters.tool === undefined ? undefined : filters.tool.trim().toLowerCase();
   const isOwn =
-    (item.kind === "tool_call" || item.kind === "tool_result") && item.label === "Search";
-  if (isOwn && tool !== "search") return false;
+    (item.kind === "tool_call" || item.kind === "tool_result") && item.label === "SessionSearch";
+  if (isOwn && tool !== "sessionsearch") return false;
   if (filters.kinds !== undefined && !filters.kinds.includes(item.kind)) return false;
   if (tool !== undefined) {
     if (item.kind !== "tool_call" && item.kind !== "tool_result") return false;
@@ -227,7 +227,7 @@ export function layoutOf(prefix: string): {
 } {
   const made = fixture(prefix);
   // Equal timestamps across sessions, a branch entry, tool calls and results of
-  // several tools — Search's own among them — and an unterminated last line.
+  // several tools — SessionSearch's own among them — and an unterminated last line.
   writeSession(
     made.mainFile,
     headerLine("main-session-0001"),
@@ -239,8 +239,8 @@ export function layoutOf(prefix: string): {
     toolResultLine("r0", "a0", "List", "c0", "needle listed", false, 3),
     assistantToolCall("a1", "r0", "c1", "Bash", 4),
     toolResultLine("r1", "a1", "Bash", "c1", "grep: needle not found", true, 4),
-    assistantToolCall("a2", "r1", "c2", "Search", 4),
-    toolResultLine("r2", "a2", "Search", "c2", "(no hits)", false, 5),
+    assistantToolCall("a2", "r1", "c2", "SessionSearch", 4),
+    toolResultLine("r2", "a2", "SessionSearch", "c2", "(no hits)", false, 5),
   );
   // The unterminated last line is not part of any read.
   appendFileSync(made.mainFile, `${userLine("u9", "r2", "needle tail", 9)}\n`);
@@ -337,7 +337,7 @@ export const FILTERS: { label: string; filters: Filters }[] = [
   },
   { label: "branch text", filters: { query: "branch" } },
   { label: "tool bash", filters: { tool: "bash" } },
-  { label: "tool Search", filters: { tool: "Search" } },
+  { label: "tool SessionSearch", filters: { tool: "SessionSearch" } },
   { label: "isError true", filters: { isError: true } },
   { label: "isError false", filters: { isError: false, query: "listed" } },
   {

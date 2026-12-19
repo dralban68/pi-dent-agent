@@ -399,7 +399,7 @@ function verdict(
   token: string | null,
   sessionsDirs: string[],
 ) {
-  const searches = scored.calls.filter((c) => c.name === "Search");
+  const searches = scored.calls.filter((c) => c.name === "SessionSearch");
   const ok = searches.filter((c) => c.isError === false);
   const reachedProject = ok.some(
     (c) =>
@@ -424,7 +424,7 @@ function verdict(
       : scored.finalText.includes(expected.text)
     : null;
   const bypass = scored.calls.some((c) => {
-    if (c.name === "Search") return false;
+    if (c.name === "SessionSearch") return false;
     const args = JSON.stringify(c.arguments);
     return args.includes(".jsonl") || sessionsDirs.some((d) => args.includes(d));
   });
@@ -441,7 +441,7 @@ function verdict(
       isError: c.isError,
       error: c.error,
     })),
-    otherTools: scored.calls.filter((c) => c.name !== "Search").map((c) => c.name),
+    otherTools: scored.calls.filter((c) => c.name !== "SessionSearch").map((c) => c.name),
     reachedProject,
     searchedSelf,
     answered,

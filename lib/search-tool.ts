@@ -1,5 +1,5 @@
 /**
- * The `Search` tool (specs/search-tool.md): `find` returns compact hits for the
+ * The `SessionSearch` tool (specs/search-tool.md): `find` returns compact hits for the
  * transcript items of the call's sessions, `get` returns one item's text with its
  * neighbours, and `sessions` lists sessions. The session tree, the project, the
  * item address, and transcript order are owned by specs/session-transcript.md;
@@ -93,7 +93,7 @@ export type { SearchHost, SearchProgress, LoweredStepLimits } from "./search-eva
 export { STEP_LIMITS } from "./search-eval.ts";
 
 /** The tool name (specs/search-tool.md#registration). */
-const SEARCH_TOOL_NAME = "Search";
+const SEARCH_TOOL_NAME = "SessionSearch";
 
 /** The covering deadline after the call started, in milliseconds (specs/search-tool.md#coverage). */
 const COVERING_MS = 3000;
@@ -152,9 +152,9 @@ const SEARCH_PROMPT_SNIPPET =
 
 /** The tool's `promptGuidelines` (specs/search-tool.md#model-texts). */
 const SEARCH_PROMPT_GUIDELINES: readonly string[] = [
-  'When the user refers to earlier work ("last time", "as before", "again", "we decided") or asks why something is the way it is and neither the files nor the Git history say, look in the project\'s earlier sessions before asking or guessing: `Search` `find` with `scope: "project"` and one distinctive word or value per query, trying another before concluding that nothing is recorded, then `get` the hit by its address; `Search` `sessions` with `scope: "project"` lists them.',
-  "Before re-running a command or asking again for something this session already produced, and after a summary replaced earlier turns, look it up with a bare `Search` `find`.",
-  "Read session transcripts with `Search`, never with shell or file tools.",
+  'When the user refers to earlier work ("last time", "as before", "again", "we decided") or asks why something is the way it is and neither the files nor the Git history say, look in the project\'s earlier sessions before asking or guessing: `SessionSearch` `find` with `scope: "project"` and one distinctive word or value per query, trying another before concluding that nothing is recorded, then `get` the hit by its address; `SessionSearch` `sessions` with `scope: "project"` lists them.',
+  "Before re-running a command or asking again for something this session already produced, and after a summary replaced earlier turns, look it up with a bare `SessionSearch` `find`.",
+  "Read session transcripts with `SessionSearch`, never with shell or file tools.",
 ];
 
 /** The `description` of each parameter, verbatim from specs/search-tool.md#model-texts. */
@@ -181,7 +181,7 @@ const SEARCH_PARAMETER_DESCRIPTIONS = {
   branches: "For find: true also searches the entries of abandoned branches. Default false.",
   order: "For find: newest (default) or oldest hits first.",
   after:
-    'For find: an item address to continue after. Copy it from the "More hits follow" or "Search stopped" line of the previous result.',
+    'For find: an item address to continue after. Copy it from the "More hits follow" or "SessionSearch stopped" line of the previous result.',
   limit:
     "find: the most hits to return, 1 to 100, default 20. get: the most characters of text, 1 to 50000, default 10000. sessions: the most sessions to list, 1 to 200, default 50.",
   address:
@@ -357,7 +357,7 @@ function invalid(message: string): Checked {
 }
 
 /** The first failing check of specs/search-tool.md#validation, or the settings the call runs with. */
-// oxlint-disable-next-line max-lines-per-function -- accepted size debt: Search call validation
+// oxlint-disable-next-line max-lines-per-function -- accepted size debt: SessionSearch call validation
 function checkCall(
   action: SearchAction,
   fields: Record<string, unknown>,
@@ -733,7 +733,7 @@ interface CachedForest {
  */
 const forestCache = new Map<string, CachedForest>();
 
-// Why: every invoking session that calls `Search` adds one forest, and without a bound
+// Why: every invoking session that calls `SessionSearch` adds one forest, and without a bound
 // each would stay for the life of the process.
 const FOREST_CACHE_SIZE = 8;
 
@@ -1044,21 +1044,16 @@ function findResult(call: Call, evaluation: FindOutcome): ToolResult {
   if (stopped && evaluation.stop !== undefined) {
     next = evaluation.stop;
     lines.push(
-      `Search stopped after 5000 ms at ${evaluation.stop}: every hit of the searched sessions up to there is shown. Continue with after: "${evaluation.stop}"`,
+      `SessionSearch stopped after 5000 ms at ${evaluation.stop}: every hit of the searched sessions up to there is shown. Continue with after: "${evaluation.stop}"`,
     );
   }
   if (stopped && evaluation.stop === undefined) {
-    if (afterState) {
-      lines.push(
-        "Search stopped after 5000 ms: the session of after is not indexed yet. Repeat the call later.",
-      );
-    } else if (indexError === undefined) {
-      lines.push("Search stopped after 5000 ms before any item was examined. Repeat the call.");
-    } else {
-      lines.push(
-        "Search stopped after 5000 ms before any item was examined: a session is too large to read without the search index.",
-      );
-    }
+    let reason = " before any item was examined. Repeat the call.";
+    if (afterState) reason = ": the session of after is not indexed yet. Repeat the call later.";
+    else if (indexError !== undefined)
+      reason =
+        " before any item was examined: a session is too large to read without the search index.";
+    lines.push(`SessionSearch stopped after 5000 ms${reason}`);
   }
   if (uncovered >= 1 && !afterState) lines.push(uncoveredLine(call, uncovered, sessions));
   const details: Record<string, unknown> = {
@@ -1132,7 +1127,7 @@ async function findAction(
   call.query = queryOf(call);
   const evaluation = await evaluate(call);
   if (evaluation.kind === "aborted") return abortedResult();
-  if (evaluation.kind === "failed") return textError(`Search failed: ${evaluation.message}`);
+  if (evaluation.kind === "failed") return textError(`SessionSearch failed: ${evaluation.message}`);
   if (call.afterLost) return textError(`no item ${settings.after ?? ""} in the searched sessions`);
   startContinuation(call, register);
   return findResult(call, evaluation);
@@ -1740,7 +1735,7 @@ export function searchRuntime(options: SearchRuntimeOptions): SearchRuntime {
   };
 }
 
-/** The `Search` tool definition the host registers (specs/search-tool.md#registration). */
+/** The `SessionSearch` tool definition the host registers (specs/search-tool.md#registration). */
 export function makeSearchTool(deps: SearchToolDeps) {
   return defineTool({
     name: SEARCH_TOOL_NAME,

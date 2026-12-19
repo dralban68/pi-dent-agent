@@ -23,7 +23,7 @@ are in the term registry, [.pi/pi-dent/terms.yaml](../.pi/pi-dent/terms.yaml).
 - Ask the user mid-turn and wait for the answers: `AskUserQuestion` (main session only: a panel
   in the terminal, host dialogs in RPC mode, not offered to the model without a user interface;
   a question is not a task, and a child session never binds it).
-- Look back at what was said and done: `Search`, over the invoking session's session tree — its
+- Look back at what was said and done: `SessionSearch`, over the invoking session's session tree — its
   own session file and those of the child sessions beneath it — and, for a main session on
   request, the other sessions of its project. It changes nothing but the session index.
 - Navigate and restructure a Markdown file by its sections: `Markdown`, beside the host's `read`,
@@ -111,7 +111,7 @@ dispatch (one `Agent` call of the dispatching session, itself a main session or 
 - A tool-call ID pairs a `tool_call` transcript item with its `tool_result` item.
 - The session index is a second shared database beside the local session store: derived from
   session files, brought up to a file by a catch-up that reads only the appended bytes, and
-  cleared of deleted files by the index prune after the retention sweep. A `Search` call takes a
+  cleared of deleted files by the index prune after the retention sweep. A `SessionSearch` call takes a
   session's entries from the index once its catch-up is complete, and otherwise reads the file.
 - The consumed bytes of a session file are the leading bytes that the index has read and describes.
 

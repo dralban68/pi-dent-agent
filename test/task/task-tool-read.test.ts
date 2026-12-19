@@ -135,8 +135,8 @@ test("read of a script row keeps its own tool-calls line whole and cuts another 
     const resultPath = join(dir, "output", "x.log");
     const registry = reg();
     const row = registry.register({ kind: "script", cohort: "c", label: "s", background: true });
-    const own = `--- tool calls: 2; log: ${join(dir, "a".repeat(150), "script-x.jsonl")}; Search it with session ${row.taskId} ---`;
-    const other = `--- tool calls: 2; log: ${join(dir, "a".repeat(150), "script-y.jsonl")}; Search it with session zzzz0000 ---`;
+    const own = `--- tool calls: 2; log: ${join(dir, "a".repeat(150), "script-x.jsonl")}; read it with SessionSearch, session ${row.taskId} ---`;
+    const other = `--- tool calls: 2; log: ${join(dir, "a".repeat(150), "script-y.jsonl")}; read it with SessionSearch, session zzzz0000 ---`;
     registry.settle(row, {
       status: "completed",
       result: ["--- exited ok in 5ms ---", own, other].join("\n"),

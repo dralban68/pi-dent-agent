@@ -241,7 +241,7 @@ test("narrowing reads back only the items that match, on every covered session o
   const outcome = await h.call(made.host, { action: "find", query: "needle", scope: "tree" });
   assert.equal(outcome.isError, false, outcome.text);
   // Every item on the lineage whose match text contains "needle" is read back —
-  // Search's own calls among them, whose label the call reads to apply the
+  // SessionSearch's own calls among them, whose label the call reads to apply the
   // own-calls rule — and nothing else (specs/search-tool.md#evaluation).
   const tree = sessionsOf(made.layout, "tree").flatMap((session) => placedItems(session));
   const expression = expressionOf("needle", false, false);

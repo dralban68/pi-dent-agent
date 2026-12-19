@@ -170,14 +170,14 @@ test("context lists the neighbours in file order, off-lineage ones included", as
   );
 });
 
-test("Search's own items are neighbours like any other", async () => {
+test("SessionSearch's own items are neighbours like any other", async () => {
   const made = fixture("search-tool-get-own-");
   writeSession(
     made.mainFile,
     headerLine("main-session-id-0001"),
     userLine("u1", null, "ask", 1),
-    assistantLine("a1", "u1", [toolCall("c1", "Search", { query: "x" })], 2),
-    toolResultLine("r1", "a1", "Search", "c1", "1 hits", false, 3),
+    assistantLine("a1", "u1", [toolCall("c1", "SessionSearch", { query: "x" })], 2),
+    toolResultLine("r1", "a1", "SessionSearch", "c1", "1 hits", false, 3),
   );
   const host: SearchHost = {
     sessionFile: made.mainFile,
@@ -189,7 +189,7 @@ test("Search's own items are neighbours like any other", async () => {
   const before = outcome.lines.indexOf("Before:");
   assert.equal(
     outcome.lines[before + 1],
-    "self:a1.0 \u00b7 2026-01-01T00:00:02+00:00 \u00b7 tool_call Search \u00b7 8 chars \u00b7 query: x",
+    "self:a1.0 \u00b7 2026-01-01T00:00:02+00:00 \u00b7 tool_call SessionSearch \u00b7 8 chars \u00b7 query: x",
   );
   assert.equal(outcome.lines[1], "call: self:a1.0");
 });

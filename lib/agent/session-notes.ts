@@ -15,8 +15,8 @@ const SESSION_NOTE_LINES: readonly (readonly [tools: readonly string[], line: st
   [["Skill"], "Load a `Skill` when the task matches one in `<available_skills>`."],
   [
     // specs/agent-tool.md#child-session
-    ["Search", "Agent"],
-    "Everything an agent you dispatched ran, printed, or said is in its transcript, not only its final message: `Search` `find` with `session` set to its task ID, or to its session file path for a resumed agent, then `get` the hit by its address. A bare `find` searches this session; use it before redoing work and after a summary replaced earlier turns. Never read session files through `Bash`.",
+    ["SessionSearch", "Agent"],
+    "Everything an agent you dispatched ran, printed, or said is in its transcript, not only its final message: `SessionSearch` `find` with `session` set to its task ID, or to its session file path for a resumed agent, then `get` the hit by its address. A bare `find` searches this session; use it before redoing work and after a summary replaced earlier turns. Never read session files through `Bash`.",
   ],
   [
     ["Task"],

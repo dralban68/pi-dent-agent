@@ -1,5 +1,5 @@
 /**
- * The regular-expression evaluator of the `Search` tool (specs/search-tool.md#evaluation): a worker thread that matches one pattern against item match texts
+ * The regular-expression evaluator of the `SessionSearch` tool (specs/search-tool.md#evaluation): a worker thread that matches one pattern against item match texts
  * and posts each position as soon as it is computed, so the main thread knows
  * exactly which items were decided when a pattern that backtracks without end is
  * terminated mid-item (specs/search-tool.md#abort). The thread is created and terminated by

@@ -25,7 +25,7 @@ function dir(): string {
   return path;
 }
 
-/** The tree as the `Search` tool walks it, with no turn of the event loop between members. */
+/** The tree as the `SessionSearch` tool walks it, with no turn of the event loop between members. */
 async function tree(rootPath: string, rootAgentDirectory?: string): Promise<SessionMember[]> {
   return await sessionTreeAsync(
     rootPath,
@@ -35,7 +35,7 @@ async function tree(rootPath: string, rootAgentDirectory?: string): Promise<Sess
   );
 }
 
-/** The project members as the `Search` tool walks it, with no turn of the event loop between them. */
+/** The project members as the `SessionSearch` tool walks it, with no turn of the event loop between them. */
 async function project(mainSessionPath: string): Promise<ProjectMember[]> {
   return await projectMembersAsync(mainSessionPath, readSessionHeaderFile, async () => {});
 }

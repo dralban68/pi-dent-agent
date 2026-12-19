@@ -334,13 +334,13 @@ test("limit stops at the first hits, and a continuation by after returns exactly
   assert.equal(exact.details.more, false);
 });
 
-test("the own-calls rule hides Search's own items unless the tool filter names Search", async () => {
+test("the own-calls rule hides SessionSearch's own items unless the tool filter names SessionSearch", async () => {
   const made = fixture("search-tool-own-calls-");
   writeSession(
     made.mainFile,
     headerLine("main-session-id-0001"),
-    assistantLine("a1", null, [toolCall("c1", "Search", { query: "alpha" })], 1),
-    toolResultLine("r1", "a1", "Search", "c1", "alpha hits", false, 2),
+    assistantLine("a1", null, [toolCall("c1", "SessionSearch", { query: "alpha" })], 1),
+    toolResultLine("r1", "a1", "SessionSearch", "c1", "alpha hits", false, 2),
     userLine("u1", "r1", "alpha after", 3),
   );
   const h = harness({ db: made.db });
@@ -353,7 +353,7 @@ test("the own-calls rule hides Search's own items unless the tool filter names S
     "self:u1",
   ]);
   assert.deepEqual(
-    hitAddresses(await h.call(host, { action: "find", query: "alpha", tool: "search" })),
+    hitAddresses(await h.call(host, { action: "find", query: "alpha", tool: "sessionsearch" })),
     ["self:r1", "self:a1.0"],
   );
 });

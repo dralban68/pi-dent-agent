@@ -11,7 +11,7 @@ This repository follows the dev repo standard.
 | `docs/pi-extension-repo.md`         | Pi extension specifics: `file:` links into the pinned pi release, release-age exclusions, `pi.extensions`, jiti loading. Read before changing `package.json` dependencies or `pi.extensions`.                             |
 | `docs/development.md`               | How UI extensions load, the UI surfaces they get, reference code, how releases publish. Read before touching extensions or widgets, or releasing.                                                                         |
 | `docs/concepts.md`                  | Non-normative map of how the key terms relate. Read before renaming or relating key terms; the specs decide.                                                                                                              |
-| `docs/search.md`                    | Non-normative notes on how `Search` is built, why, and what it costs. Read before changing search.                                                                                                                        |
+| `docs/search.md`                    | Non-normative notes on how `SessionSearch` is built, why, and what it costs. Read before changing search.                                                                                                                 |
 | `docs/script-sandboxing.md`         | The sandboxing research for the `Script` tool: options ruled out, the QuickJS-in-WASM recommendation, the engine gaps to verify, the Deno fallback. Read before speccing or changing the `Script` tool's execution model. |
 | pi-dent-markdown `docs/markdown.md` | The `Markdown` tool's parser, the micromark pin, and how to lift it. Read before changing `Markdown`.                                                                                                                     |
 
@@ -20,7 +20,7 @@ This repository follows the dev repo standard.
 ```sh
 pnpm check            # the done-set: typecheck, lint, fmt:check, then test
 pnpm test             # node --import "$PWD/lib/strip-types-hook.mjs" --test --test-timeout=30000 test/
-pnpm test:perf        # the time bounds in perf/, outside check: run when changing Search and before a release
+pnpm test:perf        # the time bounds in perf/, outside check: run when changing SessionSearch and before a release
 pnpm typecheck        # tsc --noEmit
 pnpm lint             # the anti-slop checks
 pnpm clones:semantic  # advisory, outside lint: functions doing the same thing, written differently

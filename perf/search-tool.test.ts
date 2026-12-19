@@ -19,7 +19,7 @@ import {
 import type { SearchHost } from "../lib/search-tool.ts";
 
 /**
- * specs/search-tool.md#abort: the time bounds of `Search` on workloads large enough to show
+ * specs/search-tool.md#abort: the time bounds of `SessionSearch` on workloads large enough to show
  * them, with the real step limits (specs/search-tool.md#step-limits). Each test prints what it
  * measured. The behaviour on the same paths is in test/search-tool/.
  */
@@ -120,7 +120,7 @@ test("an abort after covering is observed within 100 ms", async (t) => {
   assert.notEqual(abortedAt, undefined, "the call ended before the abort");
   const elapsed = Date.now() - (abortedAt ?? 0);
   t.diagnostic(`abort observed after ${elapsed} ms (bound 100 ms)`);
-  assert.equal(outcome.text, "Search aborted");
+  assert.equal(outcome.text, "SessionSearch aborted");
   assert.equal(elapsed < 100, true, `the abort took ${elapsed} ms`);
 });
 

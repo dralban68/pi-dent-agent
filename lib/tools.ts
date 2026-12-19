@@ -376,7 +376,7 @@ function isOwnHeaderLine(line: string, resultPath: string): boolean {
 
 /** Whether `line` is exactly a `--- tool calls` line of a `script` row for `taskId` (specs/script-tool.md#result-contract). */
 function isOwnToolCallsLine(line: string, taskId: string): boolean {
-  const tail = `; Search it with session ${taskId} ---`;
+  const tail = `; read it with SessionSearch, session ${taskId} ---`;
   return /^--- tool calls: \d+; log: ./.test(line) && line.endsWith(tail);
 }
 

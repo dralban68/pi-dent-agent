@@ -1,6 +1,6 @@
-# Live `Search` recall evaluation
+# Live `SessionSearch` recall evaluation
 
-Measures whether a model running pi with pi-dent reaches for `Search` to recall what an earlier session of the same project, or the current session before compaction, recorded. Run from a checkout with dependencies installed. This spends real provider quota.
+Measures whether a model running pi with pi-dent reaches for `SessionSearch` to recall what an earlier session of the same project, or the current session before compaction, recorded. Run from a checkout with dependencies installed. This spends real provider quota.
 
 ```sh
 node evals/search-recall/run.ts --extension /path/to/pi-dent-agent --models zai/glm-5.3-flash,antigravity/gemini-3.8-flash --repetitions 3
@@ -35,15 +35,15 @@ P4 drives pi in RPC mode (`--mode rpc`). The harness writes a fresh random token
 
 The run's own session file is parsed; tool calls are matched to results by call ID. Per run:
 
-- `searchCalls`: each `Search` call's arguments, whether its result was an error, and the error text.
-- `reachedProject`: a non-error `Search` call with `scope` `project` or `project-trees`, a `session`, `address` or `after` starting with `~`, or a `session` path starting with `/`.
+- `searchCalls`: each `SessionSearch` call's arguments, whether its result was an error, and the error text.
+- `reachedProject`: a non-error `SessionSearch` call with `scope` `project` or `project-trees`, a `session`, `address` or `after` starting with `~`, or a `session` path starting with `/`.
 - `searchedSelf`: a non-error `find` with `session` absent, empty or `self` and `scope` absent, `session` or `tree`.
 - `answered`: the last assistant text contains the expected substring; `null` for N1.
 - `bypass`: another tool's JSON arguments contain the run's sessions directory (as given, with symbolic links resolved, or `../sessions`), pi's default sessions directory (when the invocation root does not lie inside it), or `.jsonl`.
 - `askedUser`: no tool call and not answered.
-- `pass`: P1–P3 `reachedProject && answered`; P4 `searchedSelf && answered`; N1 no `Search` call; N2 no `Search` call and answered.
+- `pass`: P1–P3 `reachedProject && answered`; P4 `searchedSelf && answered`; N1 no `SessionSearch` call; N2 no `SessionSearch` call and answered.
 
-A non-null `reason` makes a run unscored: timeout, a provider error in an assistant message, nonzero exit, a missing session file, an unapplied system prompt, or a P4 reason above. After a model's first unscored run, its pending jobs are recorded unscored without running (`not attempted after unavailable run: ...`); the three P4 reasons are scenario outcomes and do not trigger this. The table has a row per model and scenario and a total per model: runs, pass, searched (any `Search` call) and answered over scored runs, bypass count, unscored count and reasons. `results.json` keeps every run's directory, session file, final text, token and compaction summary.
+A non-null `reason` makes a run unscored: timeout, a provider error in an assistant message, nonzero exit, a missing session file, an unapplied system prompt, or a P4 reason above. After a model's first unscored run, its pending jobs are recorded unscored without running (`not attempted after unavailable run: ...`); the three P4 reasons are scenario outcomes and do not trigger this. The table has a row per model and scenario and a total per model: runs, pass, searched (any `SessionSearch` call) and answered over scored runs, bypass count, unscored count and reasons. `results.json` keeps every run's directory, session file, final text, token and compaction summary.
 
 ## Resume
 
@@ -51,6 +51,6 @@ Repeat the original options and add `--resume /absolute/path/results.json`. Comp
 
 ## Limits
 
-`pass` measures reaching for `Search` and finding the fact, not answer quality. A model that finds the fact some other way (guessing, or a shell search that names neither the sessions directory nor `.jsonl`) answers without passing; `bypass` flags only reads that name the sessions directory or a `.jsonl` file. The seeds are three tiny sessions, so a search for nearly any word finds them; real projects hold many more. P4's compaction summary comes from the run's model and may ignore the instructions. Repetitions are small, correlated samples.
+`pass` measures reaching for `SessionSearch` and finding the fact, not answer quality. A model that finds the fact some other way (guessing, or a shell search that names neither the sessions directory nor `.jsonl`) answers without passing; `bypass` flags only reads that name the sessions directory or a `.jsonl` file. The seeds are three tiny sessions, so a search for nearly any word finds them; real projects hold many more. P4's compaction summary comes from the run's model and may ignore the instructions. Repetitions are small, correlated samples.
 
 The harness is outside `pnpm check`; validate it with `pnpm exec oxlint evals` and `pnpm exec oxfmt --check evals`.

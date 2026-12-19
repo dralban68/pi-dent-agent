@@ -36,7 +36,7 @@ test("an abort during a long evaluation ends the call well within 1000 ms", asyn
     controller.signal,
   );
   const elapsed = Date.now() - started;
-  assert.equal(outcome.text, "Search aborted");
+  assert.equal(outcome.text, "SessionSearch aborted");
   assert.equal(elapsed < 1000, true, `took ${elapsed} ms`);
 });
 
@@ -73,7 +73,7 @@ test("the evaluation limit ends one item, counts it, and the call goes on", asyn
   assert.deepEqual(hitAddresses(next), ["self:a", "self:c"]);
 });
 
-test("an evaluation that fails ends the call at once as Search failed", async () => {
+test("an evaluation that fails ends the call at once as SessionSearch failed", async () => {
   const made = fixture("search-tool-evaluation-failure-");
   writeSession(made.mainFile, headerLine("main-session-0001"), userLine("a", null, "alpha", 1));
   // The evaluation fails for a reason other than the pattern, the evaluation limit,
@@ -98,7 +98,7 @@ test("an evaluation that fails ends the call at once as Search failed", async ()
   });
   const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
   assert.equal(result.isError, true);
-  assert.equal(text, "Search failed: the search worker exited (code 1)");
+  assert.equal(text, "SessionSearch failed: the search worker exited (code 1)");
 });
 
 test("stopping the runtime ends its continuation of catch-up", async () => {
