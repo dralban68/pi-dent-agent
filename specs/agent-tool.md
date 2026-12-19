@@ -151,7 +151,8 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
 
 ### 3.1 Tools {#tools}
 
-- The tool cap is the authority. Every agent inherits the tool cap; there is no per-agent tool
+- The tool cap is the authority. Every agent inherits the tool cap, subject to
+  [config-file.md, disabled tools](config-file.md#disabled-tools); there is no per-agent tool
   declaration.
 - The effective tool cap is the tool cap restricted to available pi built-ins, pi-dent's in-process
   tools, and tools contributed by the child extensions loaded below, excluding `Schedule`
@@ -173,7 +174,8 @@ Plan resolution failures are typed errors carrying `failurePhase: "plan-resoluti
   Once the child's extensions are bound, and again once every extension has handled the start of
   the child's first run, the child MUST set its active tools to the registered tools of the
   effective tool cap whose pi tool exposure is `direct` or `model-only`, replacing any selection an
-  extension made before. A change an extension makes later is kept.
+  extension made before. A change an extension makes later is kept, subject to
+  [config-file.md, disabled tools](config-file.md#disabled-tools).
 
   > Note (non-normative): an extension that loads its tools on demand deactivates them at session
   > start; without the override the child would lack tools the dispatching session had active.

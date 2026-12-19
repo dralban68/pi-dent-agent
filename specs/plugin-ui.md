@@ -138,8 +138,8 @@ payload cap is 262,144 bytes.
   replacement `tools` object.
 - A plugin UI call MUST bind two sets of callable tools, each filtered by `script.tools.allow`
   ([script-tool.md, configuration](script-tool.md#configuration)) and the object-schema check
-  ([script-tool.md, bound tools](script-tool.md#bound-tools)), with `Script`, `AskUserQuestion`, and
-  `PluginUI` excluded:
+  ([script-tool.md, bound tools](script-tool.md#bound-tools)), with `Script`, `AskUserQuestion`,
+  `PluginUI`, and [disabled tools](config-file.md#disabled-tools) excluded:
   1. **Direct tools** — the active tools pi-dent registers itself (`Agent`, `Bash`, `Fleet`,
      `Markdown`, `Plugin`, `Schedule`, `Search`, `Session`, `Skill` when the boot snapshot holds at
      least one skill, and `Task`), filtered by the host's `getActiveTools()` when reported,
@@ -166,7 +166,8 @@ payload cap is 262,144 bytes.
   Repeated lookups of the same name MUST return the same function during the run.
   On invocation, the call MUST wait for the host to register that name before applying the same
   eligibility, validation, and execution rules as for a bound tool. A name excluded by
-  `script.tools.allow` MUST reject without waiting as the unavailable rejection above states. The host and proxy registration
+  `script.tools.allow` or [disabled tools](config-file.md#disabled-tools) MUST reject without waiting
+  as the unavailable rejection above states. The host and proxy registration
   waits share one 12,000 ms deadline from invocation. Cancelling the call MUST stop the wait.
   While the host registration wait runs, the call MUST probe the status of its owning server — the
   server `/mcp` names for that tool ([tool proxy](#tool-proxy)) — through the proxy session's

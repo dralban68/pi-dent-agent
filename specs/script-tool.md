@@ -451,6 +451,7 @@ call made that way is a nested call.
 - The tool reads the callable tools once per call, after the checks of [validation](#validation) have passed. The
   bound tools are the callable tools of that reading, without:
   - the tool named `Script`;
+  - a tool excluded by [config-file.md, disabled tools](config-file.md#disabled-tools);
   - a tool whose name matches no entry of `script.tools.allow` ([configuration](#configuration)). An entry matches a
     name equal to it; an entry ending in `*` matches every name that starts with the text before
     the `*`, so the entry `*` matches every name;

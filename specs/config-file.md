@@ -54,6 +54,8 @@ the diagnostic also names the file and the supported set.
 | `footer`        | [footer.md, configuration](footer.md#configuration)                       |
 | `recapModel`    | [slash-commands.md, input and model](slash-commands.md#input)             |
 | `script`        | [script-tool.md, configuration](script-tool.md#configuration)             |
+| `tools`         | [disabled tools](#disabled-tools)                                         |
+| `browser`       | the host application's bundled browser extension (legacy)                                |
 | `terms`         | pi-dent-terms `specs/terms-tool.md`, Section 4.2                          |
 | `web`           | pi-dent-web-fetch `specs/web-fetch.md`, Section 8                         |
 | `webSearch`     | pi-dent-web-search `specs/web-search.md`, Section 7                       |
@@ -61,13 +63,47 @@ the diagnostic also names the file and the supported set.
 
 The root keys `terms`, `web`, `webSearch` and `office` are owned by the sibling packages
 `pi-dent-terms`, `pi-dent-web-fetch`, `pi-dent-web-search` and `pi-dent-office`.
-pi-dent MUST accept each as a root key, MUST NOT validate its value or the keys within it, and MUST
-NOT report an unknown key within it. Substitution ([value substitution](#value-substitution)) applies to their string values like
-any value. Merge ([merge](#merge)) and attribution ([attribution](#attribution)) apply to them like any root key.
+pi-dent MUST accept these keys and the legacy `browser` key, MUST NOT validate their values or the
+keys within them, and MUST NOT report an unknown key within them. Substitution
+([value substitution](#value-substitution)) applies to their string values like any value.
+[Merge](#merge) and [attribution](#attribution) apply to them like any root key.
 
 `recapModel` optionally selects the model for `/recap` ([slash-commands.md, `recap`](slash-commands.md#recap)).
 [slash-commands.md, input and model](slash-commands.md#input) owns its value, the boot diagnostic of an
 invalid one, and its resolution.
+
+### 2.1 Disabled tools {#disabled-tools}
+
+`tools` MUST be an object. Its only key, `disabled`, is optional and MUST be an array of strings.
+[Merge](#merge) applies: the highest-priority `tools.disabled` array replaces the whole lower-priority
+array; `[]` clears it. After merging, a malformed `tools` or `tools.disabled` MUST produce one
+[diagnostic](#diagnostics) naming that key and its [owning file](#attribution). An absent or
+malformed value disables no tools; no part of a malformed array applies. An unknown key within
+`tools` is reported by the unknown-key rule of [format](#format).
+
+An entry matches the exact, case-sensitive registered tool name, including a pi built-in, a
+pi-dent tool, or a tool from another extension. Entries are not trimmed or expanded as patterns.
+Duplicate names have the same effect as one entry.
+
+- At session start pi-dent MUST remove disabled names from the active tools, after its other
+  session-start tool selection. Before a model run, pi-dent MUST remove disabled names from the
+  tool selection available to its `before_agent_start` handler, including in an Agent child.
+- When the host emits a `tool_call` event for a disabled name in the main session or an Agent
+  child, pi-dent MUST block execution with `Tool <name> is disabled by tools.disabled.` where
+  `<name>` is the tool name as a JSON string.
+- The tool cap of an Agent dispatch, including a Fleet query child, MUST exclude disabled names,
+  even if they are active at dispatch or supplied through an extension. Neither of the child's
+  active-tool resets can restore them.
+- A `Script` call MUST exclude disabled names from its bound tools regardless of
+  `script.tools.allow`. Pi-dent's plugin UI tool bindings MUST treat disabled names as unavailable,
+  including names that would otherwise wait for late MCP registration. Its tool proxy MUST NOT
+  activate a disabled name to execute it.
+- At main-session start, pi-dent MUST compare the disabled names with all tool names registered
+  in the host at the check, including inactive ones. If any do not match, pi-dent MUST issue a
+  single warning `pi-dent: <file>: tools.disabled: no registered tool named <names>` through
+  the host's `notify` API. `<file>` is the owning file; `<names>` lists distinct unmatched entries
+  in configuration order, each as a JSON string, separated by `, `. The warning is issued at most
+  once per process, including across reloads. Unmatched entries still apply to tools registered later.
 
 ## 3. Merge {#merge}
 
