@@ -144,6 +144,10 @@ test("SessionSearch is registered for the main session with its label and parame
     await factory(stub.pi);
     const tools = stub.tools.filter((tool) => tool.name === "SessionSearch");
     assert.equal(tools.length, 1);
+    assert.equal(
+      stub.tools.some((tool) => tool.name === "Search"),
+      false,
+    );
     const tool = must(tools[0]);
     assert.equal(tool.label, "SessionSearch");
     const schema = tool.parameters;

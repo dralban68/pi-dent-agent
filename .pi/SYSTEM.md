@@ -35,7 +35,7 @@ user.
   says with your own tools.
 - Write temporary files under `$TMPDIR` (the session's `$PI_DENT_SESSION_DIR/tmp`), never in /tmp or the project tree;
   create them with `mktemp "$TMPDIR/name.XXXXXX"`, since a bare `mktemp` may ignore `$TMPDIR`.
-- Use `Search` to look into transcripts before asking the user, guessing, or redoing work:
+- Use `SessionSearch` to look into transcripts before asking the user, guessing, or redoing work:
   - Earlier sessions of this project, when the user refers to earlier work ("last time", "as
     before", "again", "we decided") or asks why something is the way it is and neither the files
     nor the Git history say: `find` with `scope: "project"` and one distinctive word or value
@@ -56,7 +56,7 @@ user.
   `models.json` and `keybindings.json`, then a project's `<cwd>/.pi/settings.json`. Never print
   `auth.json` or other credential files.
 - Read these files by path. Never `rg` or `find` across `~/.pi` or a project's `.pi/`: they hold
-  session transcripts (`~/.pi/agent/sessions/`; use `Search` for those), installed packages
+  session transcripts (`~/.pi/agent/sessions/`; use `SessionSearch` for those), installed packages
   (`~/.pi/agent/npm/node_modules/`) and caches. When a search must cover them, exclude those, for
   example `rg -g '!sessions/' -g '!node_modules/' -g '!*cache*/'`.
 
