@@ -13,6 +13,7 @@ import type { HostSession } from "../../lib/host.ts";
 import { hostTagsOf } from "../../lib/task-tags.ts";
 import type { BootSnapshot } from "../../lib/engine.ts";
 import type { ScriptRunTools } from "../../lib/script-runner.ts";
+import { toolDeclarations } from "../../lib/script-tool-types.ts";
 import { makeFixture } from "../bash-tool/support.ts";
 import {
   makeScheduleTool,
@@ -285,18 +286,17 @@ test("a run override's tools lose their disabled names, declarations and late lo
     const called: string[] = [];
     let sessionToolNames: string[] = [];
     const overrideTools: ScriptRunTools = {
-      names: ["Agent", "Bash"],
+      names: ["Agent", "text", "Bash"],
       unavailableNames: [],
       lateMcpTools: true,
-      declarations: [
-        "type Tools = {",
-        "  /** Dispatch an agent */",
-        "  readonly Agent: (args: {}) => Promise<ToolResult>;",
-        "  /** Run a command */",
-        "  readonly Bash: (args: {}) => Promise<ToolResult>;",
-        "};",
-        "",
-      ].join("\n"),
+      declarations: toolDeclarations({
+        bound: [
+          { name: "Agent", description: "Dispatch an agent", parameters: { type: "object" } },
+          { name: "text", description: "Shadow a result field", parameters: { type: "object" } },
+          { name: "Bash", description: "Run a command", parameters: { type: "object" } },
+        ],
+        unbound: [],
+      }),
       call: async (name) => {
         called.push(name);
         return { ok: true, value: { text: name, content: [], details: {}, structured: undefined } };
@@ -315,8 +315,8 @@ test("a run override's tools lose their disabled names, declarations and late lo
       {
         reportWarning: () => {},
         ownedTools: () => [],
-        allToolNames: () => ["Agent", "Bash", "mcp__srv__secret"],
-        disabledTools: new Set(["Agent", "mcp__srv__secret"]),
+        allToolNames: () => ["Agent", "text", "Bash", "mcp__srv__secret"],
+        disabledTools: new Set(["Agent", "text", "mcp__srv__secret"]),
       },
       events,
     );
@@ -340,6 +340,9 @@ test("a run override's tools lose their disabled names, declarations and late lo
     assert.equal(value.keys.includes("Bash"), true);
     assert.equal(value.types.includes("Agent"), false);
     assert.equal(value.types.includes("Dispatch an agent"), false);
+    assert.equal(value.types.includes("Shadow a result field"), false);
+    assert.equal(value.types.includes("  readonly text: (args"), false);
+    assert.match(value.types, /type ToolResult<S = undefined> = \{\n {2}readonly text: string;\n/);
     assert.equal(value.types.includes("/** Run a command */"), true);
     assert.equal(value.types.includes("readonly Bash:"), true);
     assert.deepEqual(called, ["Bash"]);

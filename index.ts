@@ -924,7 +924,7 @@ export default function (pi: ExtensionAPI) {
       kind: ctx?.hasUI === undefined ? currentSessionKind : sessionKindForMain(ctx.hasUI),
     });
   });
-  pi.registerTool(
+  registerOwnedTool(
     makeScriptTool({
       catalog: liveCatalog,
       registry: () => engine.registry,
@@ -950,7 +950,7 @@ export default function (pi: ExtensionAPI) {
   // specs/agent-tool.md#tools
   registerOwnedTool(makeScheduleTool(schedules));
   // specs/agent-tool.md#tools
-  pi.registerTool(makeAskUserQuestionTool(questions));
+  registerOwnedTool(makeAskUserQuestionTool(questions));
   // specs/search-tool.md#registration
   registerOwnedTool(
     makeSearchTool({

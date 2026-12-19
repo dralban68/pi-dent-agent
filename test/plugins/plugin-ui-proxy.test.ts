@@ -419,10 +419,11 @@ test("the proxy refuses a disabled tool without running it", async (t) => {
   assert.equal(ran, false);
 });
 
-// specs/config-file.md#disabled-tools: a permitted proxied tool cannot run a disabled one nested.
+// specs/config-file.md#disabled-tools: a permitted proxied tool cannot run a disabled one nested,
+// and the entries write* and * match only those exact names.
 for (const target of ["custom_secret", "write"]) {
   for (const disabled of [true, false]) {
-    test(`a proxied tool delegating to ${disabled ? "the disabled" : "the enabled"} ${target} ${disabled ? "gets an error" : "runs it"}`, async (t) => {
+    test(`a proxied tool delegating to ${disabled ? "the disabled" : "the enabled"} ${target} ${disabled ? "gets an error" : "runs it, with write* and * disabled"}`, async (t) => {
       const fx = makeFixture();
       t.after(() => fx.cleanup());
       let ran = false;
@@ -432,7 +433,7 @@ for (const target of ["custom_secret", "write"]) {
         isProjectTrusted: true,
         extensions: { sources: [], tools: [] },
         builtinExtensions: [],
-        disabledTools: new Set(disabled ? ["custom_secret", "write"] : []),
+        disabledTools: new Set(disabled ? ["custom_secret", "write"] : ["write*", "*"]),
         extraExtensionFactories: [
           (pi) => {
             pi.registerTool({

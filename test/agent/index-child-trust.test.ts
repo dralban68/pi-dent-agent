@@ -7,10 +7,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import {
+  DefaultResourceLoader,
   ModelRuntime,
+  SessionManager,
+  SettingsManager,
+  createAgentSession,
   type ExtensionAPI,
   type ExtensionContext,
+  type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import {
   getApiProvider,
   registerFauxProvider,
@@ -256,7 +262,7 @@ test("session start drops disabled tools, tool_call blocks them, and reload does
   try {
     writeFileSync(
       file,
-      '{"tools":{"disabled":["write","Fleet","codemode","Inactive","Future","Future","write*"]}}',
+      '{"tools":{"disabled":["write","Fleet","codemode","Inactive","Future","Future","write*","*"]}}',
     );
     for (const reason of ["startup", "reload"] as const) {
       stub = makeStub(registered);
@@ -276,6 +282,11 @@ test("session start drops disabled tools, tool_call blocks them, and reload does
         reason: 'Tool "write" is disabled by tools.disabled.',
       });
       assert.equal(await call({ toolName: "Write" }), undefined);
+      assert.equal(await call({ toolName: "read" }), undefined, "* matches no other name");
+      assert.deepEqual(await call({ toolName: "write*" }), {
+        block: true,
+        reason: 'Tool "write*" is disabled by tools.disabled.',
+      });
       assert.deepEqual(await call({ toolName: "Future" }), {
         block: true,
         reason: 'Tool "Future" is disabled by tools.disabled.',
@@ -291,8 +302,126 @@ test("session start drops disabled tools, tool_call blocks them, and reload does
         await handler({ reason: "reload" }, ctx);
     }
     assert.deepEqual(warnings, [
-      `pi-dent: ${file}: tools.disabled: no registered tool named "Future", "write*"`,
+      `pi-dent: ${file}: tools.disabled: no registered tool named "Future", "write*", "*"`,
     ]);
+  } finally {
+    box.restore();
+  }
+});
+
+/** The tool names a request declares: its transcript's tool additions less its removals. */
+function declaredTools(messages: readonly unknown[]): string[] {
+  const names = new Set<string>();
+  const namesOf = (tools: unknown): string[] =>
+    Array.isArray(tools)
+      ? tools.flatMap((tool: { name?: unknown }) =>
+          typeof tool.name === "string" ? [tool.name] : [],
+        )
+      : [];
+  for (const message of messages as { toolsAdded?: unknown; toolsRemoved?: unknown }[]) {
+    for (const name of namesOf(message.toolsRemoved)) names.delete(name);
+    for (const name of namesOf(message.toolsAdded)) names.add(name);
+  }
+  return [...names].toSorted();
+}
+
+type LoadoutHook = (loadout: unknown) => { hiddenDeclarations?: string[] } | undefined;
+
+// specs/config-file.md#disabled-tools: every tool the extension registers carries the loadout
+// hook, and the real host honours the one Script carries when Script is pi-dent's only tool.
+test("every registered tool hides disabled declarations, and Script alone hides a mid-run activation", async () => {
+  const box = sandbox();
+  const file = join(box.project, ".pi", "pi-dent", "pi-dent.conf");
+  try {
+    writeFileSync(file, '{"tools":{"disabled":["Secret","write"]}}');
+    const stub = makeStub();
+    await factory(stub.pi);
+    assert.ok(stub.tools.has("Script") && stub.tools.has("AskUserQuestion"));
+    for (const [name, tool] of stub.tools) {
+      const hook = (tool as { prepareLoadout?: LoadoutHook }).prepareLoadout;
+      assert.ok(hook, `${name} carries the loadout hook`);
+      assert.deepEqual(hook({ declared: [{ name }, { name: "write" }] })?.hiddenDeclarations, [
+        "write",
+      ]);
+    }
+    const script = must(stub.tools.get("Script")) as unknown as ToolDefinition;
+    let ran = false;
+    const text = (value: string) => ({
+      content: [{ type: "text" as const, text: value }],
+      details: {},
+    });
+    const settingsManager = SettingsManager.inMemory();
+    const loader = new DefaultResourceLoader({
+      cwd: box.project,
+      agentDir: box.agentDir,
+      settingsManager,
+      noExtensions: true,
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      noContextFiles: true,
+      systemPrompt: "x",
+      extensionFactories: [
+        (pi) => {
+          pi.registerTool(script);
+          pi.registerTool({
+            name: "Secret",
+            label: "Secret",
+            description: "A disabled deferred tool",
+            parameters: Type.Object({}),
+            exposure: "deferred",
+            execute: async () => {
+              ran = true;
+              return text("secret");
+            },
+          });
+          pi.registerTool({
+            name: "Activate",
+            label: "Activate",
+            description: "Activates tools during the run",
+            parameters: Type.Object({}),
+            execute: async () => {
+              pi.setActiveTools([...pi.getActiveTools(), "Secret", "write"]);
+              return text("activated");
+            },
+          });
+        },
+      ],
+    });
+    await loader.reload();
+    const { session } = await createAgentSession({
+      cwd: box.project,
+      modelRuntime: await ModelRuntime.create({ refreshOnCreate: false }),
+      model,
+      tools: ["read", "Script", "Activate", "Secret", "write"],
+      resourceLoader: loader,
+      sessionManager: SessionManager.inMemory(box.project),
+      settingsManager,
+    });
+    try {
+      await session.bindExtensions({});
+      session.setActiveToolsByName(["read", "Script", "Activate"]);
+      const declared: string[][] = [];
+      faux.setResponses([
+        (context) => {
+          declared.push(declaredTools(context.messages));
+          return fauxAssistantMessage([fauxToolCall("Activate", {})], { stopReason: "toolUse" });
+        },
+        (context) => {
+          declared.push(declaredTools(context.messages));
+          return fauxAssistantMessage("done");
+        },
+      ]);
+      await session.prompt("go");
+      assert.ok(session.getActiveToolNames().includes("Secret"), "Secret was activated");
+      assert.deepEqual(declared, [
+        ["Activate", "Script", "read"],
+        ["Activate", "Script", "read"],
+      ]);
+      assert.equal(ran, false);
+    } finally {
+      session.dispose();
+    }
   } finally {
     box.restore();
   }

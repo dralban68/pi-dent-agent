@@ -1240,6 +1240,28 @@ export default function () {
   assert.deepEqual(notifications, []);
 });
 
+// specs/config-file.md#disabled-tools: `*` is no wildcard; a child disables exact names only.
+test("disabled entries write* and * leave a child's write and read in place", async () => {
+  const root = newRoot();
+  const declared: string[][] = [];
+  faux.setResponses([
+    (context) => {
+      declared.push(declaredTools(context.messages));
+      return fauxAssistantMessage("done");
+    },
+  ]);
+  const base = boot().config;
+  const config = { ...base, merged: { ...base.merged, tools: { disabled: ["write*", "*"] } } };
+  const result = await dispatchWith(
+    root,
+    { activeTools: ["Agent", "read", "write"] },
+    {},
+    { config },
+  );
+  assert.equal(textOf(result), "done");
+  assert.deepEqual(declared, [["Agent", "read", "write"]]);
+});
+
 // specs/config-file.md#disabled-tools and specs/fleet-tool.md#query
 test("a Fleet query child never gets a disabled read-only tool and keeps the others", async () => {
   const root = newRoot();

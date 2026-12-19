@@ -27,7 +27,7 @@ import type { NestedCallOutcome } from "./script-tool-calls.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import { toJsonObject } from "./json.ts";
 import { settingsFor } from "./settings.ts";
-import { enforceDisabledTools } from "./disabled.ts";
+import { enforceDisabledTools, exactExclusions } from "./disabled.ts";
 
 /**
  * Plugin UI tool proxy (specs/plugin-ui.md#tool-proxy).
@@ -406,7 +406,10 @@ export class PluginUiToolProxy {
     const loaded = loader.getExtensions();
     this.recordLoadFailures(extensions, loaded);
 
-    const excluded = [...(this.options.excludeTools ?? []), ...(this.options.disabledTools ?? [])];
+    const excluded = [
+      ...(this.options.excludeTools ?? []),
+      ...exactExclusions(this.options.disabledTools),
+    ];
     const runtime = await ModelRuntime.create({ refreshOnCreate: false });
     const sessionManager = SessionManager.inMemory(cwd);
     const created = await createAgentSession({

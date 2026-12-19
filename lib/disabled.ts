@@ -58,23 +58,49 @@ export function restrictRunTools(
   disabled: ReadonlySet<string> | undefined,
 ): ScriptRunTools {
   if (!disabled?.size) return tools;
-  const blocked = tools.names.filter((name) => disabled.has(name));
-  const members = new Set(blocked.map((name) => `  readonly ${keyText(name)}: `));
-  const lines = tools.declarations.split("\n");
-  const kept = lines.filter((line, index) => {
-    const next = lines[index + 1] ?? "";
-    const doc = line.startsWith("  /** ") && [...members].some((m) => next.startsWith(m));
-    return !doc && ![...members].some((member) => line.startsWith(member));
-  });
   return {
     ...tools,
     names: tools.names.filter((name) => !disabled.has(name)),
     unavailableNames: [...new Set([...(tools.unavailableNames ?? []), ...disabled])],
-    declarations: kept.join("\n"),
+    declarations: withoutDeclarations(tools.declarations, disabled),
     call: async (name, args, signal) =>
       disabled.has(name)
         ? toolCallFailure("tool-unavailable", `tool ${name} is unavailable in a plugin UI call`)
         : tools.call(name, args, signal),
+  };
+}
+
+// specs/plugin-ui.md#tool-functions: only members of `declare const tools` and their doc lines.
+function withoutDeclarations(declarations: string, disabled: ReadonlySet<string>): string {
+  const members = [...disabled].map((name) => `  readonly ${keyText(name)}: `);
+  const isMember = (line: string | undefined): boolean =>
+    line !== undefined && members.some((member) => line.startsWith(member));
+  const lines = declarations.split("\n");
+  const start = lines.indexOf("declare const tools: {");
+  const end = start < 0 ? -1 : lines.indexOf("};", start);
+  if (end < 0) return declarations;
+  const kept = lines.filter((line, index) => {
+    if (index <= start || index >= end) return true;
+    if (isMember(line)) return false;
+    return !(line.startsWith("  /** ") && isMember(lines[index + 1]));
+  });
+  return kept.join("\n");
+}
+
+// specs/config-file.md#disabled-tools: the host's exclusion reads `*` as a wildcard.
+export function exactExclusions(disabled: ReadonlySet<string> | undefined): string[] {
+  return [...(disabled ?? [])].filter((name) => !name.includes("*"));
+}
+
+// specs/config-file.md#disabled-tools
+export function childDisabledTools(config: BootConfig): {
+  enforce: (pi: ExtensionAPI) => void;
+  exclusions: string[];
+} {
+  const disabled = parseDisabledTools(config).names;
+  return {
+    enforce: (pi) => enforceDisabledTools(pi, disabled),
+    exclusions: exactExclusions(disabled),
   };
 }
 

@@ -38,7 +38,7 @@ import { resolveCwdParam } from "./cwd-param.ts";
 import { type PluginEntry, LivePluginCatalog, readFreshPluginCatalog } from "./plugins.ts";
 import { planPluginMcpSession, pluginMcpExtensionFactory } from "./plugin-mcp.ts";
 import { type BootConfig, parseScript } from "./config.ts";
-import { enforceDisabledTools, parseDisabledTools, withoutDisabled } from "./disabled.ts";
+import { childDisabledTools, withoutDisabled } from "./disabled.ts";
 import {
   type CompactionSettings,
   type HostSession,
@@ -1783,7 +1783,7 @@ export class DispatchEngine {
               ]
             : []),
           // specs/config-file.md#disabled-tools
-          (pi) => enforceDisabledTools(pi, parseDisabledTools(this.boot.config).names),
+          childDisabledTools(this.boot.config).enforce,
           // specs/agent-tool.md#tools
           (pi) => {
             let firstRun = true;
@@ -1925,7 +1925,7 @@ export class DispatchEngine {
       const excludedToolNames = MCP_RESOURCE_TOOL_NAMES.filter((name) => !cap.includes(name));
       if (!cap.some((name) => name.startsWith("mcp__"))) excludedToolNames.push("mcp__*");
       // specs/config-file.md#disabled-tools
-      excludedToolNames.push(...parseDisabledTools(this.boot.config).names);
+      excludedToolNames.push(...childDisabledTools(this.boot.config).exclusions);
       // specs/agent-tool.md#model-thinking
       const sessionOptions: CreateAgentSessionOptions = {
         cwd: plan.cwd,
