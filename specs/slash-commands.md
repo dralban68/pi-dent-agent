@@ -164,7 +164,7 @@ Malformed entry data (not an object with a string `text`) MUST render
 `Recap unavailable: invalid entry data.` in place of the text.
 
 A `pi-dent-recap` entry has host entry type `custom`, not `custom_message`. It MUST follow the
-existing custom-entry reader rules: no transcript item for the `Search` tool
+existing custom-entry reader rules: no transcript item for the `SessionSearch` tool
 ([session-transcript.md, transcript items](session-transcript.md#transcript-items)); one generic `custom` session event
 with the full entry JSON in the task browser ([task-browser.md, session events](task-browser.md#session-events)).
 It MUST NOT update a turn record's `goal` ([session-store.md, session records](session-store.md#session-records)) or

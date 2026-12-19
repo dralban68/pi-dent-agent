@@ -155,7 +155,7 @@ only when its condition holds, awaiting a step that returns a promise before the
 | `closing the task ledger`               | always                                                                                      |
 | `cancelling plugin UI calls`            | always                                                                                      |
 | `disposing the plugin UI tool proxy`    | always                                                                                      |
-| `stopping Search`                       | always                                                                                      |
+| `stopping SessionSearch`                | always                                                                                      |
 | `ending the session's schedules`        | the session has an ID                                                                       |
 | `closing the session's agent directory` | the session has an ID                                                                       |
 | `releasing the fleet endpoint`          | the session has an ID and the event's reason is `reload`                                    |

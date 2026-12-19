@@ -150,7 +150,7 @@ payload cap is 262,144 bytes.
   ([script-tool.md, bound tools](script-tool.md#bound-tools)), with `Script`, `AskUserQuestion`,
   `PluginUI`, and [disabled tools](config-file.md#disabled-tools) excluded:
   1. **Direct tools** — the active tools pi-dent registers itself (`Agent`, `Bash`, `Fleet`,
-     `Markdown`, `Plugin`, `Schedule`, `Search`, `Session`, `Skill` when the boot snapshot holds at
+     `Markdown`, `Plugin`, `Schedule`, `Session`, `SessionSearch`, `Skill` when the boot snapshot holds at
      least one skill, and `Task`), filtered by the host's `getActiveTools()` when reported,
      executed directly in-process and concurrently.
   2. **Proxied tools** — every other callable tool of the session (active `direct` tools and

@@ -3,7 +3,7 @@
 This document specifies the session transcript: the part of a session file pi-dent reads as
 searchable content. It owns the subset of the host's session file format that reading relies on,
 the transcript item and its kinds, the current lineage, the session tree and its discovery, the
-project, the item address, and the transcript order. The `Search` tool
+project, the item address, and the transcript order. The `SessionSearch` tool
 ([search-tool.md](search-tool.md)) is the surface over it, and the session index
 ([session-index.md](session-index.md)) stores what this document derives. The location and naming of session files and agent directories are owned by
 [agent-tool.md, child session](agent-tool.md#child-session); the facts a `resume` reads from a session file by

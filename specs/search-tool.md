@@ -1,6 +1,6 @@
-# `Search` tool specification
+# `SessionSearch` tool specification
 
-This document specifies the `Search` tool: the read-only surface through which a session looks
+This document specifies the `SessionSearch` tool: the read-only surface through which a session looks
 back into its own session tree and, for a main session, into the other sessions of its project,
 with the actions `find` (search transcript items and return compact hits), `get` (return one
 item's text, paged, with its neighbours), and `sessions` (list sessions). The session-file
@@ -9,7 +9,7 @@ the session key, the item address, and the transcript order are owned by
 [session-transcript.md](session-transcript.md); the session index, its catch-up, and its failures
 by [session-index.md](session-index.md).
 
-`Search` registers no task row ([task.md, task kinds](task.md#task-kinds)). A call MUST NOT create, write, or
+`SessionSearch` registers no task row ([task.md, task kinds](task.md#task-kinds)). A call MUST NOT create, write, or
 delete any file or directory other than the session index file, its `-wal` and `-shm`
 companions, and the directory that holds them ([session-index.md, location and format](session-index.md#location) and [session-index.md, failures](session-index.md#failures)). An implementation MAY keep data derived from
 session files in memory between calls; every call's result MUST still be the one [action `find`](#find), [action `get`](#get), [action `sessions`](#sessions)
@@ -17,18 +17,18 @@ define.
 
 ## 1. Tool registration surface {#registration}
 
-The extension MUST register the `Search` tool through the host `registerTool` API:
+The extension MUST register the `SessionSearch` tool through the host `registerTool` API:
 
 | Field              | Value                                                                                                           |
 | ------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `name`             | `"Search"`                                                                                                      |
-| `label`            | `"Search"`                                                                                                      |
+| `name`             | `"SessionSearch"`                                                                                               |
+| `label`            | `"SessionSearch"`                                                                                               |
 | `description`      | The text of [model-facing texts](#model-texts)                                                                  |
 | `promptSnippet`    | The text of [model-facing texts](#model-texts)                                                                  |
 | `promptGuidelines` | The lines of [model-facing texts](#model-texts), in order                                                       |
 | `parameters`       | The parameter schema of [parameter schema](#parameter-schema), described per [model-facing texts](#model-texts) |
 
-A child session binds `Search` under the rule of [agent-tool.md, tools](agent-tool.md#tools).
+A child session binds `SessionSearch` under the rule of [agent-tool.md, tools](agent-tool.md#tools).
 
 ### 1.1 Parameter schema {#parameter-schema}
 
@@ -117,9 +117,9 @@ Look back into transcripts: this session, the agents it dispatched, and with sco
 The `promptGuidelines` are the lines of this block, one guideline each, in order:
 
 ```text
-When the user refers to earlier work ("last time", "as before", "again", "we decided") or asks why something is the way it is and neither the files nor the Git history say, look in the project's earlier sessions before asking or guessing: `Search` `find` with `scope: "project"` and one distinctive word or value per query, trying another before concluding that nothing is recorded, then `get` the hit by its address; `Search` `sessions` with `scope: "project"` lists them.
-Before re-running a command or asking again for something this session already produced, and after a summary replaced earlier turns, look it up with a bare `Search` `find`.
-Read session transcripts with `Search`, never with shell or file tools.
+When the user refers to earlier work ("last time", "as before", "again", "we decided") or asks why something is the way it is and neither the files nor the Git history say, look in the project's earlier sessions before asking or guessing: `SessionSearch` `find` with `scope: "project"` and one distinctive word or value per query, trying another before concluding that nothing is recorded, then `get` the hit by its address; `SessionSearch` `sessions` with `scope: "project"` lists them.
+Before re-running a command or asking again for something this session already produced, and after a summary replaced earlier turns, look it up with a bare `SessionSearch` `find`.
+Read session transcripts with `SessionSearch`, never with shell or file tools.
 ```
 
 > Note (non-normative): the host shows a tool's `promptSnippet` and `promptGuidelines` only in its
@@ -143,7 +143,7 @@ Each property of the parameter schema carries this `description`:
 | `scope`         | `How far to reach: session (one session; default for find), tree (it and the agents and scripts beneath it; default for sessions), project (this main session and the other sessions of its project), project-trees (those and all their child sessions). sessions takes tree or project only.` |
 | `branches`      | `For find: true also searches the entries of abandoned branches. Default false.`                                                                                                                                                                                                                |
 | `order`         | `For find: newest (default) or oldest hits first.`                                                                                                                                                                                                                                              |
-| `after`         | `For find: an item address to continue after. Copy it from the "More hits follow" or "Search stopped" line of the previous result.`                                                                                                                                                             |
+| `after`         | `For find: an item address to continue after. Copy it from the "More hits follow" or "SessionSearch stopped" line of the previous result.`                                                                                                                                                      |
 | `limit`         | `find: the most hits to return, 1 to 100, default 20. get: the most characters of text, 1 to 50000, default 10000. sessions: the most sessions to list, 1 to 200, default 50.`                                                                                                                  |
 | `address`       | `Required for get: the address that starts a hit line, such as self:1a2b3c4d or self:1a2b3c4d.0.`                                                                                                                                                                                               |
 | `offset`        | `For get: the index of the first character to return, counting from 0. Copy it from the "cut: continue with offset" line to read on.`                                                                                                                                                           |
@@ -327,7 +327,7 @@ they cannot; the result is the same either way.
 ### 2.3 Abort and responsiveness {#abort}
 
 When the tool-call signal aborts, a call of any action MUST end within 1000 ms as a tool error
-with the text `Search aborted`, including while the evaluation of one regular expression on one
+with the text `SessionSearch aborted`, including while the evaluation of one regular expression on one
 item is running. A `find` call whose signal aborts after it has covered its sessions
 ([coverage](#coverage)) MUST end so within 100 ms of the abort, or of the end of the SQLite statement
 running at the abort when that is later. Catch-up transactions it has committed stay
@@ -336,7 +336,7 @@ catch-up ([coverage](#coverage)); a background catch-up an earlier call started 
 
 A `find` call whose evaluation of the query fails for a reason other than the pattern, the
 evaluation limit ([evaluation](#evaluation)), the time budget, or an abort MUST end at once as a tool error
-with the text `Search failed: <message>`, `<message>` being the failure's message.
+with the text `SessionSearch failed: <message>`, `<message>` being the failure's message.
 
 A call of any action, and a background catch-up, MUST NOT run longer than 250 ms without
 yielding to the process's event loop. One catch-up transaction and one SQLite statement are
@@ -375,7 +375,7 @@ The candidates are the transcript items of the call's covered sessions that pass
 - Lineage: unless `branches` is `true`, the item is on the current lineage the call uses for
   its session ([coverage](#coverage)).
 - Own calls: the item is not a `tool_call` or `tool_result` item whose tool name is exactly
-  `Search`, unless `tool` is given and matches `Search`.
+  `SessionSearch`, unless `tool` is given and matches `SessionSearch`.
 
   > Note (non-normative): the call's own arguments are already in the invoking session's file and
   > contain the query, so without this rule every search would find itself and its predecessors.
@@ -482,10 +482,10 @@ order:
 | one hit line per shown hit, in the call's order                                                                                                               | `<shown>` is at least 1                                                                                                                                                  |
 | `<s> items were not matched: the pattern ran over 1000 ms on each. Simplify the pattern.`                                                                     | `<s>` is at least 1                                                                                                                                                      |
 | `More hits follow: repeat the call with after: "<last>"`                                                                                                      | the call is not stopped and has more than `limit` hits                                                                                                                   |
-| `Search stopped after 5000 ms at <stop>: every hit of the searched sessions up to there is shown. Continue with after: "<stop>"`                              | the call is stopped and has a stop item                                                                                                                                  |
-| `Search stopped after 5000 ms: the session of after is not indexed yet. Repeat the call later.`                                                               | the call is stopped, has no stop item, the session the key of `after` names is uncovered, the index is usable, and no write of the call failed (the after-session state) |
-| `Search stopped after 5000 ms before any item was examined. Repeat the call.`                                                                                 | the call is stopped, has no stop item, the index is usable, no write of the call failed, and the call is not in the after-session state                                  |
-| `Search stopped after 5000 ms before any item was examined: a session is too large to read without the search index.`                                         | the call is stopped, has no stop item, and the index is unusable or a write of the call failed                                                                           |
+| `SessionSearch stopped after 5000 ms at <stop>: every hit of the searched sessions up to there is shown. Continue with after: "<stop>"`                       | the call is stopped and has a stop item                                                                                                                                  |
+| `SessionSearch stopped after 5000 ms: the session of after is not indexed yet. Repeat the call later.`                                                        | the call is stopped, has no stop item, the session the key of `after` names is uncovered, the index is usable, and no write of the call failed (the after-session state) |
+| `SessionSearch stopped after 5000 ms before any item was examined. Repeat the call.`                                                                          | the call is stopped, has no stop item, the index is usable, no write of the call failed, and the call is not in the after-session state                                  |
+| `SessionSearch stopped after 5000 ms before any item was examined: a session is too large to read without the search index.`                                  | the call is stopped, has no stop item, and the index is unusable or a write of the call failed                                                                           |
 | `<k> of <n> sessions were not searched: the search index is unavailable (<reason>). Narrow the scope.`                                                        | `<k>` is at least 1 and the index is unusable                                                                                                                            |
 | `<k> of <n> sessions were not searched: the search index cannot be written (<reason>). Narrow the scope.`                                                     | `<k>` is at least 1, the index is usable, and a write of the call failed                                                                                                 |
 | `<k> of <n> sessions are not indexed yet and were not searched; indexing continues in the background. Repeat the call later, without after, to include them.` | `<k>` is at least 1, the index is usable, no write of the call failed, and the call is not in the after-session state                                                    |
@@ -600,7 +600,7 @@ joined by one line feed, in this order:
    then the hit lines of the up to `context` items directly following it, in file order.
 
 The neighbours of steps 6 and 7 are the items of the same session of every kind, on the current
-lineage or off it, `Search`'s own included; their hit lines have `<at>` empty and the snippet
+lineage or off it, `SessionSearch`'s own included; their hit lines have `<at>` empty and the snippet
 with start position `0`.
 
 `details` is

@@ -5,7 +5,7 @@ machine keep, per session file, where its session entries lie and which transcri
 yield, so that a search need not read every file. It owns the index's location, format and
 version, its rows and their invariants, catch-up, concurrent access, failure handling, and the
 index prune, and the session titles read. The session entry, the transcript item, and the current
-lineage are owned by [session-transcript.md](session-transcript.md); the `Search` tool
+lineage are owned by [session-transcript.md](session-transcript.md); the `SessionSearch` tool
 ([search-tool.md](search-tool.md)) is the only reader of items, and owns how a query is answered.
 
 The session index is derived data: every row can be rebuilt from session files, and no behavior
@@ -238,7 +238,7 @@ Several processes, and several sessions of one process, read and write the index
 ## 5. Failures {#failures}
 
 An **index user** opens the index for itself and closes it when it ends. There are three: a call
-of a `Search` tool action, with the background continuation of a catch-up that call started
+of a `SessionSearch` tool action, with the background continuation of a catch-up that call started
 ([search-tool.md, coverage](search-tool.md#coverage)); a session titles read ([session titles](#session-titles));
 and the index prune ([index prune](#index-prune)).
 

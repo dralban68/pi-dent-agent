@@ -241,7 +241,7 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   `\n--- exited <exitReason>[ code=<exitCode>] in <durationMs>ms ---`, then
   `\n--- killed by the user from the task browser ---` when the run ended as a browser kill
   ([task-registry.md, task row](task-registry.md#task-row)), then
-  `\n--- tool calls: <n>; log: <toolLogPath>; Search it with session <taskId> ---` when the run
+  `\n--- tool calls: <n>; log: <toolLogPath>; read it with SessionSearch, session <taskId> ---` when the run
   made one or more nested calls ([tool log](#tool-log)), then `\n--- return metadata ---\n<json>` when
   `exitReason` is `ok`. `<n>` is the number of nested calls the run made. `<rendered>` is the
   return value rendered per the rendering rules below; `<json>` is `details.returnValueRender`
@@ -614,7 +614,7 @@ type-check a script against them, and a script that misuses a tool function fail
 
 The tool log of a run is a file in the session file format
 ([session-transcript.md, reading a session file](session-transcript.md#reading)) that records the run's
-source and every nested call, so that `Search` reads it like the session file of an `Agent`
+source and every nested call, so that `SessionSearch` reads it like the session file of an `Agent`
 dispatch.
 
 - Its path, `<toolLogPath>`, is `<dir>/script-<safeTaskId>.jsonl`, `<dir>` and `<safeTaskId>`
@@ -694,7 +694,7 @@ Keep `Bash` for running existing programs (builds, tests, git, CLIs); run JavaSc
   script posting the worker's internal messages itself, is unspecified.
 - The size of a tool log is unbounded: results, image data included, are written as the host
   returned them.
-- Whether the host can open a tool log as a session of its own, beyond what `Search` reads
+- Whether the host can open a tool log as a session of its own, beyond what `SessionSearch` reads
   ([session-transcript.md](session-transcript.md)), is unspecified.
 - The dialect of JSON Schema the host's tools use, and so the meaning of a keyword whose meaning
   differs between dialects, is unspecified; [tool declarations](#tool-declarations) reads the keywords it names and no other.
