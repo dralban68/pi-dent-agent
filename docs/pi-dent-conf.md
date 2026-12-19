@@ -71,6 +71,10 @@ substitution in [specs/config-file.md, diagnostics](../specs/config-file.md#diag
   // contents (specs/config-file.md#format).
   "browser": {},
 
+  // The host application's Search tool settings, such as its embedding backend; pi-dent accepts the key and
+  // ignores its contents (specs/config-file.md#format).
+  "search": { "embedding": { "provider": "model2vec" } },
+
   // The terms extension's settings (pi-dent-terms, specs/terms-tool.md, Section 4.2).
   "terms": { "checkAfterEdit": true },
 

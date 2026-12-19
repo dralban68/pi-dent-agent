@@ -358,9 +358,12 @@ test("$$ renders a literal $ and a lone $ stays literal (specs/config-file.md#va
 });
 
 // specs/config-file.md#disabled-tools and specs/config-file.md#format
-test("tools.disabled replaces the lower layer and legacy browser config is accepted", () => {
+test("tools.disabled replaces the lower layer and the host application's browser and search config is accepted", () => {
   withIsolatedEnv(({ home, project }) => {
-    writeConf(home, '{"tools":{"disabled":["Fleet"]},"browser":{"legacy":true}}');
+    writeConf(
+      home,
+      '{"tools":{"disabled":["Fleet"]},"browser":{"legacy":true},"search":{"embedding":{"provider":"model2vec"}}}',
+    );
     const global = readConfig(project);
     assert.deepEqual(global.diagnostics, []);
     assert.deepEqual(parseDisabledTools(global), { names: new Set(["Fleet"]), diagnostics: [] });

@@ -56,6 +56,7 @@ the diagnostic also names the file and the supported set.
 | `script`        | [script-tool.md, configuration](script-tool.md#configuration)             |
 | `tools`         | [disabled tools](#disabled-tools)                                         |
 | `browser`       | the host application's bundled browser extension (legacy)                                |
+| `search`        | the host application's `Search` tool                                             |
 | `terms`         | pi-dent-terms `specs/terms-tool.md`, Section 4.2                          |
 | `web`           | pi-dent-web-fetch `specs/web-fetch.md`, Section 8                         |
 | `webSearch`     | pi-dent-web-search `specs/web-search.md`, Section 7                       |
@@ -63,7 +64,7 @@ the diagnostic also names the file and the supported set.
 
 The root keys `terms`, `web`, `webSearch` and `office` are owned by the sibling packages
 `pi-dent-terms`, `pi-dent-web-fetch`, `pi-dent-web-search` and `pi-dent-office`.
-pi-dent MUST accept these keys and the legacy `browser` key, MUST NOT validate their values or the
+pi-dent MUST accept these keys, the host application's `search` key and the legacy `browser` key, MUST NOT validate their values or the
 keys within them, and MUST NOT report an unknown key within them. Substitution
 ([value substitution](#value-substitution)) applies to their string values like any value.
 [Merge](#merge) and [attribution](#attribution) apply to them like any root key.

@@ -25,9 +25,10 @@ export const SUPPORTED_ROOT_KEYS = [
   "recapModel",
   "script",
   "tools",
-  // Owned by sibling packages or, for browser, the host application (specs/config-file.md#format): pi-dent
-  // never validates them.
+  // specs/config-file.md#format: owned by sibling packages or, for browser and search, the host
+  // application; pi-dent never validates them.
   "browser",
+  "search",
   "terms",
   "web",
   "webSearch",
