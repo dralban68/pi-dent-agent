@@ -667,7 +667,7 @@ terms:
         op: update
   - id: covered-session
     label: covered session
-    meaning: "A session of a Search call when the call has every session entry in its file terminated at or before that file's read bound."
+    meaning: "A session of a SessionSearch call when the call has every session entry in its file terminated at or before that file's read bound."
     owner: specs/search-tool.md
     group: search
     key: shared
@@ -677,6 +677,9 @@ terms:
         op: add
       - date: 2026-12-08
         op: update
+      - date: 2026-12-19
+        op: update
+        meaning: "A session of a Search call when the call has every session entry in its file terminated at or before that file's read bound."
   - id: cumulative-usage
     label: cumulative usage
     meaning: "A ledger row's own usage plus that of all its descendants"
@@ -792,7 +795,7 @@ terms:
         meaning: "One message reported to the user about a configuration, discovery, or catalog problem"
   - id: direct-read
     label: direct read
-    meaning: "A read of a session file by the Search call itself, using no index row."
+    meaning: "A read of a session file by the SessionSearch call itself, using no index row."
     owner: specs/search-tool.md
     group: search
     key: shared
@@ -802,6 +805,9 @@ terms:
         op: add
       - date: 2026-12-08
         op: update
+      - date: 2026-12-19
+        op: update
+        meaning: "A read of a session file by the Search call itself, using no index row."
   - id: dispatch
     label: dispatch
     meaning: "One Agent invocation, or the run of a Fleet query, resolving a dispatch plan and running its attempts"
@@ -904,7 +910,7 @@ terms:
         from: specs/thesaurus.md
   - id: evaluation-limit
     label: evaluation limit
-    meaning: "The time one item's evaluation may take before a Search call passes over it as unmatched."
+    meaning: "The time one item's evaluation may take before a SessionSearch call passes over it as unmatched."
     owner: specs/search-tool.md
     group: search
     key: confusable
@@ -914,6 +920,9 @@ terms:
     history:
       - date: 2026-11-26
         op: add
+      - date: 2026-12-19
+        op: update
+        meaning: "The time one item's evaluation may take before a Search call passes over it as unmatched."
   - id: exact-version
     label: exact version
     meaning: "A Semantic Versioning 2.0.0 version without build metadata, as a declared package's version must be; never a range, a tag or a URL."
@@ -3028,7 +3037,7 @@ terms:
         from: specs/thesaurus.md
   - id: step-limit
     label: step limit
-    meaning: "A row or item count that bounds one step of a Search call, such as a page, a window or a collection, changing only how fast a call answers, never its hits."
+    meaning: "A row or item count that bounds one step of a SessionSearch call, such as a page, a window or a collection, changing only how fast a call answers, never its hits."
     owner: specs/search-tool.md
     group: search
     key: confusable
@@ -3036,6 +3045,9 @@ terms:
     history:
       - date: 2026-11-26
         op: add
+      - date: 2026-12-19
+        op: update
+        meaning: "A row or item count that bounds one step of a Search call, such as a page, a window or a collection, changing only how fast a call answers, never its hits."
   - id: stop-grace
     label: stop grace
     meaning: "The time after an extension job's first cancel within which its outcome must arrive before pi-dent settles its rows cancelled and terminates its worker."
@@ -3065,7 +3077,7 @@ terms:
         op: update
   - id: stopped-call
     label: stopped call
-    meaning: "A Search call that, when its time budget expires, has neither shown `limit` hits and established whether a further hit exists nor reached the end of its hits."
+    meaning: "A SessionSearch call that, when its time budget expires, has neither shown `limit` hits and established whether a further hit exists nor reached the end of its hits."
     owner: specs/search-tool.md
     group: search
     key: local
@@ -3073,6 +3085,9 @@ terms:
     history:
       - date: 2026-12-08
         op: add
+      - date: 2026-12-19
+        op: update
+        meaning: "A Search call that, when its time budget expires, has neither shown `limit` hits and established whether a further hit exists nor reached the end of its hits."
   - id: summary-line
     label: summary line
     meaning: "The line `<taskId> · <status> · <label>` of a task row that the completion and interrupted notifications list."
@@ -3316,7 +3331,7 @@ terms:
         from: specs/thesaurus.md
   - id: time-budget
     label: time budget
-    meaning: "The 5000 ms a Search call has from its start for session discovery, covering, and evaluation."
+    meaning: "The 5000 ms a SessionSearch call has from its start for session discovery, covering, and evaluation."
     owner: specs/search-tool.md
     group: search
     key: shared
@@ -3326,6 +3341,9 @@ terms:
         op: add
       - date: 2026-12-08
         op: update
+      - date: 2026-12-19
+        op: update
+        meaning: "The 5000 ms a Search call has from its start for session discovery, covering, and evaluation."
   - id: tool-call-id
     label: tool-call ID
     meaning: The ID that pairs a tool call with its result in a session transcript
@@ -3503,7 +3521,7 @@ terms:
         reason: out-of-scope
   - id: uncovered-session
     label: uncovered session
-    meaning: "A session of a Search call that the call has not covered, its items thus not searched."
+    meaning: "A session of a SessionSearch call that the call has not covered, its items thus not searched."
     owner: specs/search-tool.md
     group: search
     key: shared
@@ -3513,6 +3531,9 @@ terms:
         op: add
       - date: 2026-12-08
         op: update
+      - date: 2026-12-19
+        op: update
+        meaning: "A session of a Search call that the call has not covered, its items thus not searched."
   - id: unknown-key-rule
     label: unknown-key rule
     meaning: The handling of an unknown key in a defined configuration object

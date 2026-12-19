@@ -89,7 +89,7 @@ A disabled tool stays excluded for the whole session: no later activation, by pi
 or another extension, may declare it to the model or execute it, except as the main-session gap
 below allows.
 
-- **Sessions pi-dent creates.** An Agent child session and the plugin UI tool proxy session
+- **Sessions pi-dent creates.** An `Agent` child session and the plugin UI tool proxy session
   ([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) MUST pass every disabled name that
   contains no `*` to the host's tool exclusion when the session is created, so that the host never
   registers, activates, declares or executes a tool of that name in that session. The host's
@@ -106,10 +106,10 @@ below allows.
   extension); the hook MUST hide the declaration of every active disabled tool from model requests
   and the system prompt.
 - **Calls.** When the host emits a `tool_call` event for a disabled name in the main session, an
-  Agent child or the tool proxy session, including a nested call another tool makes through the
+  `Agent` child or the tool proxy session, including a nested call another tool makes through the
   host's tool execution, pi-dent MUST block it with `Tool <name> is disabled by tools.disabled.`
   where `<name>` is the tool name as a JSON string.
-- **Tool caps.** The tool cap of an Agent dispatch, including a Fleet query child, MUST exclude
+- **Tool caps.** The tool cap of an `Agent` dispatch, including a Fleet query child, MUST exclude
   disabled names, even if they are active at dispatch or supplied through an extension.
 - **Bound tools.** A `Script` call MUST exclude disabled names from its bound tools regardless of
   `script.tools.allow`. A plugin UI call MUST treat disabled names as unavailable, in the tools
