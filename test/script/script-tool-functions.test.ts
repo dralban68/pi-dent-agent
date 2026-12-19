@@ -62,6 +62,7 @@ function makeFixture(
   tools: FakeTool[],
   respond: (call: NestedCall) => Promise<Outcome>,
   toolsAllow?: readonly string[],
+  disabledTools?: ReadonlySet<string>,
 ): Fixture {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-script-tools-"));
   const host = {
@@ -86,6 +87,7 @@ function makeFixture(
     cohortFor: (id) => `cohort-${id}`,
     agentDir: () => join(root, "agent"),
     ...(toolsAllow === undefined ? {} : { toolsAllow: () => toolsAllow }),
+    disabledTools,
   });
   const calls: NestedCall[] = [];
   const ctx = {
@@ -322,6 +324,38 @@ test("tool functions: args that are not a JSON-compatible object reject with no 
       Array.from({ length: 7 }, () => expected),
     );
     assert.equal(f.calls.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/config-file.md#disabled-tools
+test("a disabled callable tool has no Script binding or declaration even when allowed", async () => {
+  const f = makeFixture(
+    [objectTool("write"), objectTool("Write")],
+    () => ok("called"),
+    ["*", "write"],
+    new Set(["write"]),
+  );
+  try {
+    const result = await f.run({
+      code: `export default {
+      keys: Object.keys(tools),
+      type: typeof tools.write,
+      declared: /\\bwrite\\b/.test(dent.toolTypes()),
+      allowed: (await tools.Write({})).text,
+    };`,
+    });
+    assert.deepEqual(returnValue(result), {
+      keys: ["Write", "Script"],
+      type: "undefined",
+      declared: false,
+      allowed: "called",
+    });
+    assert.deepEqual(
+      f.calls.map(({ name }) => name),
+      ["Write"],
+    );
   } finally {
     f.cleanup();
   }

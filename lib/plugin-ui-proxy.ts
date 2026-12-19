@@ -37,7 +37,7 @@ const PROXY_MODEL_ID = "proxy";
 const PROXY_API = "pi-dent-ui-proxy-api";
 
 /** The codes of a failure the proxy's callers receive (specs/plugin-ui.md#tool-proxy). */
-type ProxyFailureCode = "proxy-failed" | "aborted" | "proxy-ended";
+type ProxyFailureCode = "proxy-failed" | "aborted" | "proxy-ended" | "tool-unavailable";
 
 /** A failure the proxy's callers receive, its `code` beside the message (specs/plugin-ui.md#tool-proxy). */
 const proxyError = (code: ProxyFailureCode, message: string): Error & { code: ProxyFailureCode } =>
@@ -48,6 +48,7 @@ export interface PluginUiToolProxyOptions {
   isProjectTrusted: boolean;
   extensions: InheritedExtensions;
   excludeTools?: readonly string[];
+  disabledTools?: ReadonlySet<string> | undefined;
   builtinExtensions?: readonly InlineExtension[];
   extraExtensionFactories?: readonly ExtensionFactory[];
   shutdownTimeoutMs?: number;
@@ -192,6 +193,10 @@ export class PluginUiToolProxy {
         : proxyError("aborted", "Tool call aborted");
     };
     throwIfPrepared();
+    // specs/config-file.md#disabled-tools
+    if (this.options.disabledTools?.has(name)) {
+      throw proxyError("tool-unavailable", `tool ${name} is unavailable in a plugin UI call`);
+    }
     let session: AgentSession;
     try {
       session = await this.ensureStarted();

@@ -110,6 +110,7 @@ interface ScriptToolDeps extends BackgroundToolDeps {
   catalog: LivePluginCatalog;
   /** `script.tools.allow` (specs/script-tool.md#configuration); absent gives the default. */
   toolsAllow?: () => readonly string[];
+  disabledTools?: ReadonlySet<string> | undefined;
 }
 
 interface ResolvedSource {
@@ -500,7 +501,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         if (ctx !== undefined) {
           const context = ctx;
           const selection = selectTools(
-            context.tools ?? [],
+            (context.tools ?? []).filter(({ name }) => !deps.disabledTools?.has(name)),
             deps.toolsAllow?.() ?? DEFAULT_TOOLS_ALLOW,
           );
           request.tools = {

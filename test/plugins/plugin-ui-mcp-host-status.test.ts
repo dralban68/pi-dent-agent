@@ -197,6 +197,7 @@ function startRun(
     id: string;
     /** The host's registered tools (`pi.getAllTools()`). */
     tools?: SessionToolInfo[];
+    disabledTools?: ReadonlySet<string>;
     /** The session's warning reporter (specs/plugin-ui.md#tool-proxy); warnings of a test that gives none go nowhere. */
     reportWarning?: (message: string) => void;
   },
@@ -215,6 +216,7 @@ function startRun(
     },
     builtinMcpEnabled: () => true,
     createProxy,
+    disabledTools: options.disabledTools,
   });
   t.after(async () => {
     await ctrl.disposeProxy();
@@ -911,6 +913,30 @@ const CAUGHT_JSON = `
   `;
 
 type Caught = { name: string; code: string | null; server: string | null; message: string };
+
+// specs/config-file.md#disabled-tools
+for (const registered of [false, true]) {
+  test(`a disabled ${registered ? "registered" : "late"} MCP tool never reaches the UI proxy`, async (t) => {
+    const fx = makeFixture();
+    let proxyRequested = false;
+    fx.writeScript("disabled.ts", CAUGHT_JSON);
+    const run = startRun(t, {
+      fx,
+      createProxy: () => {
+        proxyRequested = true;
+        return undefined;
+      },
+      path: "scripts/disabled.ts",
+      id: "disabled",
+      tools: registered ? [ODOO_TOOL] : [],
+      disabledTools: new Set([WHOAMI]),
+    });
+    const reply = await run.feed.waitForReply("disabled");
+    assert.equal(reply.ok, true, reply.error);
+    assert.equal((reply.value as Caught).code, "tool-unavailable");
+    assert.equal(proxyRequested, false);
+  });
+}
 
 // specs/plugin-ui.md#tool-functions
 test("a proxy wait that ends with its owner needing sign-in rejects with that failure", async (t) => {

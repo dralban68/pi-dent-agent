@@ -62,6 +62,15 @@ substitution in [specs/config-file.md, diagnostics](../specs/config-file.md#diag
   // (specs/script-tool.md#configuration).
   "script": { "tools": { "allow": ["*"] } },
 
+  // Tools pi-dent removes and blocks, by exact case-sensitive name: pi built-ins, pi-dent's tools,
+  // other extensions' tools. A project list replaces the global one; [] clears it
+  // (specs/config-file.md#disabled-tools).
+  "tools": { "disabled": ["write"] },
+
+  // Legacy key of the host application's bundled browser extension; pi-dent accepts it and ignores its
+  // contents (specs/config-file.md#format).
+  "browser": {},
+
   // The terms extension's settings (pi-dent-terms, specs/terms-tool.md, Section 4.2).
   "terms": { "checkAfterEdit": true },
 

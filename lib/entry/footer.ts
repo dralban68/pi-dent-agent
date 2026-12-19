@@ -7,6 +7,7 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createFooterComponent } from "../footer.ts";
+import { attributeKey, readRootField, type BootConfig } from "../config.ts";
 import type { HostSession } from "../host.ts";
 import { USAGE_STATUS_KEY, type UsageTally } from "../usage.ts";
 import { errorMessage, type Diagnostic } from "../util.ts";
@@ -201,4 +202,14 @@ export class FooterTallyUi {
     const drewFooter = interactive && this.footerEnabled ? this.installFooter(ctx) : false;
     if (interactive && !drewFooter) this.stopUsageStatus = this.followTallyStatus(ctx.ui);
   }
+}
+
+/** The footer configuration (specs/footer.md#configuration) with its diagnostics. */
+export function parseFooter(config: BootConfig): { enabled: boolean; diagnostics: string[] } {
+  const { declared, value, diagnostics } = readRootField(config, "footer", "enabled");
+  if (declared && typeof value !== "boolean")
+    diagnostics.push(
+      `config: ${attributeKey(config, ["footer", "enabled"])}: footer.enabled must be a boolean; ignored`,
+    );
+  return { enabled: declared && typeof value === "boolean" ? value : true, diagnostics };
 }

@@ -984,6 +984,39 @@ function declaredTools(messages: readonly unknown[]): string[] {
   return [...names].toSorted();
 }
 
+// specs/config-file.md#disabled-tools
+test("the child cap excludes disabled tools even when the parent reports them active", async () => {
+  const root = newRoot();
+  const marker = join(root, "ran.log");
+  const extension = writeExtension(root, "probe.mjs", toolExtension(marker, ["Probe"]));
+  const declared: string[][] = [];
+  faux.setResponses([
+    (context) => {
+      declared.push(declaredTools(context.messages));
+      return fauxAssistantMessage([fauxToolCall("Probe", {})], { stopReason: "toolUse" });
+    },
+    () => fauxAssistantMessage("done"),
+  ]);
+  const base = boot().config;
+  const config = {
+    ...base,
+    merged: { ...base.merged, tools: { disabled: ["Probe", "write", "Fleet"] } },
+  };
+  const result = await dispatchWith(
+    root,
+    {
+      allTools: [{ name: "Probe", sourceInfo: { path: extension } }],
+      activeTools: ["Agent", "read", "Probe", "write", "Fleet"],
+    },
+    {},
+    { config },
+  );
+  assert.equal(textOf(result), "done");
+  assert.deepEqual(declared, [["Agent", "read"]]);
+  assert.deepEqual(toolResults(result), [["Probe", true]]);
+  assert.equal(existsSync(marker), false);
+});
+
 for (const phase of ["session_start", "before_agent_start"] as const) {
   test(`a cap tool an extension deactivates at ${phase} is active at the child's first request, without a warning`, async () => {
     const root = newRoot();

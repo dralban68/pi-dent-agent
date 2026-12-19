@@ -381,6 +381,44 @@ test("a call with an already aborted signal rejects as aborted", async () => {
   }
 });
 
+// specs/config-file.md#disabled-tools
+test("the proxy refuses a disabled tool without running it", async (t) => {
+  const fx = makeFixture();
+  t.after(() => fx.cleanup());
+  let ran = false;
+  const proxy = new PluginUiToolProxy({
+    reportWarning: () => {},
+    cwd: fx.dir,
+    isProjectTrusted: true,
+    extensions: { sources: [], tools: [] },
+    builtinExtensions: [],
+    disabledTools: new Set(["custom_disabled"]),
+    extraExtensionFactories: [
+      (pi) => {
+        pi.registerTool({
+          name: "custom_disabled",
+          label: "custom_disabled",
+          description: "A disabled tool",
+          parameters: Type.Object({}),
+          async execute() {
+            ran = true;
+            return { content: [{ type: "text", text: "ran" }], details: {} };
+          },
+        });
+      },
+    ],
+  });
+  t.after(async () => {
+    await proxy.dispose();
+  });
+  const rejection = await rejectionOf(
+    proxy.call("custom_disabled", {}, new AbortController().signal, undefined),
+  );
+  assert.equal(rejection.code, "tool-unavailable");
+  assert.equal(rejection.message, "tool custom_disabled is unavailable in a plugin UI call");
+  assert.equal(ran, false);
+});
+
 // specs/plugin-ui.md#tool-proxy
 for (const exposure of ["codemode", "deferred"] as const) {
   test(`a ${exposure} tool of no MCP server runs through the proxy`, async (t) => {

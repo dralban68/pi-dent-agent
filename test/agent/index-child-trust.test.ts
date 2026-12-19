@@ -46,7 +46,7 @@ interface Stub {
   active: string[];
 }
 
-function makeStub(): Stub {
+function makeStub(registered: readonly string[] = []): Stub {
   const handlers = new Map<string, Handler[]>();
   const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
   const stub: Stub = { pi: undefined as unknown as ExtensionAPI, handlers, tools, active: [] };
@@ -66,7 +66,7 @@ function makeStub(): Stub {
     setActiveTools: (names: string[]) => {
       stub.active = names;
     },
-    getAllTools: () => [],
+    getAllTools: () => [...registered, ...tools.keys()].map((name) => ({ name })),
     getThinkingLevel: () => "off",
     sendMessage: () => {},
     sendUserMessage: async () => {},
@@ -155,7 +155,10 @@ ModelRuntime.create = async (options) => {
 };
 const model = faux.getModel();
 
-function makeCtx(project: string): ExtensionContext {
+function makeCtx(
+  project: string,
+  notify = (_message: string, _level: string) => {},
+): ExtensionContext {
   return {
     cwd: project,
     mode: "print",
@@ -164,7 +167,7 @@ function makeCtx(project: string): ExtensionContext {
     // the engine (specs/agent-tool.md#child-session).
     isProjectTrusted: () => true,
     ui: {
-      notify: () => {},
+      notify,
       setWidget: () => {},
       setStatus: () => {},
       custom: async () => undefined,
@@ -239,6 +242,61 @@ async function childBash(
   const first = settled.content[0];
   return { text: first?.type === "text" ? (first.text ?? "") : "", output };
 }
+
+// specs/config-file.md#disabled-tools
+test("session start drops disabled tools, tool_call blocks them, and reload does not repeat the unknown-name warning", async () => {
+  const box = sandbox();
+  const registered = ["write", "Write", "codemode", "read", "Inactive"];
+  const warnings: string[] = [];
+  const ctx = makeCtx(box.project, (message, level) => {
+    if (level === "warning" && message.includes("tools.disabled")) warnings.push(message);
+  });
+  const file = join(box.project, ".pi", "pi-dent", "pi-dent.conf");
+  let stub = makeStub(registered);
+  try {
+    writeFileSync(
+      file,
+      '{"tools":{"disabled":["write","Fleet","codemode","Inactive","Future","Future","write*"]}}',
+    );
+    for (const reason of ["startup", "reload"] as const) {
+      stub = makeStub(registered);
+      stub.active = ["Fleet", "write", "Write", "read"];
+      await factory(stub.pi);
+      for (const handler of stub.handlers.get("session_start") ?? [])
+        await handler({ reason }, ctx);
+      assert.deepEqual(stub.active, ["Write", "read"]);
+      const call = async (event: { toolName: string }) => {
+        for (const handler of stub.handlers.get("tool_call") ?? []) {
+          const result = await handler(event, ctx);
+          if (result !== undefined) return result;
+        }
+      };
+      assert.deepEqual(await call({ toolName: "write" }), {
+        block: true,
+        reason: 'Tool "write" is disabled by tools.disabled.',
+      });
+      assert.equal(await call({ toolName: "Write" }), undefined);
+      assert.deepEqual(await call({ toolName: "Future" }), {
+        block: true,
+        reason: 'Tool "Future" is disabled by tools.disabled.',
+      });
+      stub.active.push("write");
+      const systemPromptOptions = { selectedTools: [...stub.active], sections: {} };
+      for (const handler of stub.handlers.get("before_agent_start") ?? []) {
+        await handler({ systemPromptOptions }, ctx);
+      }
+      assert.deepEqual(stub.active, ["Write", "read"]);
+      assert.deepEqual(systemPromptOptions.selectedTools, ["Write", "read"]);
+      for (const handler of stub.handlers.get("session_shutdown") ?? [])
+        await handler({ reason: "reload" }, ctx);
+    }
+    assert.deepEqual(warnings, [
+      `pi-dent: ${file}: tools.disabled: no registered tool named "Future", "write*"`,
+    ]);
+  } finally {
+    box.restore();
+  }
+});
 
 const GLOBAL_PREFIX = "echo GLOBAL-PREFIX";
 const PROJECT_PREFIX = "echo PROJECT-PREFIX";

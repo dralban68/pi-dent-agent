@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { SUPPORTED_ROOT_KEYS, attributeKey, readConfig } from "../../lib/config.ts";
+import { parseDisabledTools } from "../../lib/disabled.ts";
 import { readBootSnapshot } from "../../lib/engine.ts";
 import { at } from "../support/must.ts";
 
@@ -353,6 +354,47 @@ test("$$ renders a literal $ and a lone $ stays literal (specs/config-file.md#va
     assert.deepEqual(config.merged.plugins, { a: { path: "${env.HOME}" } });
     assert.deepEqual(config.merged.agents, { list: ["a $ b", "$5"] });
     assert.equal(attributeKey(config, ["plugins", "a", "path"]), projectFile);
+  });
+});
+
+// specs/config-file.md#disabled-tools and specs/config-file.md#format
+test("tools.disabled replaces the lower layer and legacy browser config is accepted", () => {
+  withIsolatedEnv(({ home, project }) => {
+    writeConf(home, '{"tools":{"disabled":["Fleet"]},"browser":{"legacy":true}}');
+    const global = readConfig(project);
+    assert.deepEqual(global.diagnostics, []);
+    assert.deepEqual(parseDisabledTools(global), { names: new Set(["Fleet"]), diagnostics: [] });
+    writeConf(project, '{"tools":{"disabled":["write","Write","write"]}}');
+    const config = readConfig(project);
+    assert.deepEqual(config.diagnostics, []);
+    assert.deepEqual([...parseDisabledTools(config).names], ["write", "Write"]);
+    writeConf(project, '{"tools":{"disabled":[]}}');
+    assert.equal(parseDisabledTools(readConfig(project)).names.size, 0);
+  });
+});
+
+// specs/config-file.md#disabled-tools
+test("malformed tools or tools.disabled report the owning file and disable nothing", () => {
+  withIsolatedEnv(({ home, project }) => {
+    writeConf(home, '{"tools":{"disabled":["Fleet"]}}');
+    for (const [tools, message] of [
+      [null, "tools must be an object"],
+      [{ disabled: "write" }, "tools.disabled must be an array of strings"],
+      [{ disabled: ["write", 1] }, "tools.disabled must be an array of strings"],
+    ] as const) {
+      const file = writeConf(project, JSON.stringify({ tools }));
+      const config = readConfig(project);
+      assert.deepEqual(config.diagnostics, []);
+      assert.deepEqual(parseDisabledTools(config), {
+        names: new Set(),
+        diagnostics: [`config: ${file}: ${message}; ignored`],
+      });
+    }
+    const file = writeConf(project, '{"tools":{"disable":["write"]}}');
+    assert.deepEqual(parseDisabledTools(readConfig(project)), {
+      names: new Set(["Fleet"]),
+      diagnostics: [`config: ${file}: tools: unknown keys disable ignored`],
+    });
   });
 });
 

@@ -24,7 +24,10 @@ export const SUPPORTED_ROOT_KEYS = [
   "footer",
   "recapModel",
   "script",
-  // Owned by sibling packages (specs/config-file.md#format): pi-dent never validates them.
+  "tools",
+  // Owned by sibling packages or, for browser, the host application (specs/config-file.md#format): pi-dent
+  // never validates them.
+  "browser",
   "terms",
   "web",
   "webSearch",
@@ -505,7 +508,7 @@ function unknownKeysDiagnostic(
  * object's shape: a non-object value and every unknown key, each attributed to its own layer
  * (specs/config-file.md#attribution). `declared` is whether the object names the field.
  */
-function readRootField(
+export function readRootField(
   config: BootConfig,
   key: string,
   field: string,
@@ -696,14 +699,4 @@ export function parseScript(config: BootConfig): {
   const tools = object(script.tools, ["script", "tools"], ["allow"]);
   out.toolsAllow = allow(tools, ["script", "tools"]);
   return out;
-}
-
-/** The footer configuration (specs/footer.md#configuration) with its diagnostics. */
-export function parseFooter(config: BootConfig): { enabled: boolean; diagnostics: string[] } {
-  const { declared, value, diagnostics } = readRootField(config, "footer", "enabled");
-  if (declared && typeof value !== "boolean")
-    diagnostics.push(
-      `config: ${attributePath(config.layers, config.projectRoot, ["footer", "enabled"])}: footer.enabled must be a boolean; ignored`,
-    );
-  return { enabled: declared && typeof value === "boolean" ? value : true, diagnostics };
 }

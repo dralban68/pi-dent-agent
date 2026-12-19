@@ -92,6 +92,7 @@ export interface PluginUiToolDeps {
   allToolNames?: () => readonly string[];
   /** `script.tools.allow` (specs/script-tool.md#configuration); absent gives the default. */
   toolsAllow?: () => readonly string[];
+  disabledTools?: ReadonlySet<string> | undefined;
   /**
    * Report a plugin-UI warning of this session (specs/plugin-ui.md#tool-proxy), such as a proxy that
    * fails to start.
@@ -249,6 +250,8 @@ export class PluginUiController {
   ): ScriptRunTools | undefined {
     if (!this.toolDeps) return undefined;
     const allow = this.toolDeps.toolsAllow?.() ?? DEFAULT_TOOLS_ALLOW;
+    // specs/config-file.md#disabled-tools
+    const disabled = this.toolDeps.disabledTools;
     const lateMcpTools =
       this.toolDeps.createProxy !== undefined && this.toolDeps.builtinMcpEnabled?.() === true;
     const activeNames = this.toolDeps.activeToolNames?.();
@@ -256,6 +259,7 @@ export class PluginUiController {
     const ownedList = this.toolDeps.ownedTools();
     const directCandidates = ownedList.filter(
       (tool) =>
+        !disabled?.has(tool.name) &&
         !PLUGIN_UI_EXCLUDED_TOOLS.has(tool.name) &&
         (activeSet === undefined || activeSet.has(tool.name)),
     );
@@ -267,7 +271,10 @@ export class PluginUiController {
     const proxiedMap = new Map<string, SessionToolInfo>();
     if (this.toolDeps.createProxy && allSessionTools.length > 0) {
       const proxiedCandidates = allSessionTools.filter(
-        (tool) => !directMap.has(tool.name) && isProxiedCandidate(tool, activeSet),
+        (tool) =>
+          !disabled?.has(tool.name) &&
+          !directMap.has(tool.name) &&
+          isProxiedCandidate(tool, activeSet),
       );
       const proxiedSelection = selectTools(proxiedCandidates, allow);
       for (const tool of proxiedSelection.bound) proxiedMap.set(tool.name, tool);
@@ -287,7 +294,7 @@ export class PluginUiController {
     const boundNames = combined.map((tool) => tool.name);
     const boundSet = new Set(boundNames);
 
-    const unavailableSet = new Set<string>();
+    const unavailableSet = new Set(disabled);
     for (const tool of allSessionTools) {
       if (!boundSet.has(tool.name)) unavailableSet.add(tool.name);
     }

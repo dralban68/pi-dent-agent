@@ -91,8 +91,9 @@ import {
   makeAskUserQuestionTool,
 } from "./lib/ask-user-question-tool.ts";
 import { readFileSync } from "node:fs";
-import { parseFooter, parseScript, parseTaskBrowser } from "./lib/config.ts";
-import { FooterTallyUi } from "./lib/entry/footer.ts";
+import { parseScript, parseTaskBrowser } from "./lib/config.ts";
+import { enforceMainDisabledTools, parseDisabledTools } from "./lib/disabled.ts";
+import { FooterTallyUi, parseFooter } from "./lib/entry/footer.ts";
 import { TaskBrowserOverlay } from "./lib/task-browser.ts";
 import { startTaskWidget, type TaskPaint, type TaskWidgetHandle } from "./lib/task-widget.ts";
 import { feedsAnnounced } from "./lib/feeds.ts";
@@ -380,6 +381,8 @@ export default function (pi: ExtensionAPI) {
   const questions = askUserRuntime();
   const recap = recapRuntime(boot.config, (data) => pi.appendEntry("pi-dent-recap", data));
   const scriptToolsAllow = parseScript(boot.config).toolsAllow ?? DEFAULT_TOOLS_ALLOW;
+  const disabledTools = parseDisabledTools(boot.config);
+  for (const message of disabledTools.diagnostics) reportDiagnostic({ level: "warning", message });
   let currentProjectTrusted = false;
   const builtinMcpEnabled = (): boolean =>
     typeof pi.getCommands === "function" &&
@@ -392,6 +395,7 @@ export default function (pi: ExtensionAPI) {
       builtinMcpEnabled,
       activeToolNames: () => (typeof pi.getActiveTools === "function" ? pi.getActiveTools() : []),
       toolsAllow: () => scriptToolsAllow,
+      disabledTools: disabledTools.names,
       reportWarning: (message) => reportDiagnostic({ level: "warning", message }),
       emitPluginUiTools: (payload) => pi.events.emit(PLUGIN_UI_TOOLS_EVENT, payload),
       createProxy: () => {
@@ -420,6 +424,7 @@ export default function (pi: ExtensionAPI) {
           isProjectTrusted: currentProjectTrusted,
           extensions: { ...inherited, sources: pluginMcpPlan.sources },
           excludeTools,
+          disabledTools: disabledTools.names,
           reportWarning: (message) => reportDiagnostic({ level: "warning", message }),
           ...(pluginMcpPlan.register
             ? {
@@ -704,6 +709,7 @@ export default function (pi: ExtensionAPI) {
     reportDiagnostics(ctx, window);
     guidanceCtl.sessionStart(ctx);
   });
+  enforceMainDisabledTools(pi, boot.config, disabledTools.names);
 
   pi.on("session_compact", async (_event, ctx) => {
     // specs/task-ledger.md#session-row-writes: a compaction summary rewrites the ledger session row; the host
@@ -926,6 +932,7 @@ export default function (pi: ExtensionAPI) {
       agentDir: agentDirForHost,
       // specs/script-tool.md#configuration; its diagnostics are boot diagnostics.
       toolsAllow: () => scriptToolsAllow,
+      disabledTools: disabledTools.names,
     }),
   );
   registerOwnedTool(

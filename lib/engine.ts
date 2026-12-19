@@ -38,6 +38,7 @@ import { resolveCwdParam } from "./cwd-param.ts";
 import { type PluginEntry, LivePluginCatalog, readFreshPluginCatalog } from "./plugins.ts";
 import { planPluginMcpSession, pluginMcpExtensionFactory } from "./plugin-mcp.ts";
 import { type BootConfig, parseScript } from "./config.ts";
+import { enforceDisabledTools, parseDisabledTools, withoutDisabled } from "./disabled.ts";
 import {
   type CompactionSettings,
   type HostSession,
@@ -287,10 +288,6 @@ export interface DispatchPlan {
 }
 
 const inFlightSessions = new Set<string>();
-
-function planError(code: PlanFailureCode, message: string): PlanError {
-  return new PlanError(code, message);
-}
 
 /** The read-only tools a Fleet `query` child may bind (specs/fleet-tool.md#query). */
 const QUERY_READ_ONLY_TOOLS: readonly string[] = ["read", "grep", "find", "ls"];
@@ -1274,14 +1271,14 @@ export class DispatchEngine {
     persisted: PersistedSession | undefined,
   ): DispatchPlan {
     if (!host.activeTools().includes("Agent")) {
-      throw planError(
+      throw new PlanError(
         "missing-tool-authority",
         "the main session's tool cap does not include Agent; dispatch is not authorized",
       );
     }
 
-    // specs/fleet-tool.md#query
-    const tools = planToolCap ?? host.activeTools();
+    // specs/fleet-tool.md#query; specs/config-file.md#disabled-tools
+    const tools = withoutDisabled(planToolCap ?? host.activeTools(), this.boot.config);
 
     const definition = params.agent ? this.boot.agentIndex.get(params.agent) : undefined;
     // specs/agent-tool.md#dispatch-plan
@@ -1347,7 +1344,7 @@ export class DispatchEngine {
     if (!selected) {
       const mainModel = host.model();
       if (!mainModel) {
-        throw planError(
+        throw new PlanError(
           "missing-model",
           "no model available: the agent definition, the resumed session, and the main session supply no model",
         );
@@ -1356,7 +1353,7 @@ export class DispatchEngine {
         (candidate) => candidate.provider === mainModel.provider && candidate.id === mainModel.id,
       );
       if (model === undefined) {
-        throw planError(
+        throw new PlanError(
           "missing-model",
           `main session model "${mainModel.provider}/${mainModel.id}" is not in the model inventory`,
         );
@@ -1416,7 +1413,7 @@ export class DispatchEngine {
     ) {
       const attempted = serializeDescriptor(finalDescriptor);
       const guidedList = guided.map((g) => g.model).join(", ");
-      throw planError(
+      throw new PlanError(
         "unguided-model",
         `model "${attempted}" is not a guided model; guided models: ${guidedList}`,
       );
@@ -1785,6 +1782,8 @@ export class DispatchEngine {
                 ),
               ]
             : []),
+          // specs/config-file.md#disabled-tools
+          (pi) => enforceDisabledTools(pi, parseDisabledTools(this.boot.config).names),
           // specs/agent-tool.md#tools
           (pi) => {
             let firstRun = true;
@@ -1875,6 +1874,7 @@ export class DispatchEngine {
           catalog: this.liveCatalog,
           ...childToolDeps,
           toolsAllow: () => parseScript(this.boot.config).toolsAllow ?? DEFAULT_TOOLS_ALLOW,
+          disabledTools: parseDisabledTools(this.boot.config).names,
         }),
         // specs/agent-tool.md#tools
         makeSearchTool({

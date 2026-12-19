@@ -118,9 +118,12 @@ conflict ([specs/config-file.md, layers](specs/config-file.md#layers)).
     "rules": [{ "match": "flash", "rule": "verify results before relying on them" }],
   },
   "plugins": { "dev": { "path": "/absolute/path/to/a/plugin" } },
+  "tools": { "disabled": ["write"] },
 }
 ```
 
+- **To disable tools:** list exact names in `tools.disabled`. A project list replaces the global list;
+  use `[]` to clear it ([specs/config-file.md, disabled tools](specs/config-file.md#disabled-tools)).
 - **When it's read:** at start, and on reload (`/reload`).
 - **Problems:** a bad value produces one `pi-dent: …` notification and is ignored.
 - **Reference:** [docs/pi-dent-conf.md](docs/pi-dent-conf.md) has an annotated sample of every root

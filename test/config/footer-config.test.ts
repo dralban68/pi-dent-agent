@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { parseFooter, readConfig, SUPPORTED_ROOT_KEYS } from "../../lib/config.ts";
+import { readConfig, SUPPORTED_ROOT_KEYS } from "../../lib/config.ts";
+import { parseFooter } from "../../lib/entry/footer.ts";
 
 /**
  * `footer` configuration per specs/footer.md#configuration and specs/config-file.md#format: the
