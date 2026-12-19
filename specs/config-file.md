@@ -90,9 +90,13 @@ or another extension, may declare it to the model or execute it, except as the m
 below allows.
 
 - **Sessions pi-dent creates.** An Agent child session and the plugin UI tool proxy session
-  ([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) MUST pass every disabled name to the
-  host's tool exclusion when the session is created, so that the host never registers, activates,
-  declares or executes a tool of that name in that session.
+  ([plugin-ui.md, tool proxy](plugin-ui.md#tool-proxy)) MUST pass every disabled name that
+  contains no `*` to the host's tool exclusion when the session is created, so that the host never
+  registers, activates, declares or executes a tool of that name in that session. The host's
+  exclusion reads `*` as a wildcard, so a name containing `*` MUST NOT be passed to it; such a name
+  still matches only a tool of exactly that name, and the tool cap, the removal before every run
+  and the call guard below enforce it. Every session therefore disables exactly the same tool
+  names.
 - **Main session.** pi-dent does not create the main session and cannot exclude a tool from its
   registry. At session start pi-dent MUST remove disabled names from the active tools, after its
   other session-start tool selection, and before every model run it MUST remove them from the
@@ -208,7 +212,8 @@ String values in a layer can contain placeholders of the form `${token}`. The to
 - Configuration-key diagnostic wording is open: any wording that names the file path selected by
   [attribution](#attribution) and the affected key is allowed.
 - [Disabled tools](#disabled-tools) in the main session: the host offers an extension no way to
-  exclude a tool from a session it did not create. While no tool pi-dent registers is active, a
+  exclude a tool from a session it did not create. Only while no tool pi-dent registers (`Script`
+  and `AskUserQuestion` included) is active, a
   disabled tool activated during a run is declared to the model until the next run starts; and the
   text of host tools that list other tools (the result of `tool_search`, the description of
   `codemode`) can name a disabled tool. A call to it is still blocked.

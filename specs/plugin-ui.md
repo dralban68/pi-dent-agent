@@ -138,9 +138,12 @@ payload cap is 262,144 bytes.
   replacement `tools` object. Either way, [disabled tools](config-file.md#disabled-tools) apply to
   the final binding: a disabled name MUST NOT be among its bound names, MUST be bound as the
   unavailable rejection below, MUST be rejected with that rejection by its call dispatcher and by
-  a late MCP lookup, and its declaration (the `readonly <Name>:` member line in the form of
-  [script-tool.md, tool declarations](script-tool.md#tool-declarations), with the doc-comment
-  line directly before it) MUST be removed from `dent.toolTypes()`. The run override's
+  a late MCP lookup, and its declaration MUST be removed from `dent.toolTypes()`: in the form of
+  [script-tool.md, tool declarations](script-tool.md#tool-declarations), the `readonly <Name>:`
+  member line between `declare const tools: {` and its closing `};`, with the doc-comment line
+  directly before it. No other line changes, so a disabled tool named like a member of
+  `ToolResult` (such as `text`) leaves `ToolResult` intact; declarations in another form are left
+  unchanged. The run override's
   `sessionToolNames` MUST NOT name a disabled tool.
 - A plugin UI call MUST bind two sets of callable tools, each filtered by `script.tools.allow`
   ([script-tool.md, configuration](script-tool.md#configuration)) and the object-schema check
