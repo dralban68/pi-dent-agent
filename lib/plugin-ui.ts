@@ -24,6 +24,7 @@ import {
   toolDeclarations,
 } from "./script-tool-types.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
+import { restrictRunTools } from "./disabled.ts";
 import type { PluginUiToolProxy } from "./plugin-ui-proxy.ts";
 import { isMcpServerToolName } from "./mcp/names.ts";
 import { mcpFailureFields, type McpFailure, type McpStatusProbe } from "./plugin-ui/mcp-failure.ts";
@@ -238,7 +239,7 @@ export class PluginUiController {
     for (const tool of this.toolDeps.allTools?.() ?? []) names.add(tool.name);
     for (const name of this.toolDeps.allToolNames?.() ?? []) names.add(name);
     for (const tool of this.toolDeps.ownedTools()) names.add(tool.name);
-    return [...names];
+    return [...names].filter((name) => !this.toolDeps?.disabledTools?.has(name));
   }
 
   // oxlint-disable-next-line max-lines-per-function -- accepted size debt: plugin UI run tools builder
@@ -640,7 +641,9 @@ export class PluginUiController {
       path: parsed.path,
       root: parsed.root,
     });
-    tools = overrideTools ?? this.buildRunTools(id, parsed.namespace, ctx, hostTags);
+    // specs/plugin-ui.md#tool-functions
+    const bound = overrideTools ?? this.buildRunTools(id, parsed.namespace, ctx, hostTags);
+    tools = bound && restrictRunTools(bound, this.toolDeps?.disabledTools);
     const stateWorkspaceRoot =
       overrideStateDir === undefined ? ctx.cwd : join(overrideStateDir, "workspace");
     const stateUserRoot =

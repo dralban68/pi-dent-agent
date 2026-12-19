@@ -27,6 +27,7 @@ import type { NestedCallOutcome } from "./script-tool-calls.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import { toJsonObject } from "./json.ts";
 import { settingsFor } from "./settings.ts";
+import { enforceDisabledTools } from "./disabled.ts";
 
 /**
  * Plugin UI tool proxy (specs/plugin-ui.md#tool-proxy).
@@ -394,6 +395,7 @@ export class PluginUiToolProxy {
       extensionFactories: [
         ...(this.options.builtinExtensions ?? defaultBuiltinExtensions()),
         ...(this.options.extraExtensionFactories ?? []),
+        (pi) => enforceDisabledTools(pi, this.options.disabledTools ?? new Set()),
         providerFactory,
       ],
       ...droppedResourceOverrides(),
@@ -404,6 +406,7 @@ export class PluginUiToolProxy {
     const loaded = loader.getExtensions();
     this.recordLoadFailures(extensions, loaded);
 
+    const excluded = [...(this.options.excludeTools ?? []), ...(this.options.disabledTools ?? [])];
     const runtime = await ModelRuntime.create({ refreshOnCreate: false });
     const sessionManager = SessionManager.inMemory(cwd);
     const created = await createAgentSession({
@@ -412,9 +415,8 @@ export class PluginUiToolProxy {
       resourceLoader: loader,
       sessionManager,
       settingsManager,
-      ...(this.options.excludeTools && this.options.excludeTools.length > 0
-        ? { excludeTools: [...this.options.excludeTools] }
-        : {}),
+      // specs/config-file.md#disabled-tools
+      ...(excluded.length > 0 ? { excludeTools: excluded } : {}),
     });
     const session = created.session;
     if (this.disposed) {

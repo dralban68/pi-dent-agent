@@ -73,7 +73,7 @@ const UNSUPPORTED_KEYWORDS = [
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /** A member or property key (specs/script-tool.md#tool-declarations). */
-function keyText(name: string): string {
+export function keyText(name: string): string {
   return IDENTIFIER.test(name) ? name : JSON.stringify(name);
 }
 

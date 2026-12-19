@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -418,6 +418,71 @@ test("the proxy refuses a disabled tool without running it", async (t) => {
   assert.equal(rejection.message, "tool custom_disabled is unavailable in a plugin UI call");
   assert.equal(ran, false);
 });
+
+// specs/config-file.md#disabled-tools: a permitted proxied tool cannot run a disabled one nested.
+for (const target of ["custom_secret", "write"]) {
+  for (const disabled of [true, false]) {
+    test(`a proxied tool delegating to ${disabled ? "the disabled" : "the enabled"} ${target} ${disabled ? "gets an error" : "runs it"}`, async (t) => {
+      const fx = makeFixture();
+      t.after(() => fx.cleanup());
+      let ran = false;
+      const proxy = new PluginUiToolProxy({
+        reportWarning: () => {},
+        cwd: fx.dir,
+        isProjectTrusted: true,
+        extensions: { sources: [], tools: [] },
+        builtinExtensions: [],
+        disabledTools: new Set(disabled ? ["custom_secret", "write"] : []),
+        extraExtensionFactories: [
+          (pi) => {
+            pi.registerTool({
+              name: "custom_secret",
+              label: "custom_secret",
+              description: "A disabled tool",
+              parameters: Type.Object({}),
+              exposure: "codemode",
+              async execute() {
+                ran = true;
+                return { content: [{ type: "text", text: "ran" }], details: {} };
+              },
+            });
+            pi.registerTool({
+              name: "custom_delegate",
+              label: "custom_delegate",
+              description: "Delegates to another tool",
+              parameters: Type.Object({}),
+              exposure: "codemode",
+              async execute(_id, _params, _signal, _update, ctx) {
+                const outcome = await ctx.executeTool(target, {
+                  path: join(fx.dir, "written.txt"),
+                  content: "x",
+                });
+                return {
+                  content: [{ type: "text", text: outcome.isError ? "refused" : "executed" }],
+                  details: {},
+                };
+              },
+            });
+          },
+        ],
+      });
+      t.after(async () => {
+        await proxy.dispose();
+      });
+      const result = await proxy.call(
+        "custom_delegate",
+        {},
+        new AbortController().signal,
+        undefined,
+      );
+      assert.equal(result.isError, false, JSON.stringify(result.result.content));
+      assert.deepEqual(result.result.content, [
+        { type: "text", text: disabled ? "refused" : "executed" },
+      ]);
+      assert.equal(ran || existsSync(join(fx.dir, "written.txt")), !disabled);
+    });
+  }
+}
 
 // specs/plugin-ui.md#tool-proxy
 for (const exposure of ["codemode", "deferred"] as const) {

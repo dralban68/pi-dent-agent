@@ -265,6 +265,90 @@ test("a run override's tools add no tags, and neither does a task started after 
   }
 });
 
+// specs/plugin-ui.md#tool-functions: tools.disabled applies to a run override's tools too.
+test("a run override's tools lose their disabled names, declarations and late lookups", async () => {
+  const fx = pluginFixture();
+  try {
+    fx.writeScript(
+      "scripts/override.ts",
+      [
+        "const code = async (call) => { try { await call(); return 'called'; } catch (e) { return e.code; } };",
+        "export default {",
+        "  agent: await code(() => tools.Agent({})),",
+        "  late: await code(() => tools.mcp__srv__secret({})),",
+        "  bash: (await tools.Bash({})).text,",
+        "  keys: Object.keys(tools),",
+        "  types: dent.toolTypes(),",
+        "};",
+      ].join("\n"),
+    );
+    const called: string[] = [];
+    let sessionToolNames: string[] = [];
+    const overrideTools: ScriptRunTools = {
+      names: ["Agent", "Bash"],
+      unavailableNames: [],
+      lateMcpTools: true,
+      declarations: [
+        "type Tools = {",
+        "  /** Dispatch an agent */",
+        "  readonly Agent: (args: {}) => Promise<ToolResult>;",
+        "  /** Run a command */",
+        "  readonly Bash: (args: {}) => Promise<ToolResult>;",
+        "};",
+        "",
+      ].join("\n"),
+      call: async (name) => {
+        called.push(name);
+        return { ok: true, value: { text: name, content: [], details: {}, structured: undefined } };
+      },
+    };
+    const events = {
+      emit: (channel: string, payload: unknown): void => {
+        if (channel !== "pi-dent:plugin-ui-run-override:v1") return;
+        const request = payload as { result?: unknown; sessionToolNames: string[] };
+        sessionToolNames = request.sessionToolNames;
+        request.result = { ok: true, tools: overrideTools };
+      },
+    };
+    const ctrl = new PluginUiController(
+      fx.pluginIndex,
+      {
+        reportWarning: () => {},
+        ownedTools: () => [],
+        allToolNames: () => ["Agent", "Bash", "mcp__srv__secret"],
+        disabledTools: new Set(["Agent", "mcp__srv__secret"]),
+      },
+      events,
+    );
+    const ui = feed();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ check: "stub", id: "run-disabled", namespace: "demo", root: fx.pluginRoot, path: "scripts/override.ts" })}`,
+      { cwd: fx.dir, setWidget: ui.setWidget, toolContext: {} as ExtensionToolContext },
+    );
+    const reply = await ui.waitForReply("run-disabled");
+    assert.equal(reply.ok, true, reply.error);
+    const value = reply.value as {
+      agent: string;
+      late: string;
+      bash: string;
+      keys: string[];
+      types: string;
+    };
+    assert.equal(value.agent, "tool-unavailable");
+    assert.equal(value.late, "tool-unavailable");
+    assert.equal(value.bash, "Bash");
+    assert.equal(value.keys.includes("Bash"), true);
+    assert.equal(value.types.includes("Agent"), false);
+    assert.equal(value.types.includes("Dispatch an agent"), false);
+    assert.equal(value.types.includes("/** Run a command */"), true);
+    assert.equal(value.types.includes("readonly Bash:"), true);
+    assert.deepEqual(called, ["Bash"]);
+    assert.deepEqual(sessionToolNames, ["Bash"]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
 /** Runs `scripts/<name>.ts` as one plugin UI call over `ownedTools`, resolving at its reply. */
 async function runUiCall(
   fx: ReturnType<typeof pluginFixture>,

@@ -1,5 +1,14 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ToolDefinition,
+  ToolLoadout,
+} from "@earendil-works/pi-coding-agent";
+import type { TSchema } from "typebox";
 import { attributeKey, readRootField, type BootConfig } from "./config.ts";
+import type { ScriptRunTools } from "./script-runner.ts";
+import { toolCallFailure } from "./script-tool-calls.ts";
+import { keyText } from "./script-tool-types.ts";
 
 // specs/config-file.md#disabled-tools
 export function parseDisabledTools(config: BootConfig): {
@@ -20,6 +29,53 @@ export function parseDisabledTools(config: BootConfig): {
 export function withoutDisabled(names: readonly string[], config: BootConfig): string[] {
   const disabled = parseDisabledTools(config).names;
   return names.filter((name) => !disabled.has(name));
+}
+
+// specs/config-file.md#disabled-tools: the host calls the hook whenever it applies a loadout.
+export function hidingDisabled<TParams extends TSchema, TDetails>(
+  tool: ToolDefinition<TParams, TDetails>,
+  disabled: ReadonlySet<string>,
+): ToolDefinition<TParams, TDetails> {
+  if (disabled.size === 0) return tool;
+  const own = tool.prepareLoadout;
+  return {
+    ...tool,
+    prepareLoadout: (loadout: ToolLoadout) => {
+      const changes = own?.(loadout);
+      const hidden = loadout.declared.map(({ name }) => name).filter((name) => disabled.has(name));
+      if (hidden.length === 0) return changes;
+      return {
+        ...changes,
+        hiddenDeclarations: [...(changes?.hiddenDeclarations ?? []), ...hidden],
+      };
+    },
+  };
+}
+
+// specs/plugin-ui.md#tool-functions
+export function restrictRunTools(
+  tools: ScriptRunTools,
+  disabled: ReadonlySet<string> | undefined,
+): ScriptRunTools {
+  if (!disabled?.size) return tools;
+  const blocked = tools.names.filter((name) => disabled.has(name));
+  const members = new Set(blocked.map((name) => `  readonly ${keyText(name)}: `));
+  const lines = tools.declarations.split("\n");
+  const kept = lines.filter((line, index) => {
+    const next = lines[index + 1] ?? "";
+    const doc = line.startsWith("  /** ") && [...members].some((m) => next.startsWith(m));
+    return !doc && ![...members].some((member) => line.startsWith(member));
+  });
+  return {
+    ...tools,
+    names: tools.names.filter((name) => !disabled.has(name)),
+    unavailableNames: [...new Set([...(tools.unavailableNames ?? []), ...disabled])],
+    declarations: kept.join("\n"),
+    call: async (name, args, signal) =>
+      disabled.has(name)
+        ? toolCallFailure("tool-unavailable", `tool ${name} is unavailable in a plugin UI call`)
+        : tools.call(name, args, signal),
+  };
 }
 
 // specs/config-file.md#disabled-tools

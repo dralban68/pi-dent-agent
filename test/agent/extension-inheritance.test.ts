@@ -1240,6 +1240,37 @@ export default function () {
   assert.deepEqual(notifications, []);
 });
 
+// specs/config-file.md#disabled-tools and specs/fleet-tool.md#query
+test("a Fleet query child never gets a disabled read-only tool and keeps the others", async () => {
+  const root = newRoot();
+  const declared: string[][] = [];
+  faux.setResponses([
+    (context) => {
+      declared.push(declaredTools(context.messages));
+      return fauxAssistantMessage("query answer");
+    },
+  ]);
+  const base = boot();
+  const engine = new DispatchEngine(
+    { ...base, config: { ...base.config, merged: { tools: { disabled: ["grep"] } } } },
+    () => undefined,
+    undefined,
+    undefined,
+    undefined,
+    engineDeps(),
+  );
+  const host = makeHost(root, join(root, "main.jsonl"), {
+    activeTools: ["Agent", "read", "grep", "find", "ls", "write"],
+  });
+  const result = await engine.runIsolatedQuery(host, {
+    correlationId: "correlation-2",
+    senderSessionId: "sender-2",
+    body: "which files?",
+  });
+  assert.equal(result.text, "query answer");
+  assert.deepEqual(declared, [["find", "ls", "read"]]);
+});
+
 test("a hanging extension shutdown is warned about and the dispatch still returns", async () => {
   const root = newRoot();
   const warnings: string[] = [];

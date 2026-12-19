@@ -92,7 +92,7 @@ import {
 } from "./lib/ask-user-question-tool.ts";
 import { readFileSync } from "node:fs";
 import { parseScript, parseTaskBrowser } from "./lib/config.ts";
-import { enforceMainDisabledTools, parseDisabledTools } from "./lib/disabled.ts";
+import { enforceMainDisabledTools, hidingDisabled, parseDisabledTools } from "./lib/disabled.ts";
 import { FooterTallyUi, parseFooter } from "./lib/entry/footer.ts";
 import { TaskBrowserOverlay } from "./lib/task-browser.ts";
 import { startTaskWidget, type TaskPaint, type TaskWidgetHandle } from "./lib/task-widget.ts";
@@ -263,6 +263,8 @@ export default function (pi: ExtensionAPI) {
   for (const message of footerSettings.diagnostics) {
     reportDiagnostic({ level: "warning", message });
   }
+  const disabledTools = parseDisabledTools(boot.config);
+  for (const message of disabledTools.diagnostics) reportDiagnostic({ level: "warning", message });
   // specs/billing.md#held-billing
   const guidanceCtl = new GuidanceController({
     guidance,
@@ -354,7 +356,8 @@ export default function (pi: ExtensionAPI) {
   const registerOwnedTool = <TParams extends TSchema, TDetails = unknown>(
     tool: ToolDefinition<TParams, TDetails>,
   ): void => {
-    pi.registerTool(tool);
+    // specs/config-file.md#disabled-tools
+    pi.registerTool(hidingDisabled(tool, disabledTools.names));
     if (!PLUGIN_UI_EXCLUDED_TOOLS.has(tool.name)) {
       ownedUiTools.set(tool.name, asUiCallableTool(tool));
     }
@@ -381,8 +384,6 @@ export default function (pi: ExtensionAPI) {
   const questions = askUserRuntime();
   const recap = recapRuntime(boot.config, (data) => pi.appendEntry("pi-dent-recap", data));
   const scriptToolsAllow = parseScript(boot.config).toolsAllow ?? DEFAULT_TOOLS_ALLOW;
-  const disabledTools = parseDisabledTools(boot.config);
-  for (const message of disabledTools.diagnostics) reportDiagnostic({ level: "warning", message });
   let currentProjectTrusted = false;
   const builtinMcpEnabled = (): boolean =>
     typeof pi.getCommands === "function" &&
