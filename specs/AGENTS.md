@@ -19,7 +19,8 @@ Each file is `<name>.md`; a tool spec (`<name>-tool.md`) links its resource spec
 
 ## Differences
 
-- Identifiers are pi-dent's own: `pi-dent.conf`, `~/.pi/pi-dent/`, `PI_DENT_*`.
+- Identifiers are pi-dent's own: `pi-dent.conf`, the pi-dent directory (`~/.pi/pi-dent/` by default,
+  [config-file.md, pi-dent directory](config-file.md#pi-dent-dir)), `PI_DENT_*`.
 - Every root configuration key is listed in [config-file.md, format](config-file.md#format), which
   also owns the unknown-key policy; the spec the key's row names defines its value.
 - A length in characters counts UTF-16 code units unless the spec names another unit; a duration

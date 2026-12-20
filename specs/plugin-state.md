@@ -18,7 +18,8 @@ or `user`.
 
 - `<workspaceRoot>` MUST be an absolute path.
 - `<userStateRoot>` is the `userStateRoot` option when provided and non-empty, else
-  `PI_DENT_STATE_DIR` when set and non-empty, else `~/.pi/pi-dent`; a relative value resolves
+  `PI_DENT_STATE_DIR` when set and non-empty, else the
+  [pi-dent directory](config-file.md#pi-dent-dir); a relative value resolves
   against the calling process's working directory.
 - When creating `<workspaceRoot>/.pi/pi-dent/state` (for a write or data directory creation),
   if `<workspaceRoot>/.pi/pi-dent/state/.gitignore` does not exist, the implementation MUST write

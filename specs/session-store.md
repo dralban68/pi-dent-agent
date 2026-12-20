@@ -9,7 +9,7 @@ its two tables, a session's membership and lifecycle, and message delivery. The 
 
 The local session store is one SQLite database file in write-ahead-log journal mode with a busy
 timeout of 5000 ms. Its path is the value of the environment variable `PI_DENT_FLEET_DB` when set and
-non-empty, else `~/.pi/pi-dent/fleet-v2.sqlite`.
+non-empty, else `fleet-v2.sqlite` in the [pi-dent directory](config-file.md#pi-dent-dir).
 
 The format version is `2` and is recorded as the database's `user_version`. Opening the store
 MUST, in this order:
@@ -24,7 +24,7 @@ MUST, in this order:
 The check of step 2 and the creation MUST happen inside one transaction begun with
 `BEGIN IMMEDIATE`, so that of two processes opening an absent file the second finds the first's
 tables; a creation that fails is rolled back whole. A file of another format version, such as
-`~/.pi/pi-dent/fleet.sqlite`, MUST NOT be read, changed or deleted.
+`fleet.sqlite` in the pi-dent directory, MUST NOT be read, changed or deleted.
 
 > Note (non-normative): the store holds live coordination state, not history, so a new format
 > version starts from an empty file; sessions of processes that use another file are not in this

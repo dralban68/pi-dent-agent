@@ -17,8 +17,8 @@ which serves only rebuild and `resume` and is deleted on consume, nor the local 
 
 The task ledger is one SQLite database file in write-ahead-log journal mode, opened with a busy
 timeout of 10 ms. Its path is the value of the environment variable `PI_DENT_TASKS_DB`, used as
-given, when set and non-empty, else `~/.pi/pi-dent/tasks-v1.sqlite`, `~` being the user's home
-directory. The path is read when the ledger is opened.
+given, when set and non-empty, else `tasks-v1.sqlite` in the
+[pi-dent directory](config-file.md#pi-dent-dir). The path is read when the ledger is opened.
 
 The format version is `1` and is recorded as the database's `user_version`. Each extension
 instance MUST open the ledger once, at the first `session_start` of its main session, and MUST,

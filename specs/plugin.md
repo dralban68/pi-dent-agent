@@ -540,7 +540,8 @@ An MCP server is an object:
   override, or about any other environment value.
 - A message is the diagnostic's message without the `pi-dent: ` of its host report
   ([config-file.md, diagnostics](config-file.md#diagnostics)).
-- When two layers have the same `file` (for example, when `cwd` is the user's home directory, or
+- When two layers have the same `file` (for example, when `<cwd>/.pi/pi-dent` is the
+  [pi-dent directory](config-file.md#pi-dent-dir), or
   `PI_DENT_BUNDLED_CONF` names the global or project file), `layer` is the highest-priority layer
   with that `file` (`project` over `global` over `bundled`).
 

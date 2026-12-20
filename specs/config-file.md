@@ -1,13 +1,30 @@
 # Configuration file specification
 
 This document specifies the layered configuration file: which files are read, in what order,
-how they merge, and how failures behave.
+how they merge, and how failures behave. It also owns the pi-dent directory, the root of every
+machine-wide path of pi-dent.
 
-## 1. Layers {#layers}
+## 1. pi-dent directory {#pi-dent-dir}
+
+The pi-dent directory holds pi-dent's machine-wide files. Its path is the value of the environment
+variable `PI_DENT_DIR`, used as given, when that value is set and contains a character other than
+whitespace; otherwise it is `~/.pi/pi-dent`, `~` being the user's home directory. A relative value
+names a path relative to the process working directory. A consumer reads `PI_DENT_DIR` from the
+process environment each time it resolves a path from it.
+
+Every machine-wide file or directory that a spec of this folder places in the pi-dent directory
+MUST be resolved from it, so that setting `PI_DENT_DIR` moves all of them together. A variable that
+names one such file or directory on its own (such as `PI_DENT_TASKS_DB`, `PI_DENT_FLEET_DB`,
+`PI_DENT_SEARCH_DB` or `PI_DENT_STATE_DIR`) wins over the path derived from the pi-dent directory,
+as its owning spec states. Paths under a project's `<cwd>/.pi/pi-dent/` do not depend on the pi-dent
+directory.
+
+## 2. Layers {#layers}
 
 `<cwd>` is the process working directory at the time of the boot read; the resulting snapshot
 is shared by every consumer in the boot window regardless of a consumer's own working directory.
-The global layer directory is `~/.pi/pi-dent/`; the project layer directory is `<cwd>/.pi/pi-dent/`.
+The global layer directory is the [pi-dent directory](#pi-dent-dir), written `<pi-dent-dir>` below;
+the project layer directory is `<cwd>/.pi/pi-dent/`.
 Each layer's `pi-dent.conf` lies directly in its layer directory. An optional lowest-priority
 `bundled` layer MAY be supplied through the environment variable `PI_DENT_BUNDLED_CONF`: when set
 to a non-empty string naming an absolute path, that file is read as the `bundled` layer; when unset
@@ -19,14 +36,14 @@ skills. Configuration is read from at most three layers, in merge order:
 | Order        | Layer     | Path                                                      |
 | ------------ | --------- | --------------------------------------------------------- |
 | 0 (optional) | `bundled` | `PI_DENT_BUNDLED_CONF`, when set to an absolute file path |
-| 1 (base)     | `global`  | `~/.pi/pi-dent/pi-dent.conf`                              |
+| 1 (base)     | `global`  | `<pi-dent-dir>/pi-dent.conf`                              |
 | 2 (priority) | `project` | `<cwd>/.pi/pi-dent/pi-dent.conf`                          |
 
 A missing file contributes no layer, silently. One layer alone stands as the whole configuration.
 pi-dent ignores project trust and trusts the workspace: it reads the project layer whether or not
 the host marks the project as trusted.
 
-## 2. Format {#format}
+## 3. Format {#format}
 
 Each layer is a JSONC document ([JSONC]): JSON ([RFC 8259]) with comments and trailing commas. Its root MUST be an
 object. A layer whose parse fails or whose root is not an object MUST produce one diagnostic and
@@ -73,7 +90,7 @@ keys within them, and MUST NOT report an unknown key within them. Substitution
 [slash-commands.md, input and model](slash-commands.md#input) owns its value, the boot diagnostic of an
 invalid one, and its resolution.
 
-### 2.1 Disabled tools {#disabled-tools}
+### 3.1 Disabled tools {#disabled-tools}
 
 `tools` MUST be an object. Its only key, `disabled`, is optional and MUST be an array of strings.
 [Merge](#merge) applies: the highest-priority `tools.disabled` array replaces the whole lower-priority
@@ -125,7 +142,7 @@ below allows.
   in configuration order, each as a JSON string, separated by `, `. The warning is issued at most
   once per process, including across reloads. Unmatched entries still apply to tools registered later.
 
-## 3. Merge {#merge}
+## 4. Merge {#merge}
 
 Layers merge before any consumer validation or defaulting, on raw parsed values:
 
@@ -136,14 +153,14 @@ Layers merge before any consumer validation or defaulting, on raw parsed values:
 Each higher-priority layer wins every conflict (`project` over `global` over `bundled`); lower
 layers supply only what higher layers do not declare.
 
-## 4. Attribution {#attribution}
+## 5. Attribution {#attribution}
 
 For any configuration key, the owning layer is the highest-priority layer that declares that
 key as an own property (its path in the layer's root object). Diagnostics for a key MUST name
 the owning layer's file path; when no layer declares the key, diagnostics MUST name the
 highest-priority existing layer (or `<cwd>/.pi/pi-dent/pi-dent.conf` when no layer file exists).
 
-## 5. Snapshot {#snapshot}
+## 6. Snapshot {#snapshot}
 
 The merged configuration is part of the boot snapshot (alongside the agent catalog, skill
 catalog, and plugin catalog). A boot — process start or reload — reads the layers once, and
@@ -165,7 +182,7 @@ the snapshot: each call reads the layers anew, and neither reads nor changes a w
 late read ([plugin.md, live catalog](plugin.md#live-catalog)) is no consumer of the snapshot
 either: it neither reads nor changes a window's image.
 
-## 6. Diagnostics {#diagnostics}
+## 7. Diagnostics {#diagnostics}
 
 A diagnostic is one message with level `warning`. Reading the boot snapshot collects
 diagnostics from configuration, model classes, model guidance, agent and skill discovery,
@@ -179,7 +196,7 @@ de-duplicated against the boot window's diagnostics. The host `notify` API takes
 boot. The diagnostics of a plugin inventory are returned to its caller per
 [plugin.md, plugin inventory](plugin.md#plugin-inventory), and are not reported here.
 
-## 7. Value substitution {#value-substitution}
+## 8. Value substitution {#value-substitution}
 
 String values in a layer can contain placeholders of the form `${token}`. The token set is:
 
@@ -202,13 +219,13 @@ String values in a layer can contain placeholders of the form `${token}`. The to
 - A substitution diagnostic MUST name the path of the value in the layer's root object — dotted
   keys, array indices in brackets — and the file path of the layer whose value failed.
 
-## 8. Normative references {#references}
+## 9. Normative references {#references}
 
 - [JSONC] JSON with Comments (<https://jsonc.org/>): the document syntax of a layer.
 - [RFC 8259] The JavaScript Object Notation (JSON) Data Interchange Format (STD 90),
   T. Bray, Ed., 2017.
 
-## 9. Specification gaps {#gaps}
+## 10. Specification gaps {#gaps}
 
 - Configuration-key diagnostic wording is open: any wording that names the file path selected by
   [attribution](#attribution) and the affected key is allowed.

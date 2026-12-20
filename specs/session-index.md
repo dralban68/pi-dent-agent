@@ -15,7 +15,7 @@ other than timing depends on its presence.
 
 The session index is one SQLite database file in write-ahead-log journal mode, opened with a
 busy timeout of 1000 ms. Its path is the value of the environment variable `PI_DENT_SEARCH_DB` when
-set and non-empty, else `~/.pi/pi-dent/search-v3.sqlite`. It is not the local session store
+set and non-empty, else `search-v3.sqlite` in the [pi-dent directory](config-file.md#pi-dent-dir). It is not the local session store
 ([session-store.md](session-store.md)) and MUST NOT share a file with it.
 
 > Note (non-normative): the index is hundreds of megabytes, is written in long bursts, and can be
