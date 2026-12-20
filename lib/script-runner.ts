@@ -200,6 +200,11 @@ function groupIsEmpty(pid: number): boolean {
   }
 }
 
+// Why: a function call keeps TypeScript from narrowing `aborted` across a synchronous call that can abort.
+function abortedNow(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
 // oxlint-disable-next-line max-lines-per-function -- accepted size debt: script run lifecycle
 export function runScript(req: ScriptRunRequest): ScriptRunHandle {
   let cancel: (reason: "killed" | "aborted") => void = () => {};
@@ -385,7 +390,7 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
     req.signal?.addEventListener("abort", onAbort, { once: true });
     // Why: constructing the worker clones `input` synchronously, and a getter may abort the signal
     // before the listener exists.
-    if (req.signal?.aborted === true) {
+    if (abortedNow(req.signal)) {
       settle({ exitReason: "aborted" });
       return;
     }
