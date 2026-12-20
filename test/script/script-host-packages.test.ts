@@ -472,3 +472,32 @@ test("Script writes a host-package problem to stderr on every call", async () =>
     p.cleanup();
   }
 });
+
+// specs/script-tool.md#execution-model and specs/package.md#worker-execargv: the host-package
+// problem still leads stderr when the worker's start fails before any worker exists.
+test("Script writes a host-package problem even when the worker execArgv is invalid", async () => {
+  const p = makePackages();
+  const saved = process.env[ENV];
+  const savedArgv = process.env.PI_DENT_WORKER_EXECARGV;
+  process.env[ENV] = "{";
+  process.env.PI_DENT_WORKER_EXECARGV = "[1]";
+  try {
+    const r: ToolResult = await makeTool(p.root).execute(
+      "call-1",
+      { cwd: p.root, code: "export default 1;" } as never,
+      undefined,
+      undefined,
+      undefined as unknown as ExtensionToolContext,
+    );
+    assert.equal(r.details.exitReason, "threw", JSON.stringify(r.content));
+    const stderr = String(r.details.stderr);
+    assert.match(stderr, /^PI_DENT_SCRIPT_PACKAGES: /);
+    assert.match(stderr, /PI_DENT_WORKER_EXECARGV must be a JSON array of strings: /);
+  } finally {
+    if (saved === undefined) delete process.env[ENV];
+    else process.env[ENV] = saved;
+    if (savedArgv === undefined) delete process.env.PI_DENT_WORKER_EXECARGV;
+    else process.env.PI_DENT_WORKER_EXECARGV = savedArgv;
+    p.cleanup();
+  }
+});

@@ -692,6 +692,13 @@ export class PluginUiController {
     void handle.promise.then(
       (result) => {
         this.active.delete(id);
+        // specs/plugin-ui.md#ui-feed: a run that threw before its worker existed failed to start.
+        if (result.exitReason === "threw" && handle.startedAt() === undefined) {
+          emitReplyError(`Failed to start script: ${result.error?.message ?? ""}`, {
+            code: "start-failed",
+          });
+          return;
+        }
         this.emitSettlementReply(result, entry, emitReplyOkJson, emitReplyError);
       },
       (error: unknown) => {

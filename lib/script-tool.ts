@@ -549,6 +549,8 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         }
         const extra = deps.extraEnv?.();
         if (extra !== undefined && Object.keys(extra).length > 0) request.extraEnv = extra;
+        // specs/script-tool.md#execution-model: each host-package problem is a stderr line.
+        if (imports.problems.length > 0) request.stderrLines = imports.problems;
         // specs/script-tool.md#timeout-delivery and specs/bash-tool.md#output-capture: a write
         // failure (e.g. the session's directory was already removed) never fails the call, and
         // never throws out of the worker's message handler.
@@ -588,8 +590,6 @@ export function makeScriptTool(deps: ScriptToolDeps) {
             }
           : runScript(request);
         runHandle = handle;
-        // specs/script-tool.md#execution-model: each host-package problem is a stderr line.
-        for (const problem of imports.problems) handle.stderrLine(problem);
 
         // specs/script-tool.md#timeout-delivery
         runCancel = () => handle.cancel("killed");

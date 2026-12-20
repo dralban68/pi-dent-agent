@@ -82,6 +82,8 @@ export interface ScriptRunRequest {
   timeoutMs?: number;
   signal?: AbortSignal;
   onOutput?: (stream: "stdout" | "stderr", chunk: string) => void;
+  /** Lines that lead stderr whatever settles the run, even before a worker starts (specs/script-tool.md#execution-model). */
+  stderrLines?: readonly string[];
   // specs/script-tool.md#execution-model: extra environment variables for the worker, merged
   // over process.env, never mutating it.
   extraEnv?: Record<string, string>;
@@ -297,13 +299,13 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
       settleTree(partial);
     };
 
+    for (const line of req.stderrLines ?? []) {
+      appendStream(capture, "stderr", `${line}\n`, req.onOutput);
+    }
     const onAbort = () => settle({ exitReason: "aborted" });
-    if (req.signal) {
-      if (req.signal.aborted) {
-        settle({ exitReason: "aborted" });
-        return;
-      }
-      req.signal.addEventListener("abort", onAbort, { once: true });
+    if (req.signal?.aborted === true) {
+      settle({ exitReason: "aborted" });
+      return;
     }
 
     cancel = (reason) => settle({ exitReason: reason });
@@ -379,6 +381,8 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
       },
       env: workerEnv,
     });
+    // Why: installed once the worker exists, so a constructor that throws leaves no listener behind.
+    req.signal?.addEventListener("abort", onAbort, { once: true });
     // The run starts here (specs/script-tool.md#result-contract): the ms before the worker existed are no run.
     started = Date.now();
     // The timeout deadline counts from the run's start (specs/script-tool.md#timeout-delivery).

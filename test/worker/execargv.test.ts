@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { after, test } from "node:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import { startWorker } from "../../lib/extension/thread.ts";
 import { runScript } from "../../lib/script-runner.ts";
 import { searchRuntime } from "../../lib/search-tool.ts";
 import { workerExecArgv } from "../../lib/worker/execargv.ts";
-import { harness } from "../extension-task/support.ts";
+import { harness, readyHarness, until } from "../extension-task/support.ts";
 import {
   cleanupRoots,
   fixture,
@@ -106,6 +107,46 @@ test("an invalid value settles a Script run as threw with worker-execargv-invali
   assert.equal(result.exitReason, "threw");
   assert.match(result.error?.message ?? "", INVALID);
   assert.equal(result.error?.code, "worker-execargv-invalid");
+});
+
+// specs/package.md#worker-execargv: a flag Node refuses fails the worker's creation.
+test("a Script run whose worker Node refuses leaves no abort listener on its signal", async () => {
+  const controller = new AbortController();
+  await withVariable('["--definitely-not-a-node-option"]', async () => {
+    const run = runScript({
+      code: "export default 1;",
+      filename: join(root, "refused.ts"),
+      cwd: root,
+      input: undefined,
+      aliases: {},
+      signal: controller.signal,
+    });
+    await assert.rejects(run.promise, { code: "ERR_WORKER_INVALID_EXEC_ARGV" });
+  });
+  assert.equal(getEventListeners(controller.signal, "abort").length, 0);
+});
+
+// specs/package.md#worker-execargv and specs/extension-task-api.md#settlement: the value is read
+// when the job's worker starts, after the worker check.
+test("an invalid value set after the worker check fails a job with start-failed", async () => {
+  const h = await readyHarness();
+  const ends: unknown[] = [];
+  const taskId = await withVariable("[1]", async () => {
+    const registered = h.register({ key: "argv", onEnd: (end: unknown) => ends.push(end) });
+    await until(() => ends.length === 1, "onEnd");
+    return registered.taskId;
+  });
+  const row = h.registry.get(String(taskId));
+  assert.equal(row?.status, "failed");
+  assert.match(String(row?.result), /PI_DENT_WORKER_EXECARGV must be a JSON array of strings: /);
+  const end = ends[0];
+  assert.ok(typeof end === "object" && end !== null);
+  assert.equal(Reflect.get(end, "status"), "failed");
+  assert.equal(Reflect.get(end, "code"), "start-failed");
+  assert.match(
+    String(Reflect.get(end, "result")),
+    /^Extension task could not start: PI_DENT_WORKER_EXECARGV must be a JSON array of strings: /,
+  );
 });
 
 // specs/package.md#worker-execargv and specs/extension-task-api.md#worker

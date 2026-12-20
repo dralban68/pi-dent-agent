@@ -485,3 +485,30 @@ test("a throwing getOwnPropertyDescriptor on a thrown Proxy keeps the thrown err
     fx.cleanup();
   }
 });
+
+// specs/plugin-ui.md#ui-feed and specs/package.md#worker-execargv: an invalid worker execArgv
+// fails the run's start.
+test("a run whose worker execArgv is invalid fails to start with start-failed", async () => {
+  const fx = makeFixture();
+  const saved = process.env.PI_DENT_WORKER_EXECARGV;
+  process.env.PI_DENT_WORKER_EXECARGV = "[1]";
+  try {
+    fx.writeScript("scripts/x.ts", "export default 1;");
+    const reply = await runOnce(new PluginUiController(fx.pluginIndex), makeFeed(), fx.dir, {
+      id: "argv",
+      namespace: "demo",
+      root: fx.pluginRoot,
+      path: "scripts/x.ts",
+    });
+    assert.equal(reply.ok, false);
+    assert.equal(reply.code, "start-failed");
+    assert.match(
+      reply.error ?? "",
+      /^Failed to start script: PI_DENT_WORKER_EXECARGV must be a JSON array of strings: /,
+    );
+  } finally {
+    if (saved === undefined) delete process.env.PI_DENT_WORKER_EXECARGV;
+    else process.env.PI_DENT_WORKER_EXECARGV = saved;
+    fx.cleanup();
+  }
+});
