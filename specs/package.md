@@ -45,14 +45,42 @@ The package name is `pi-dent-agent`. The `pi` key of `package.json` holds the pa
   worker thread the package or its library dependencies start MUST still load its TypeScript
   modules.
 - Every worker thread the package or its library dependencies start MUST start from a JavaScript
-  module with `execArgv: []`. Omitting the option inherits host flags such as `--input-type=module`,
-  which Node rejects for a file entry. The worker needs no loader flags, even when Electron runs
-  the package from an asar archive.
+  module with an explicit `execArgv`: the one of
+  [worker command-line options](#worker-execargv), `[]` by default. Omitting the option inherits
+  host flags such as `--input-type=module`, which Node rejects for a file entry. With the default,
+  the worker needs no loader flags, even when Electron runs the package from an asar archive.
 - A worker that transforms TypeScript MUST keep its on-disk transform cache in the session's own
   directory, and keep none when there is no session directory: a cache in a temporary folder
   other users can write would run whatever they place there.
 - A job worker of the extension task API is such a worker
   ([extension-task-api.md, job worker](extension-task-api.md#worker)).
+
+### 3.1 Worker command-line options {#worker-execargv}
+
+The environment variable `PI_DENT_WORKER_EXECARGV` sets the Node command-line options, the
+`execArgv`, of every worker thread the package starts.
+
+- pi-dent MUST read the variable from its process environment each time it starts a worker
+  thread.
+- Unset, empty, or only whitespace (what JavaScript's `String.prototype.trim` removes): the
+  worker's `execArgv` MUST be `[]`.
+- Any other value MUST parse as JSON to an array whose every element is a string. pi-dent MUST
+  pass that array as the worker's `execArgv` verbatim: in order, with no option added, removed,
+  changed or checked.
+- A value that is not JSON, or is JSON other than an array of strings (an object, a string, an
+  array with a non-string element), MUST fail that worker's start before any worker exists, with
+  an `Error` whose `code` is `worker-execargv-invalid` and whose `message` is
+  `PI_DENT_WORKER_EXECARGV must be a JSON array of strings: <detail>`, `<detail>` naming the
+  defect. pi-dent MUST NOT fall back to `[]`. The start reports that error the way it reports
+  any other failure to start that worker: a `Script` run settles with `exitReason: "threw"`
+  ([script-tool.md, execution model](script-tool.md#execution-model)), a job settles with the
+  code `start-failed` ([extension-task-api.md, settlement](extension-task-api.md#settlement)),
+  the worker check fails ([extension-task-api.md, job worker](extension-task-api.md#worker)),
+  and a `SessionSearch` `find` call ends as `SessionSearch failed: <message>`
+  ([search-tool.md, abort and responsiveness](search-tool.md#abort)).
+- pi-dent derives no option from its own process. That the worker resolves the package's modules
+  under the given options (for example a package loaded from a mounted archive by
+  `--experimental-vfs --vfs-load=<archive>`) is the responsibility of whoever sets the variable.
 
 ## 4. Bundled extensions {#bundled-extensions}
 
@@ -177,3 +205,5 @@ neither is the effect of a bundled extension failing to load on the remaining en
 The Electron and asar half of the [installation](#installation) rule on starting worker threads
 can be checked only end-to-end, in the host app: this repository's tests run in plain Node,
 which accepts `execArgv` hooks.
+
+The `<detail>` text of the [worker command-line options](#worker-execargv) error is not specified.

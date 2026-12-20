@@ -201,8 +201,9 @@ ends when the job ends.
   `lib/extension/job-worker.mjs`. The bootstrap is plain JavaScript in one file: it imports
   packages and Node built-in modules only, and no other file of pi-dent, so that it loads with no
   type stripping and a bundler can emit it as a separate entry.
-- pi-dent MUST pass `execArgv: []` when it starts the worker, so the bootstrap runs without
-  the starting thread's Node command-line options.
+- pi-dent MUST pass the `execArgv` of
+  [package.md, worker command-line options](package.md#worker-execargv), `[]` by default, when it
+  starts the worker, so the bootstrap runs without the starting thread's Node command-line options.
   Worker constructor options, `stdout` and `stderr` among them, are not Node command-line options.
 - The bootstrap MUST load the job's `module` through jiti, a dependency of the package
   ([package.md, package manifest](package.md#package-manifest)), so that a TypeScript module, and
