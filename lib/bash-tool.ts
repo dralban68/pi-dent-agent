@@ -33,6 +33,7 @@ import {
   signalGroup,
   textError,
 } from "./tool-common.ts";
+import { absolutizePiDentDir } from "./home.ts";
 import { applySessionTmp } from "./session-tmp.ts";
 import { errorMessage } from "./util.ts";
 
@@ -193,6 +194,8 @@ export function buildBashEnv(
   setOrDelete(env, "PI_REASONING_LEVEL", host.thinking());
   if (extraEnv !== undefined) Object.assign(env, extraEnv);
   applySessionTmp(env, extraEnv);
+  // specs/config-file.md#pi-dent-dir
+  absolutizePiDentDir(env);
   return env;
 }
 

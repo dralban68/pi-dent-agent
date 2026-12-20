@@ -41,6 +41,7 @@ test("the pi-dent directory is PI_DENT_DIR, made absolute, when it holds a non-w
   assert.equal(piDentDir({ PI_DENT_DIR: " \t\n" }, "/home/u", "/cwd"), "/home/u/.pi/pi-dent");
   assert.equal(piDentDir({ PI_DENT_DIR: "/alpha/pi-dent" }, "/home/u", "/cwd"), "/alpha/pi-dent");
   assert.equal(piDentDir({ PI_DENT_DIR: "rel/dir" }, "/home/u", "/cwd"), "/cwd/rel/dir");
+  assert.equal(piDentDir({}, "rel-home", "/cwd"), "/cwd/rel-home/.pi/pi-dent");
 });
 
 // specs/config-file.md#pi-dent-dir

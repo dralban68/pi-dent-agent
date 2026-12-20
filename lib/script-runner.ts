@@ -334,7 +334,7 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
     // specs/bash-tool.md#execution-model and specs/script-tool.md#execution-model
     const workerEnv: NodeJS.ProcessEnv = { ...process.env, ...req.extraEnv };
     applySessionTmp(workerEnv, req.extraEnv);
-    // specs/config-file.md#pi-dent-dir: the worker virtualizes its cwd, so it gets the absolute path.
+    // specs/config-file.md#pi-dent-dir
     absolutizePiDentDir(workerEnv);
     // specs/package.md#installation: the JavaScript entry loads script-worker.ts, with no
     // inherited Node command-line options.

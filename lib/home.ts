@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 
 /** specs/config-file.md#pi-dent-dir */
 export const PI_DENT_DIR_ENV = "PI_DENT_DIR";
@@ -16,7 +16,7 @@ export function piDentDir(
   cwd: string = process.cwd(),
 ): string {
   const configured = effectiveValue(env);
-  return configured === undefined ? join(home, ".pi", "pi-dent") : resolve(cwd, configured);
+  return configured === undefined ? resolve(cwd, home, ".pi", "pi-dent") : resolve(cwd, configured);
 }
 
 /** specs/config-file.md#pi-dent-dir: rewrites an effective relative `PI_DENT_DIR` of `env` to its absolute path. */

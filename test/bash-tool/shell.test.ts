@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { HostSession } from "../../lib/host.ts";
 import { at } from "../support/must.ts";
@@ -225,6 +226,28 @@ test("buildBashEnv: extra values win and process.env stays unchanged", () => {
   } finally {
     if (saved === undefined) delete process.env.PI_DENT_SESSION_DIR;
     else process.env.PI_DENT_SESSION_DIR = saved;
+  }
+});
+
+// specs/config-file.md#pi-dent-dir
+test("buildBashEnv: a PI_DENT_DIR made relative after load reaches a shell in another cwd as the host's absolute path", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dent-bash-dir-")));
+  const other = join(root, "other");
+  mkdirSync(other);
+  const saved = process.env.PI_DENT_DIR;
+  process.env.PI_DENT_DIR = "late";
+  try {
+    const shell = spawnSync("sh", ["-c", 'printf %s "$PI_DENT_DIR"'], {
+      cwd: other,
+      env: buildBashEnv(makeHost()),
+      encoding: "utf8",
+    });
+    assert.equal(shell.stdout, resolve("late"));
+    assert.equal(process.env.PI_DENT_DIR, "late");
+  } finally {
+    if (saved === undefined) delete process.env.PI_DENT_DIR;
+    else process.env.PI_DENT_DIR = saved;
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

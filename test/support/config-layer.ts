@@ -7,6 +7,7 @@ import { join } from "node:path";
  */
 const CONFIG_ENV_KEYS = [
   "HOME",
+  "PI_DENT_DIR",
   "PI_DENT_BUNDLED_CONF",
   "PI_DENT_AGENT_IDLE_TIMEOUT_MS",
   "PI_DENT_AGENT_ABSOLUTE_TIMEOUT_MS",
