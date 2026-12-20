@@ -9,14 +9,14 @@ machine-wide path of pi-dent.
 The pi-dent directory holds pi-dent's machine-wide files. Its path is the value of the environment
 variable `PI_DENT_DIR`, used as given, when that value is set and contains a character other than
 whitespace; otherwise it is `~/.pi/pi-dent`, `~` being the user's home directory. The pi-dent
-directory is always an absolute path: a relative value is resolved against the process working
-directory. When the extension loads, it MUST replace a relative `PI_DENT_DIR` value in its process
-environment with that absolute path, so that every worker and child process it starts (a script
-worker, an Agent child session, a `Bash` command) inherits the absolute path. A script worker's working directory is the
-script's, so the script runner MUST likewise replace a relative `PI_DENT_DIR` in the worker's
-environment, including one added for that run, with its path resolved against the host process's
-working directory. A consumer reads
-`PI_DENT_DIR` from the process environment each time it resolves a path from it.
+directory is always an absolute path: a relative value, or a relative home directory, is resolved
+against the process working directory. A consumer reads `PI_DENT_DIR` from the process environment
+each time it resolves a path from it.
+
+Each environment pi-dent assembles for a process or worker it starts (a `Bash` command, a script
+worker) MUST, after every override of that environment is merged, hold a relative `PI_DENT_DIR` as
+its path resolved against the host process's working directory, so that the started process, whose
+working directory can differ, resolves the same pi-dent directory as the host at that moment.
 
 Every machine-wide file or directory that a spec of this folder places in the pi-dent directory
 MUST be resolved from it, so that setting `PI_DENT_DIR` moves all of them together. A variable that
