@@ -383,6 +383,12 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
     });
     // Why: installed once the worker exists, so a constructor that throws leaves no listener behind.
     req.signal?.addEventListener("abort", onAbort, { once: true });
+    // Why: constructing the worker clones `input` synchronously, and a getter may abort the signal
+    // before the listener exists.
+    if (req.signal?.aborted === true) {
+      settle({ exitReason: "aborted" });
+      return;
+    }
     // The run starts here (specs/script-tool.md#result-contract): the ms before the worker existed are no run.
     started = Date.now();
     // The timeout deadline counts from the run's start (specs/script-tool.md#timeout-delivery).

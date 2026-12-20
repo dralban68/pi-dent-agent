@@ -126,10 +126,34 @@ test("a Script run whose worker Node refuses leaves no abort listener on its sig
   assert.equal(getEventListeners(controller.signal, "abort").length, 0);
 });
 
+// specs/script-tool.md#result-contract: an abort during the worker's construction still aborts the run.
+test("a Script run aborted while its worker is constructed settles aborted", async () => {
+  const controller = new AbortController();
+  const input = {
+    get value() {
+      controller.abort();
+      return 5;
+    },
+  };
+  const result = await withVariable(
+    undefined,
+    () =>
+      runScript({
+        code: "export default input.value;",
+        filename: join(root, "abort-in-clone.ts"),
+        cwd: root,
+        input,
+        aliases: {},
+        signal: controller.signal,
+      }).promise,
+  );
+  assert.equal(result.exitReason, "aborted");
+});
+
 // specs/package.md#worker-execargv and specs/extension-task-api.md#settlement: the value is read
 // when the job's worker starts, after the worker check.
 test("an invalid value set after the worker check fails a job with start-failed", async () => {
-  const h = await readyHarness();
+  const h = await withVariable(undefined, readyHarness);
   const ends: unknown[] = [];
   const taskId = await withVariable("[1]", async () => {
     const registered = h.register({ key: "argv", onEnd: (end: unknown) => ends.push(end) });
