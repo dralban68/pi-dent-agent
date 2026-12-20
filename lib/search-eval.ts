@@ -41,7 +41,8 @@ import {
   type SessionRead,
   type TranscriptItem,
 } from "./session-transcript.ts";
-import { isPlainObject } from "./util.ts";
+import { errorMessage, isPlainObject } from "./util.ts";
+import { workerExecArgv } from "./worker/execargv.ts";
 
 /** The tool name (specs/search-tool.md#registration); the own-calls rule of specs/search-tool.md#candidates names it exactly. */
 const SEARCH_TOOL_NAME = "SessionSearch";
@@ -1848,7 +1849,7 @@ class RegexEvaluator implements PatternEvaluator {
     if (existing !== undefined) return existing;
     // specs/package.md#installation
     const worker = new Worker(new URL("./worker-entry.mjs", import.meta.url), {
-      execArgv: [],
+      execArgv: workerExecArgv(),
       argv: [new URL("./search-worker.ts", import.meta.url).href],
       workerData: { pattern: this.pattern, flags: this.flags },
     });
@@ -1919,16 +1920,19 @@ class RegexEvaluator implements PatternEvaluator {
   async evaluate(texts: readonly string[], stop: () => boolean): Promise<EvalOutcome> {
     const positions: Array<number | undefined> = [];
     let index = 0;
-    let worker: Worker;
-    try {
-      worker = this.start();
-    } catch (error) {
-      return { kind: "failed", message: error instanceof Error ? error.message : String(error) };
-    }
-    let id = (this.nextId += 1);
-    worker.postMessage({ id, texts: texts.slice(index) });
-    let startedAt = nowMs();
+    let id = 0;
+    let startedAt = 0;
+    let fresh = true;
     for (;;) {
+      if (fresh) {
+        try {
+          this.start().postMessage({ id: (id = this.nextId += 1), texts: texts.slice(index) });
+        } catch (error) {
+          return { kind: "failed", message: errorMessage(error) };
+        }
+        startedAt = nowMs();
+        fresh = false;
+      }
       const outcome = await this.poll(id, stop, startedAt + ITEM_LIMIT_MS);
       if (outcome === "timeout") {
         // specs/search-tool.md#evaluation: the evaluation of this item has run 1000 ms; it is ended,
@@ -1937,10 +1941,7 @@ class RegexEvaluator implements PatternEvaluator {
         index += 1;
         this.close();
         if (index >= texts.length) return { kind: "done", positions };
-        worker = this.start();
-        id = this.nextId += 1;
-        worker.postMessage({ id, texts: texts.slice(index) });
-        startedAt = nowMs();
+        fresh = true;
         continue;
       }
       if (outcome.kind === "failed") {

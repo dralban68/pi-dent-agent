@@ -137,6 +137,13 @@ its installed directory, a `name/subpath` to a file, for example
 `{"xlsx": "/app/node_modules/xlsx"}`. An entry can also be `{"path": "…", "note": "…"}`: the note
 follows the package's name in the `Script` tool description ([specs/script-tool.md](specs/script-tool.md#execution-model)).
 
+Every worker thread pi-dent starts (`Script`, extension task jobs, `SessionSearch` regular
+expressions) runs with no Node command-line options, unless `PI_DENT_WORKER_EXECARGV` holds a
+JSON array of strings, for example `["--experimental-vfs","--vfs-load=/app/pi.zip"]`: that array
+is the worker's `execArgv`, verbatim and in order. Any other non-blank value fails the worker's
+start with an error naming the variable
+([specs/package.md, worker command-line options](specs/package.md#worker-execargv)).
+
 ## Documentation
 
 - [specs/](specs/AGENTS.md): the behaviour of every tool and setting (source of truth).

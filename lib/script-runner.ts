@@ -8,6 +8,7 @@ import { absolutizePiDentDir } from "./home.ts";
 import { applySessionTmp } from "./session-tmp.ts";
 import { killTreeWindows, prefixBytes, signalGroup } from "./tool-common.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
+import { workerExecArgv } from "./worker/execargv.ts";
 
 /**
  * Script tool execution (specs/script-tool.md#execution-model and specs/script-tool.md#timeout-delivery): spawns one
@@ -338,8 +339,26 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
     absolutizePiDentDir(workerEnv);
     // specs/package.md#installation: the JavaScript entry loads script-worker.ts, with no
     // inherited Node command-line options.
+    let execArgv: string[];
+    try {
+      execArgv = workerExecArgv();
+    } catch (err) {
+      // specs/package.md#worker-execargv
+      const error = err instanceof Error ? err : new Error(String(err));
+      const code = errorCode(error);
+      settle({
+        exitReason: "threw",
+        error: {
+          name: error.name,
+          message: error.message,
+          stack: String(error.stack ?? ""),
+          ...(code === undefined ? {} : { code }),
+        },
+      });
+      return;
+    }
     worker = new Worker(new URL("./worker-entry.mjs", import.meta.url), {
-      execArgv: [],
+      execArgv,
       argv: [new URL("./script-worker.ts", import.meta.url).href],
       workerData: {
         code: req.code,

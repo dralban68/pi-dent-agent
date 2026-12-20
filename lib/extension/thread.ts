@@ -5,6 +5,8 @@
 
 import { Worker } from "node:worker_threads";
 
+import { workerExecArgv } from "../worker/execargv.ts";
+
 /** specs/extension-task-api.md#worker: how long the worker check waits for its answer. */
 const WORKER_CHECK_LIMIT_MS = 10_000;
 
@@ -43,12 +45,13 @@ export function errorText(error: unknown): string {
 }
 
 /**
- * Start a worker from the bootstrap (specs/extension-task-api.md#worker): an empty `execArgv`, so it
- * runs without its starting thread's Node command-line options, and both standard streams taken and
- * discarded. Throws what the creation throws.
+ * Start a worker from the bootstrap (specs/extension-task-api.md#worker), its `execArgv` from
+ * specs/package.md#worker-execargv, and both standard streams taken and discarded. Throws what
+ * the creation throws.
  */
 export function startWorker(bootstrap: URL, workerData: unknown): Worker {
-  const worker = new Worker(bootstrap, { execArgv: [], workerData, stdout: true, stderr: true });
+  const execArgv = workerExecArgv();
+  const worker = new Worker(bootstrap, { execArgv, workerData, stdout: true, stderr: true });
   worker.stdout.resume();
   worker.stderr.resume();
   return worker;
