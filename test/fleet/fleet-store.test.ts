@@ -1,3 +1,4 @@
+import "../support/no-pi-dent-dir.ts";
 /**
  * The local session store's own rules (specs/session-store.md): where it lives
  * and how a record leaves it when its owner process is gone.

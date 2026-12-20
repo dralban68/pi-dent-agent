@@ -1,3 +1,4 @@
+import "../support/no-pi-dent-dir.ts";
 import "../support/isolate-session-store.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";

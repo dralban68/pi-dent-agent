@@ -3,14 +3,14 @@
 A sample touching every root key; read it when writing yours. The format and the table of root
 keys are in [specs/config-file.md, format](../specs/config-file.md#format); the layer paths are in
 [specs/config-file.md, layers](../specs/config-file.md#layers) (the global layer lies in the pi-dent
-directory: `PI_DENT_DIR` when set, else `~/.pi/pi-dent`,
+directory: `PI_DENT_DIR` when it contains a non-whitespace character, else `~/.pi/pi-dent`,
 [specs/config-file.md, pi-dent directory](../specs/config-file.md#pi-dent-dir)), their merge order in
 [specs/config-file.md, merge](../specs/config-file.md#merge), and the diagnostics and the `${…}`
 substitution in [specs/config-file.md, diagnostics](../specs/config-file.md#diagnostics) and
 [specs/config-file.md, value substitution](../specs/config-file.md#value-substitution).
 
 ```jsonc
-// ~/.pi/pi-dent/pi-dent.conf ($PI_DENT_DIR/pi-dent.conf when set) — the global layer; machine-wide values.
+// ~/.pi/pi-dent/pi-dent.conf ($PI_DENT_DIR/pi-dent.conf when it contains a non-whitespace character) — the global layer; machine-wide values.
 // JSONC: comments and trailing commas allowed. The root must be an object.
 {
   // Named classes usable inside any model string ("fast", "fast:high").

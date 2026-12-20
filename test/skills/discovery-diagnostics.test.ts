@@ -1,3 +1,4 @@
+import "../support/no-pi-dent-dir.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

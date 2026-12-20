@@ -4,6 +4,7 @@ import type { ReturnValueRender } from "./script-render.ts";
 import { toolCallFailure, type ToolCallReply } from "./script-tool-calls.ts";
 import { toolDeclarations } from "./script-tool-types.ts";
 import type { UiReturnOutcome } from "./ui-payload.ts";
+import { absolutizePiDentDir } from "./home.ts";
 import { applySessionTmp } from "./session-tmp.ts";
 import { killTreeWindows, prefixBytes, signalGroup } from "./tool-common.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
@@ -333,6 +334,8 @@ export function runScript(req: ScriptRunRequest): ScriptRunHandle {
     // specs/bash-tool.md#execution-model and specs/script-tool.md#execution-model
     const workerEnv: NodeJS.ProcessEnv = { ...process.env, ...req.extraEnv };
     applySessionTmp(workerEnv, req.extraEnv);
+    // specs/config-file.md#pi-dent-dir: the worker virtualizes its cwd, so it gets the absolute path.
+    absolutizePiDentDir(workerEnv);
     // specs/package.md#installation: the JavaScript entry loads script-worker.ts, with no
     // inherited Node command-line options.
     worker = new Worker(new URL("./worker-entry.mjs", import.meta.url), {

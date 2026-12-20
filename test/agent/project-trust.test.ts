@@ -1,3 +1,4 @@
+import "../support/no-pi-dent-dir.ts";
 import { test, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {

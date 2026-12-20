@@ -4,6 +4,7 @@ import type {
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
+import { absolutizePiDentDir } from "./lib/home.ts";
 import { highlightCode as hostHighlightCode } from "@earendil-works/pi-coding-agent";
 import {
   type BootSnapshot,
@@ -232,6 +233,8 @@ export function activateDefaultCodemode(pi: {
 
 // oxlint-disable-next-line max-lines-per-function -- accepted size debt: extension entry registering every tool, command and hook
 export default function (pi: ExtensionAPI) {
+  // specs/config-file.md#pi-dent-dir
+  absolutizePiDentDir();
   const window = openBootWindow();
   const boot = window.snapshot;
   const fleet = window.fleet;

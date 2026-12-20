@@ -1,3 +1,4 @@
+import "../support/no-pi-dent-dir.ts";
 import "../support/isolate-session-store.ts";
 import { test, after } from "node:test";
 import { isolateTaskLedger } from "../support/task-ledger-env.ts";

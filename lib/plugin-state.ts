@@ -162,7 +162,7 @@ function resolveUserStateRoot(override?: string): string {
   if (typeof override === "string" && override.length > 0) return resolvePath(override);
   const envDir = process.env.PI_DENT_STATE_DIR;
   if (typeof envDir === "string" && envDir.length > 0) return resolvePath(envDir);
-  return resolvePath(piDentDir());
+  return piDentDir();
 }
 
 /** Resolve all on-disk paths for a plugin state target (specs/plugin-state.md#layout). */
