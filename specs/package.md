@@ -73,7 +73,8 @@ The environment variable `PI_DENT_WORKER_EXECARGV` sets the Node command-line op
   `PI_DENT_WORKER_EXECARGV must be a JSON array of strings: <detail>`, `<detail>` naming the
   defect. pi-dent MUST NOT fall back to `[]`. The start reports that error the way it reports
   any other failure to start that worker: a `Script` run settles with `exitReason: "threw"`
-  ([script-tool.md, execution model](script-tool.md#execution-model)), a job settles with the
+  ([script-tool.md, execution model](script-tool.md#execution-model)), a plugin UI `run` replies
+  with the code `start-failed` ([plugin-ui.md, UI feed](plugin-ui.md#ui-feed)), a job settles with the
   code `start-failed` ([extension-task-api.md, settlement](extension-task-api.md#settlement)),
   the worker check fails ([extension-task-api.md, job worker](extension-task-api.md#worker)),
   and a `SessionSearch` `find` call ends as `SessionSearch failed: <message>`
