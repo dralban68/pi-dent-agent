@@ -105,7 +105,9 @@ To develop pi-dent itself:
 ## Configure
 
 `pi-dent.conf` is JSONC: up to three layers, merged deeply, the `project` layer winning every
-conflict ([specs/config-file.md, layers](specs/config-file.md#layers)).
+conflict ([specs/config-file.md, layers](specs/config-file.md#layers)). The global layer and pi-dent's
+databases lie in the pi-dent directory, `~/.pi/pi-dent` unless `PI_DENT_DIR` names another
+([specs/config-file.md, pi-dent directory](specs/config-file.md#pi-dent-dir)).
 
 ```jsonc
 {

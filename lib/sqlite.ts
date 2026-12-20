@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { piDentDir } from "./home.ts";
 import { errorMessage, isPlainObject } from "./util.ts";
 
 export type DatabaseLocator = (
@@ -12,7 +13,7 @@ export function databaseLocator(variable: string, fileName: string): DatabaseLoc
   return (env = process.env, home = homedir()) => {
     const configured = env[variable];
     if (configured !== undefined && configured.length > 0) return configured;
-    return join(home, ".pi", "pi-dent", fileName);
+    return join(piDentDir(env, home), fileName);
   };
 }
 

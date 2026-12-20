@@ -214,8 +214,10 @@ test("the store path is PI_DENT_FLEET_DB when set and non-empty, else the home d
   mkdirSync(home, { recursive: true });
   const previousHome = process.env.HOME;
   const previousDb = process.env.PI_DENT_FLEET_DB;
+  const previousDir = process.env.PI_DENT_DIR;
   try {
     process.env.HOME = home;
+    delete process.env.PI_DENT_DIR;
     // The default-store case must never touch the real home: the host's home
     // lookup follows HOME, and this test asserts that premise before it opens a store.
     assert.equal(homedir(), home, "the host's home lookup follows HOME here");
@@ -236,7 +238,16 @@ test("the store path is PI_DENT_FLEET_DB when set and non-empty, else the home d
     assert.ok(existsSync(fallback.dbPath), "the default store is a file in the home directory");
     fallback.close();
     assert.equal(readFileSync(other, "utf8"), "not this format");
+
+    // specs/config-file.md#pi-dent-dir: PI_DENT_DIR moves the default store.
+    process.env.PI_DENT_DIR = join(dir, "alpha");
+    const moved = new FleetCoordinator(emptyBoot(dir));
+    assert.equal(moved.dbPath, join(dir, "alpha", "fleet-v2.sqlite"));
+    assert.ok(existsSync(moved.dbPath), "the store is a file in the pi-dent directory");
+    moved.close();
   } finally {
+    if (previousDir === undefined) delete process.env.PI_DENT_DIR;
+    else process.env.PI_DENT_DIR = previousDir;
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
     if (previousDb === undefined) delete process.env.PI_DENT_FLEET_DB;

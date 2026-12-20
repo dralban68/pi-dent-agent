@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { BootSnapshot } from "./engine.ts";
 import { renderPluginCommand } from "./plugins.ts";
 import { EndpointIdleReads, notifyEndpoint } from "./fleet-endpoint.ts";
+import { sessionStorePath } from "./session-index.ts";
 import {
   errorCode,
   errorMessage,
@@ -85,8 +85,6 @@ export interface FleetEndpoint {
     | undefined;
 }
 
-// specs/session-store.md#location
-const STORE_FILE_NAME = "fleet-v2.sqlite";
 // specs/session-store.md#location
 const STORE_FORMAT_VERSION = 2;
 // specs/session-store.md#session-records, specs/session-store.md#messages
@@ -363,10 +361,7 @@ export class FleetCoordinator {
   ) {
     this.boot = boot;
     this.bootId = opts.bootId ?? shortUuid();
-    this.dbPath =
-      opts.dbPath ||
-      process.env.PI_DENT_FLEET_DB ||
-      join(homedir(), ".pi", "pi-dent", STORE_FILE_NAME);
+    this.dbPath = opts.dbPath || sessionStorePath();
     mkdirSync(dirname(this.dbPath), { recursive: true });
     this.db = new DatabaseSync(this.dbPath);
     try {

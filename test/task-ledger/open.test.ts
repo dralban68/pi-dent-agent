@@ -20,6 +20,18 @@ test("the ledger path is PI_DENT_TASKS_DB when set and non-empty, else ~/.pi/pi-
   assert.equal(taskLedgerPath({}, "/home/u"), "/home/u/.pi/pi-dent/tasks-v1.sqlite");
 });
 
+// specs/task-ledger.md#location, specs/config-file.md#pi-dent-dir
+test("PI_DENT_DIR moves the default ledger; PI_DENT_TASKS_DB still wins", () => {
+  assert.equal(
+    taskLedgerPath({ PI_DENT_DIR: "/alpha/pi-dent" }, "/home/u"),
+    "/alpha/pi-dent/tasks-v1.sqlite",
+  );
+  assert.equal(
+    taskLedgerPath({ PI_DENT_DIR: "/alpha/pi-dent", PI_DENT_TASKS_DB: "/own.sqlite" }, "/home/u"),
+    "/own.sqlite",
+  );
+});
+
 test("the first opening creates the directory, the file, the schema and user_version 1 in WAL mode", async () => {
   const dir = tempDir();
   const { ledger, path, notices } = openLedger({ path: join(dir, "a", "b", "tasks.sqlite") });

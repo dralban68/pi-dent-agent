@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { KeyId } from "@earendil-works/pi-tui";
 import { parseModelString } from "./model-string.ts";
-import { homedir } from "node:os";
+import { piDentDir } from "./home.ts";
 import { isAbsolute, join } from "node:path";
 import {
   type Diagnostic,
@@ -331,7 +331,7 @@ export function configLayerPaths(cwd: string): {
       : undefined;
   return {
     ...(bundled === undefined ? {} : { bundled }),
-    global: join(homedir(), ".pi", "pi-dent", "pi-dent.conf"),
+    global: join(piDentDir(), "pi-dent.conf"),
     project: join(cwd, ".pi", "pi-dent", "pi-dent.conf"),
   };
 }

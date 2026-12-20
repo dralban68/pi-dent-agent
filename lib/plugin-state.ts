@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { access, mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
+import { piDentDir } from "./home.ts";
 import { isJsonCompatible } from "./script-render.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 
@@ -162,7 +162,7 @@ function resolveUserStateRoot(override?: string): string {
   if (typeof override === "string" && override.length > 0) return resolvePath(override);
   const envDir = process.env.PI_DENT_STATE_DIR;
   if (typeof envDir === "string" && envDir.length > 0) return resolvePath(envDir);
-  return join(homedir(), ".pi", "pi-dent");
+  return resolvePath(piDentDir());
 }
 
 /** Resolve all on-disk paths for a plugin state target (specs/plugin-state.md#layout). */

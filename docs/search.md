@@ -9,7 +9,7 @@ Non-normative. How `SessionSearch` is built, why, and what it costs. The specs d
 | File                        | Owns                                                                                                                                        |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `lib/session-transcript.ts` | Parsing session files: entries, items, lineage, session trees, project members, addresses, order.                                           |
-| `lib/session-index.ts`      | The SQLite index `~/.pi/pi-dent/search-v3.sqlite` (`PI_DENT_SEARCH_DB`): schema, catch-up, reads, prune.                                    |
+| `lib/session-index.ts`      | The SQLite index `search-v3.sqlite` in the pi-dent directory (`PI_DENT_SEARCH_DB`): schema, catch-up, reads, prune.                         |
 | `lib/sqlite.ts`             | SQLite plumbing shared with the task ledger: database location, value guards, busy and corrupt error classification, single-number queries. |
 | `lib/search-tool.ts`        | Tool schema, validation, scope and session resolution, discovery and its cache, `get`, `sessions`.                                          |
 | `lib/search-eval.ts`        | `find`: covering, candidate sources, filters, matching, merge, stop item, hit lines.                                                        |

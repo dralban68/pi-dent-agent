@@ -47,7 +47,7 @@ export type { LedgerSessionEntry, LedgerSessionHeader } from "./task-ledger-usag
 
 /** The environment variable naming the ledger file (specs/task-ledger.md#location). */
 export const TASKS_DB_ENV = "PI_DENT_TASKS_DB";
-/** The ledger file's name under `~/.pi/pi-dent/` (specs/task-ledger.md#location). */
+/** The ledger file's name in the pi-dent directory (specs/task-ledger.md#location). */
 export const LEDGER_FILE_NAME = "tasks-v1.sqlite";
 /** The format version recorded in `user_version` (specs/task-ledger.md#location). */
 const LEDGER_VERSION = 1;
@@ -60,7 +60,7 @@ const BUSY_RETRY_DELAY_MS = 10;
 /** The start-time tolerance of an owner of this process's pid (specs/task-ledger.md#sweep). */
 const OWNER_START_TOLERANCE_MS = 1000;
 
-/** The ledger path: `PI_DENT_TASKS_DB` when set and non-empty, else `~/.pi/pi-dent/tasks-v1.sqlite` (specs/task-ledger.md#location). */
+/** specs/task-ledger.md#location */
 export const taskLedgerPath: DatabaseLocator = databaseLocator(TASKS_DB_ENV, LEDGER_FILE_NAME);
 
 // specs/task-ledger.md#concurrent-access

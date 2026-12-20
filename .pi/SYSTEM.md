@@ -49,9 +49,9 @@ user.
 
 ## Configuration
 
-- pi-dent's configuration is `pi-dent.conf`, in two layers: global `~/.pi/pi-dent/pi-dent.conf`, then
-  project `<cwd>/.pi/pi-dent/pi-dent.conf`, which wins. pi-dent's databases (`*.sqlite`) sit next to
-  the global one; never edit them.
+- pi-dent's configuration is `pi-dent.conf`, in two layers: global `<pi-dent dir>/pi-dent.conf`, then
+  project `<cwd>/.pi/pi-dent/pi-dent.conf`, which wins. The pi-dent dir is `$PI_DENT_DIR` when set,
+  else `~/.pi/pi-dent`. pi-dent's databases (`*.sqlite`) sit next to the global one; never edit them.
 - pi's configuration is in `~/.pi/agent/`: `settings.json` (packages, extensions, defaults),
   `models.json` and `keybindings.json`, then a project's `<cwd>/.pi/settings.json`. Never print
   `auth.json` or other credential files.

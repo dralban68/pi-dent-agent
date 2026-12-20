@@ -70,6 +70,21 @@ test("the index path and the session store path are different files by default",
   assert.notEqual(searchIndexPath({}, "/home/user"), sessionStorePath({}, "/home/user"));
 });
 
+// specs/session-index.md#location, specs/session-store.md#location, specs/config-file.md#pi-dent-dir
+test("PI_DENT_DIR moves the default index and store; PI_DENT_SEARCH_DB and PI_DENT_FLEET_DB still win", () => {
+  const env = { PI_DENT_DIR: "/alpha/pi-dent" };
+  assert.equal(searchIndexPath(env, "/home/user"), "/alpha/pi-dent/search-v3.sqlite");
+  assert.equal(sessionStorePath(env, "/home/user"), "/alpha/pi-dent/fleet-v2.sqlite");
+  assert.equal(
+    searchIndexPath({ ...env, PI_DENT_SEARCH_DB: "/i.sqlite" }, "/home/user"),
+    "/i.sqlite",
+  );
+  assert.equal(
+    sessionStorePath({ ...env, PI_DENT_FLEET_DB: "/s.sqlite" }, "/home/user"),
+    "/s.sqlite",
+  );
+});
+
 test("the index does not open a file that is the session store's file", () => {
   const root = dir();
   const path = indexPath(root);
