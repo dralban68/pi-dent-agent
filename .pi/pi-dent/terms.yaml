@@ -2065,6 +2065,18 @@ terms:
       - date: 2026-12-08
         op: update
         meaning: "pi-dent's JSONC configuration file, read from the global and the project layer directory and merged deeply"
+  - id: pi-dent-directory
+    label: pi-dent directory
+    meaning: "The absolute machine-wide directory of pi-dent's global configuration layer, databases and user state: PI_DENT_DIR when it contains a non-whitespace character, else ~/.pi/pi-dent."
+    owner: specs/config-file.md
+    group: Configuration and models
+    key: shared
+    status: active
+    distinguish:
+      - layer-directory
+    history:
+      - date: 2026-12-20
+        op: add
   - id: plugin
     label: Plugin
     meaning: The tool that reads one plugin resource file of a plugin
