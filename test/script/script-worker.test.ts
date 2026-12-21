@@ -413,6 +413,35 @@ test("input: an imported module reads the call's input through globalThis.input"
   }
 });
 
+// specs/script-tool.md#execution-model
+test("input: globalThis.input is read-only, so the script and its imports agree", async () => {
+  const f = makeFixture();
+  try {
+    const cwd = join(f.root, "work");
+    mkdirSync(cwd, { recursive: true });
+    writeFileSync(join(cwd, "reader.mjs"), "export const read = () => globalThis.input;\n");
+    const r = await call(f, {
+      cwd,
+      input: { phase: "verify" },
+      code: [
+        `import { read } from "./reader.mjs";`,
+        `let threw = false;`,
+        `try { globalThis.input = "changed"; } catch { threw = true; }`,
+        `await Promise.resolve();`,
+        `export default { threw, own: input, seen: read() };`,
+      ].join("\n"),
+    });
+    assert.equal(r.isError, undefined, textOf(r));
+    assert.deepEqual(r.details.returnValue, {
+      threw: true,
+      own: { phase: "verify" },
+      seen: { phase: "verify" },
+    });
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("builtin patching: process.getBuiltinModule returns the cwd-observing fs", async () => {
   const f = makeFixture();
   try {

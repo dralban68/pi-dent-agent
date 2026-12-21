@@ -111,10 +111,26 @@ export function structuredFields(result: object): {
   const primary: unknown = Object.hasOwn(result, "structuredContent")
     ? Reflect.get(result, "structuredContent")
     : undefined;
-  const fields = primary === undefined ? {} : { structuredContent: primary };
-  if (present(primary) || !Object.hasOwn(result, "structured")) return fields;
-  const fallback: unknown = Reflect.get(result, "structured");
-  return fallback === undefined ? fields : { ...fields, structured: fallback };
+  const fallback: unknown =
+    present(primary) || !Object.hasOwn(result, "structured")
+      ? undefined
+      : Reflect.get(result, "structured");
+  // Why: explicit own fields, so a later read never falls through to an inherited `structured`.
+  return { structuredContent: primary, structured: fallback };
+}
+
+// Why: a thrown value may be anything, even an object whose String() throws; the reason must not fail.
+function reasonOf(error: unknown): string {
+  try {
+    if (typeof error === "object" && error !== null && "message" in error) {
+      const message: unknown = Reflect.get(error, "message");
+      if (typeof message === "string") return message;
+    }
+    return String(error);
+    // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#calling-tool, step 3: the call still rejects with structured-not-json; only the reason text is replaced
+  } catch {
+    return "unprintable error";
+  }
 }
 
 // specs/script-tool.md#calling-tool, step 3
@@ -125,7 +141,7 @@ function structuredJson(
   try {
     json = JSON.stringify(source);
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+    return { ok: false, reason: reasonOf(error) };
   }
   if (json === undefined) return { ok: false, reason: `got ${typeof source}` };
   return { ok: true, value: JSON.parse(json) };

@@ -705,26 +705,40 @@ test("tool functions: structured content with no JSON form rejects with structur
   const cyclic: Record<string, unknown> = { a: 1 };
   cyclic.self = cyclic;
   const f = makeFixture(
-    [objectTool("cyc"), objectTool("big", { outputSchema: { type: "null" } }), objectTool("fn")],
+    [
+      objectTool("cyc"),
+      objectTool("big", { outputSchema: { type: "null" } }),
+      objectTool("fn"),
+      objectTool("odd"),
+    ],
     (call) =>
       ok("t", {
         ...(call.name === "cyc" ? { structuredContent: cyclic } : {}),
         ...(call.name === "big" ? { structuredContent: 10n } : {}),
         ...(call.name === "fn" ? { structured: () => 1 } : {}),
+        ...(call.name === "odd"
+          ? {
+              structuredContent: {
+                toJSON(): never {
+                  throw Object.create(null);
+                },
+              },
+            }
+          : {}),
       }),
   );
   try {
     const result = await f.run({
       code: `
         const out = {};
-        for (const name of ["cyc", "big", "fn"]) {
+        for (const name of ["cyc", "big", "fn", "odd"]) {
           try { await tools[name]({}); out[name] = "resolved"; }
           catch (e) { out[name] = [e.name, e.code, e.message]; }
         }
         export default out;`,
     });
     const out = returnValue(result) as Record<string, [string, string, string]>;
-    for (const name of ["cyc", "big", "fn"]) {
+    for (const name of ["cyc", "big", "fn", "odd"]) {
       const [errorName, code, message] = out[name] ?? ["", "", ""];
       assert.equal(errorName, "ToolError", name);
       assert.equal(code, "structured-not-json", name);
@@ -736,6 +750,7 @@ test("tool functions: structured content with no JSON form rejects with structur
     assert.match(at(Object.values(out), 0)[2], /circular/i);
     assert.match(at(Object.values(out), 1)[2], /BigInt/);
     assert.match(at(Object.values(out), 2)[2], /: got function$/);
+    assert.match(at(Object.values(out), 3)[2], /: unprintable error$/);
   } finally {
     f.cleanup();
   }
@@ -758,9 +773,20 @@ test("tool functions: the structured source is an own property, read lazily", as
     Promise.resolve({ result: call.name === "inh" ? inherited : lazy, isError: false }),
   );
   try {
-    const result = await f.run({
-      code: `export default [(await tools.inh({})).structured, (await tools.lazy({})).structured];`,
+    // Why: a polluted Object.prototype must not supply the fallback either.
+    Object.defineProperty(Object.prototype, "structured", {
+      value: "inherited",
+      configurable: true,
+      writable: true,
     });
+    let result;
+    try {
+      result = await f.run({
+        code: `export default [(await tools.inh({})).structured, (await tools.lazy({})).structured];`,
+      });
+    } finally {
+      Reflect.deleteProperty(Object.prototype, "structured");
+    }
     assert.deepEqual(returnValue(result), [null, { from: "structuredContent" }]);
   } finally {
     f.cleanup();

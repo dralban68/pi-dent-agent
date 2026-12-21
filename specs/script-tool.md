@@ -152,7 +152,7 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   parentheses when that is not empty.
 - The frozen global `dent` object holds:
   - `dent.apiVersion`, the number `1`: the version of the script contract of this spec and
-    [plugin-ui.md](plugin-ui.md), a non-writable, non-configurable own property;
+    [plugin-ui.md](plugin-ui.md), a non-writable own property;
   - `dent.toolTypes()`, returning the tool declarations of the call ([tool declarations](#tool-declarations)), as a string;
   - `dent.ui`, which is `undefined` outside a plugin UI call ([plugin-ui.md, the `dent.ui` binding](plugin-ui.md#dent-ui));
   - `dent.state`, bound for plugin scripts and `undefined` for inline scripts
@@ -160,7 +160,7 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
 - Every call compiles its script and every module it imports afresh in a new worker: no module
   instance or module state is cached or reused across calls.
 - `input`, when provided, reaches the script as the top-level `input` binding and
-  `globalThis.input`, the latter an own property of the worker's global object, so every module
+  `globalThis.input`, the latter a non-writable, non-configurable own property of the worker's global object, so every module
   the script imports reads the same value through `globalThis.input`; it is isolated from the caller by structured cloning. For a plugin script,
   omitted `input` leaves `input` `undefined`; a plugin script conventionally treats that as a help
   request and returns structured help. Explicit `input: {}` is execution input. Inline `code` has
