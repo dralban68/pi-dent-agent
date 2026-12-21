@@ -385,6 +385,8 @@ function defineWritable(target: object, name: string, value: unknown): void {
 
 defineWritable(globalThis, "tools", scriptTools);
 defineWritable(globalThis, "dent", scriptDent);
+// specs/script-tool.md#execution-model: imported modules read `globalThis.input` too.
+defineWritable(globalThis, "input", data.input);
 
 let cwd = data.cwd;
 // specs/script-tool.md#execution-model: Node's chdir rejects a missing directory (ENOENT, from

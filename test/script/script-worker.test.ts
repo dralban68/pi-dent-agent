@@ -391,6 +391,28 @@ test("builtin patching: helper module's fs resolves relative paths against the s
   }
 });
 
+// specs/script-tool.md#execution-model
+test("input: an imported module reads the call's input through globalThis.input", async () => {
+  const f = makeFixture();
+  try {
+    const cwd = join(f.root, "work");
+    mkdirSync(cwd, { recursive: true });
+    writeFileSync(join(cwd, "reader.mjs"), "export default globalThis.input;\n");
+    const r = await call(f, {
+      cwd,
+      input: { phase: "verify" },
+      code: `import seen from "./reader.mjs";\nexport default { seen, own: input };`,
+    });
+    assert.equal(r.isError, undefined, textOf(r));
+    assert.deepEqual(r.details.returnValue, {
+      seen: { phase: "verify" },
+      own: { phase: "verify" },
+    });
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("builtin patching: process.getBuiltinModule returns the cwd-observing fs", async () => {
   const f = makeFixture();
   try {
