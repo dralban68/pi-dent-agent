@@ -258,7 +258,10 @@ export function makeAgentTool(deps: AgentToolDeps) {
         host: deps.hostProvider(),
         cohortId: deps.cohortFor(toolCallId),
       });
-      return withStructuredText(params.background === true ? result : withContinuationLine(result));
+      return withStructuredText(
+        result,
+        params.background === true ? result : withContinuationLine(result),
+      );
     },
     // Why: the host already separates tool blocks with a blank line, so the components
     // carry no vertical padding of their own.

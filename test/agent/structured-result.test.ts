@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { BootSnapshot, ToolResult } from "../../lib/engine.ts";
 import { makeAgentTool } from "../../lib/tools.ts";
 
-/** specs/agent-tool.md#result-contract: every Agent result carries structuredContent `{ text }`. */
+/** specs/agent-tool.md#result-contract: every Agent result carries structuredContent `{ text }`, without the continuation line. */
 
 const emptyBoot = { agents: [] } as unknown as BootSnapshot;
 
@@ -27,7 +27,7 @@ function textOf(result: ToolResult): string {
 const run = (result: ToolResult, params: Record<string, unknown>) =>
   agentTool(result).execute("tc-1", params as never, undefined, undefined, undefined as never);
 
-test("a foreground success carries its text, continuation line included", async (t) => {
+test("a foreground success carries the reply alone and its resume ID", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "pi-dent-agent-structured-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const sessionPath = join(root, "child.jsonl");
@@ -39,9 +39,20 @@ test("a foreground success carries its text, continuation line included", async 
     },
     { task: "Reply with pong" },
   );
-  const text = 'pong\n\n(To continue this agent, call Agent with resume: "t1".)';
-  assert.equal(textOf(result), text);
-  assert.deepEqual(result.structuredContent, { text });
+  assert.equal(textOf(result), 'pong\n\n(To continue this agent, call Agent with resume: "t1".)');
+  assert.deepEqual(result.structuredContent, { text: "pong", resume: "t1" });
+});
+
+test("a foreground success with no session file carries no resume", async () => {
+  const result = await run(
+    {
+      content: [{ type: "text", text: "pong" }],
+      details: { taskId: "t1", results: [{ sessionPath: "/nonexistent/child.jsonl" }] },
+    },
+    { task: "Reply with pong" },
+  );
+  assert.equal(textOf(result), "pong");
+  assert.deepEqual(result.structuredContent, { text: "pong" });
 });
 
 test("a background start carries its start text", async () => {

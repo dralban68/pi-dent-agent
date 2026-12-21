@@ -38,10 +38,21 @@ export function withContinuationLine(result: ToolResult): ToolResult {
   };
 }
 
-// specs/agent-tool.md#result-contract
-export function withStructuredText(result: ToolResult): ToolResult {
-  const text = result.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
-  return { ...result, structuredContent: { text: text.join("\n") } };
+/**
+ * `shown` carries `structuredContent` built from `base`, the result before the continuation line:
+ * `text` without that line, `resume` the task ID the line names (specs/agent-tool.md#result-contract).
+ */
+export function withStructuredText(base: ToolResult, shown: ToolResult = base): ToolResult {
+  const text = base.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
+  const details = shown.details;
+  const resume =
+    isPlainObject(details) && details.continuation === true && typeof details.taskId === "string"
+      ? details.taskId
+      : undefined;
+  return {
+    ...shown,
+    structuredContent: { text: text.join("\n"), ...(resume === undefined ? {} : { resume }) },
+  };
 }
 
 // specs/agent-tool.md#registration
