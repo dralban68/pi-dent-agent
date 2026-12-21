@@ -160,7 +160,8 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
 - Every call compiles its script and every module it imports afresh in a new worker: no module
   instance or module state is cached or reused across calls.
 - `input`, when provided, reaches the script as the top-level `input` binding and
-  `globalThis.input`, isolated from the caller by structured cloning. For a plugin script,
+  `globalThis.input`, the latter an own property of the worker's global object, so every module
+  the script imports reads the same value through `globalThis.input`; it is isolated from the caller by structured cloning. For a plugin script,
   omitted `input` leaves `input` `undefined`; a plugin script conventionally treats that as a help
   request and returns structured help. Explicit `input: {}` is execution input. Inline `code` has
   no help convention.
@@ -585,12 +586,19 @@ type-check a script against them, and a script that misuses a tool function fail
      failure (the owning server's `MCP server "<server>" …` text, not the result's text). A nested
      call the host fails to run (its call rejects instead of replying) rejects with an `Error` whose
      message is the host's error message and whose `code` is `host-failed`.
-  3. When the tool has an `outputSchema`, and the result has no `structuredContent`, or its
-     structured value (below) does not validate against the `outputSchema`, or the `outputSchema`
-     is one the validator cannot evaluate, it rejects with an `Error` whose message is
+  3. When the result has a structured source (below) and `JSON.stringify` of it throws or returns
+     `undefined`, it rejects with an `Error` whose `name` is `ToolError`, whose message is
+     `tool <name> returned structured content that is not JSON: <reason>`, and whose `code` is
+     `structured-not-json`; `<reason>` is the thrown error's `message` (for a `BigInt`, a
+     cycle, or a throwing `toJSON`), or `got <typeof>` when `JSON.stringify` returns
+     `undefined`, `<typeof>` being `typeof` of the source.
+  4. When the tool has an `outputSchema`, and the result has no own `structuredContent` other
+     than `undefined`, or its structured value (below) does not validate against the
+     `outputSchema`, or the `outputSchema` is one the validator cannot evaluate, it rejects with
+     an `Error` whose message is
      `tool <name> returned structured content that does not match its output schema` and whose `code`
      is `output-schema-mismatch`.
-  4. It resolves to a frozen object of the `ToolResult` shape ([tool declarations](#tool-declarations)).
+  5. It resolves to a frozen object of the `ToolResult` shape ([tool declarations](#tool-declarations)).
 - The result's text is the `text` of the text parts of `content`, joined by `\n`. The resolved
   object has:
   - `text`: the result's text;
@@ -601,11 +609,16 @@ type-check a script against them, and a script that misuses a tool function fail
   - `details`: `JSON.parse(JSON.stringify(details))`, and `undefined` when `details` is
     `undefined`, or `JSON.stringify` throws or returns `undefined`;
   - `structured`: the result's structured value, for every tool, with or without an
-    `outputSchema`. It is the JSON form of the result's `structuredContent` when that is neither
-    `undefined` nor `null`, else the JSON form of the result's own `structured` field when that is
-    neither `undefined` nor `null`, else `null`. The JSON form of a value is
-    `JSON.parse(JSON.stringify(value))`, and `null` when `JSON.stringify` throws or returns
-    `undefined`. `structured` is never `undefined`.
+    `outputSchema`: `JSON.parse(JSON.stringify(<source>))`, that projection's ordinary
+    conversions included (a `Date` becomes its string, a function or `undefined` member is
+    dropped, `NaN` and infinities become `null`), and `null` when the result has no structured
+    source. `structured` is never `undefined`.
+  - The structured source is the result's own `structuredContent` property when that is neither
+    `undefined` nor `null`, else its own `structured` property when that is neither `undefined`
+    nor `null`; otherwise there is none. An inherited property is not read, and `structured` is
+    not read when `structuredContent` is the source. A plugin UI call
+    ([plugin-ui.md, tool functions](plugin-ui.md#tool-functions)) reads a direct or proxied
+    tool's result by the same rule.
 - A script can have several nested calls running at once; the tool starts each when its tool
   function is called, and the host orders them.
 - A nested call runs inside the run's deadline ([timeout and delivery](#timeout-delivery)). At settlement the tool MUST abort
