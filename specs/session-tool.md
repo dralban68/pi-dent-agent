@@ -43,6 +43,11 @@ gathering other report data. A call MUST NOT change session state; its report qu
 | `ledger`                | string                 | `"ok"`; `"unavailable"` while the task ledger is unusable ([task-ledger.md, failures](task-ledger.md#failures)); `"busy"` when the read was abandoned at the read deadline ([task-ledger.md, concurrent access](task-ledger.md#concurrent-access)); `"missing"` when the ledger holds no row for the session (below).                                                                                                       |
 | `usage`                 | object \| `null`       | `{ own, tasks: { count, usage }, total }` (below) when `ledger` is `"ok"`; else `null`.                                                                                                                                                                                                                                                                                                                                     |
 
+The result's `structuredContent` MUST be `{ models, model, billing }`, each field equal to the
+`details` field of that name; a script reads it as `structured`
+([script-tool.md, calling a tool](script-tool.md#calling-tool)). The `no session ID for Session`
+failure carries no `structuredContent`.
+
 The text content MUST render the same data, one `<field>: <value>` line for each of `sessionId`,
 `sessionKind`, `userInput`, `sessionFile`, `cwd`, `model`, and `ledger`, in that order
 (`sessionFile: (none)` and `model: (none)` for `null`), then a

@@ -151,6 +151,8 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   entries not refused when the tool is registered, each followed by its trimmed `note` in
   parentheses when that is not empty.
 - The frozen global `dent` object holds:
+  - `dent.apiVersion`, the number `1`: the version of the script contract of this spec and
+    [plugin-ui.md](plugin-ui.md), a non-writable, non-configurable own property;
   - `dent.toolTypes()`, returning the tool declarations of the call ([tool declarations](#tool-declarations)), as a string;
   - `dent.ui`, which is `undefined` outside a plugin UI call ([plugin-ui.md, the `dent.ui` binding](plugin-ui.md#dent-ui));
   - `dent.state`, bound for plugin scripts and `undefined` for inline scripts
@@ -479,7 +481,7 @@ type ToolContent =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "image"; readonly data: string; readonly mimeType: string }
   | { readonly type: "other"; readonly kind: string };
-type ToolResult<S = undefined> = {
+type ToolResult<S = Json> = {
   readonly text: string;
   readonly content: readonly ToolContent[];
   readonly details: Json | undefined;
@@ -583,9 +585,9 @@ type-check a script against them, and a script that misuses a tool function fail
      failure (the owning server's `MCP server "<server>" …` text, not the result's text). A nested
      call the host fails to run (its call rejects instead of replying) rejects with an `Error` whose
      message is the host's error message and whose `code` is `host-failed`.
-  3. When the tool has an `outputSchema`, and the result has no `structuredContent`, or one that
-     does not validate against the `outputSchema`, or the `outputSchema` is one the validator
-     cannot evaluate, it rejects with an `Error` whose message is
+  3. When the tool has an `outputSchema`, and the result has no `structuredContent`, or its
+     structured value (below) does not validate against the `outputSchema`, or the `outputSchema`
+     is one the validator cannot evaluate, it rejects with an `Error` whose message is
      `tool <name> returned structured content that does not match its output schema` and whose `code`
      is `output-schema-mismatch`.
   4. It resolves to a frozen object of the `ToolResult` shape ([tool declarations](#tool-declarations)).
@@ -598,7 +600,12 @@ type-check a script against them, and a script that misuses a tool function fail
     `kind` being the part's `type` when that is a string, else the empty string;
   - `details`: `JSON.parse(JSON.stringify(details))`, and `undefined` when `details` is
     `undefined`, or `JSON.stringify` throws or returns `undefined`;
-  - `structured`: the `structuredContent` when the tool has an `outputSchema`, else `undefined`.
+  - `structured`: the result's structured value, for every tool, with or without an
+    `outputSchema`. It is the JSON form of the result's `structuredContent` when that is neither
+    `undefined` nor `null`, else the JSON form of the result's own `structured` field when that is
+    neither `undefined` nor `null`, else `null`. The JSON form of a value is
+    `JSON.parse(JSON.stringify(value))`, and `null` when `JSON.stringify` throws or returns
+    `undefined`. `structured` is never `undefined`.
 - A script can have several nested calls running at once; the tool starts each when its tool
   function is called, and the host orders them.
 - A nested call runs inside the run's deadline ([timeout and delivery](#timeout-delivery)). At settlement the tool MUST abort

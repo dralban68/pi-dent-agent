@@ -457,6 +457,7 @@ plugin catalog through five synchronous `pi.events` channels:
   non-JSON message of [the `dent.ui` binding](#dent-ui), the fixed texts of
   [plugin admission](#plugin-admission), and the message prefixes of
   [tool functions](#tool-functions).
-- Proxied tools do not declare or validate `outputSchema` / `structured` content because the host's
-  `getAllTools()` metadata does not expose `outputSchema`.
+- Proxied tools do not declare or validate `outputSchema` because the host's `getAllTools()`
+  metadata does not expose it, so their `structured` value
+  ([script-tool.md, calling a tool](script-tool.md#calling-tool)) is never validated.
 - Rate limiting of UI messages is not specified.

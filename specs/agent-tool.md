@@ -726,6 +726,12 @@ one record with no attempt (`status: "failed"`, `stopReason: "error"`, empty usa
   > Note (non-normative): `details` does not reach the caller's model, so without this line a
   > foreground caller has no task ID to `resume` with.
 
+- Structured content: every result the tool returns — a foreground success or failure, the
+  background start of [background contract](#background-contract), and a pre-start or
+  registration failure — MUST carry `structuredContent` `{ text }`, `text` being the `text` of
+  the result's text parts joined by `\n` (for a foreground result, the continuation line
+  included), so that a script's `structured.text` equals its `text`
+  ([script-tool.md, calling a tool](script-tool.md#calling-tool)). A progress update carries none.
 - `details.results` carries one record per attempt in execution order; the last record is the
   accepted outcome. Each record carries `agent`, `status`
   (`completed|failed|cancelled`), `stopReason` (`stop|error|aborted|timeout`),
