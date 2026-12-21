@@ -8,7 +8,7 @@ import type {
 import { toJsonObject } from "../json.ts";
 import { isPlainObject } from "../util.ts";
 import type { CallableTool } from "../script-tool-types.ts";
-import type { NestedCallOutcome } from "../script-tool-calls.ts";
+import { type NestedCallOutcome, structuredFields } from "../script-tool-calls.ts";
 
 /**
  * The tools of a plugin UI call (specs/plugin-ui.md#tool-functions): pi-dent's own tools adapted
@@ -75,14 +75,11 @@ export function uiCallableTool<V = unknown>(spec: UiToolRun<V>): UiCallableTool 
           code: "tool-error",
         });
       }
-      // specs/script-tool.md#calling-tool
-      const { structuredContent, structured } = result;
       return {
         result: {
           content: Array.isArray(result.content) ? result.content : [],
           details: result.details,
-          ...(structuredContent === undefined ? {} : { structuredContent }),
-          ...(structured === undefined ? {} : { structured }),
+          ...structuredFields(result),
         },
         isError: result.isError === true,
       };

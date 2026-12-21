@@ -85,16 +85,50 @@ export function toolCallFailure(
 }
 
 // specs/script-tool.md#calling-tool
-function jsonForm(value: unknown): unknown {
-  if (value === undefined) return undefined;
+function jsonDetails(details: unknown): unknown {
+  if (details === undefined) return undefined;
   let json: string | undefined;
   try {
-    json = JSON.stringify(value);
-    // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#calling-tool: a value JSON.stringify throws on has no JSON form (details undefined, structured null)
+    json = JSON.stringify(details);
+    // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#calling-tool: details that JSON.stringify throws on are undefined in the result
   } catch {
     return undefined;
   }
   return json === undefined ? undefined : JSON.parse(json);
+}
+
+const present = (value: unknown): boolean => value !== undefined && value !== null;
+
+/**
+ * The structured fields of a tool result, read from its own properties only, `structured` only
+ * when `structuredContent` is not the source (specs/script-tool.md#calling-tool). Every adapter
+ * between a tool and the script copies these and no other structured field.
+ */
+export function structuredFields(result: object): {
+  structuredContent?: unknown;
+  structured?: unknown;
+} {
+  const primary: unknown = Object.hasOwn(result, "structuredContent")
+    ? Reflect.get(result, "structuredContent")
+    : undefined;
+  const fields = primary === undefined ? {} : { structuredContent: primary };
+  if (present(primary) || !Object.hasOwn(result, "structured")) return fields;
+  const fallback: unknown = Reflect.get(result, "structured");
+  return fallback === undefined ? fields : { ...fields, structured: fallback };
+}
+
+// specs/script-tool.md#calling-tool, step 3
+function structuredJson(
+  source: unknown,
+): { ok: true; value: unknown } | { ok: false; reason: string } {
+  let json: string | undefined;
+  try {
+    json = JSON.stringify(source);
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+  if (json === undefined) return { ok: false, reason: `got ${typeof source}` };
+  return { ok: true, value: JSON.parse(json) };
 }
 
 // specs/script-tool.md#calling-tool
@@ -102,13 +136,13 @@ function validates(schema: unknown, value: unknown): boolean {
   if (typeof schema !== "boolean" && (typeof schema !== "object" || schema === null)) return false;
   try {
     return Value.Check(schema, value);
-    // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#calling-tool, step 3: a schema the validator cannot evaluate makes the call reject
+    // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#calling-tool, step 4: a schema the validator cannot evaluate makes the call reject
   } catch {
     return false;
   }
 }
 
-// specs/script-tool.md#calling-tool: steps 2 to 4; step 1 runs in the script worker.
+// specs/script-tool.md#calling-tool: steps 2 to 5; step 1 runs in the script worker.
 export async function callBoundTool(
   tool: CallableTool,
   args: unknown,
@@ -127,13 +161,22 @@ export async function callBoundTool(
       failure?.server,
     );
   }
-  const raw = outcome.result.structuredContent ?? outcome.result.structured;
-  const structured = raw === undefined || raw === null ? null : (jsonForm(raw) ?? null);
+  const fields = structuredFields(outcome.result);
+  const source = present(fields.structuredContent) ? fields.structuredContent : fields.structured;
+  let structured: unknown = null;
+  if (present(source)) {
+    const converted = structuredJson(source);
+    if (!converted.ok) {
+      return toolCallFailure(
+        "structured-not-json",
+        `tool ${tool.name} returned structured content that is not JSON: ${converted.reason}`,
+        "ToolError",
+      );
+    }
+    structured = converted.value;
+  }
   if (tool.outputSchema !== undefined) {
-    if (
-      outcome.result.structuredContent === undefined ||
-      !validates(tool.outputSchema, structured)
-    ) {
+    if (fields.structuredContent === undefined || !validates(tool.outputSchema, structured)) {
       return toolCallFailure(
         "output-schema-mismatch",
         `tool ${tool.name} returned structured content that does not match its output schema`,
@@ -145,7 +188,7 @@ export async function callBoundTool(
     value: {
       text,
       content,
-      details: jsonForm(outcome.result.details),
+      details: jsonDetails(outcome.result.details),
       structured,
     },
   };

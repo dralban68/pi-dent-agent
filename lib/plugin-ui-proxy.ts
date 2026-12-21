@@ -23,7 +23,7 @@ import {
 } from "./engine.ts";
 import type { McpStatusProbe } from "./plugin-ui/mcp-failure.ts";
 import { ProxyMcpRegistration } from "./plugin-ui/reconnect.ts";
-import type { NestedCallOutcome } from "./script-tool-calls.ts";
+import { type NestedCallOutcome, structuredFields } from "./script-tool-calls.ts";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
 import { toJsonObject } from "./json.ts";
 import { settingsFor } from "./settings.ts";
@@ -117,14 +117,11 @@ function extractOutcomeFromResult(rawResult: unknown, isError: boolean): NestedC
   }
   const content = Array.isArray(rawResult.content) ? rawResult.content : [];
   const details = rawResult.details;
-  // specs/script-tool.md#calling-tool
-  const { structuredContent, structured } = rawResult;
   return {
     result: {
       content,
       ...(details === undefined ? {} : { details }),
-      ...(structuredContent === undefined ? {} : { structuredContent }),
-      ...(structured === undefined ? {} : { structured }),
+      ...structuredFields(rawResult),
     },
     isError,
   };
@@ -354,7 +351,7 @@ export class PluginUiToolProxy {
           queueMicrotask(() => {
             const last = context.messages[context.messages.length - 1];
             if (last && last.role === "toolResult") {
-              if (this.capturedOutcome === undefined) {
+              if (this.capturedOutcome === undefined && this.activeCallId !== undefined) {
                 this.capturedOutcome = extractOutcomeFromResult(last, last.isError);
               }
               stream.push({
@@ -523,6 +520,7 @@ export class PluginUiToolProxy {
     const { session } = item;
     const callId = `ui-proxy-${++this.callSeq}`;
     let restoreLoadout: (() => void) | undefined;
+    let captured: NestedCallOutcome | undefined;
 
     const onAbort = (): void => {
       void session.abort();
@@ -553,6 +551,9 @@ export class PluginUiToolProxy {
       throw error;
     } finally {
       item.signal.removeEventListener("abort", onAbort);
+      // Why: the proxy outlives the call; a held outcome would pin its result until the next call.
+      captured = this.capturedOutcome;
+      this.capturedOutcome = undefined;
       this.pendingCall = undefined;
       this.activeCallId = undefined;
       try {
@@ -572,9 +573,7 @@ export class PluginUiToolProxy {
     }
 
     if (item.signal.aborted) throw proxyError("aborted", "Tool call aborted");
-    if (this.capturedOutcome !== undefined) {
-      return this.capturedOutcome;
-    }
+    if (captured !== undefined) return captured;
     return {
       result: {
         content: [{ type: "text", text: `Proxy tool "${item.name}" produced no result` }],

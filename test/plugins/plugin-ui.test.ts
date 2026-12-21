@@ -903,10 +903,25 @@ test("binds pi-dent-agent tools, validates args, declares only bound tools, and 
       description: "Echo text",
       parameters: Type.Object({ text: Type.String({ minLength: 1 }) }),
       async execute(_id, params) {
-        return {
-          content: [{ type: "text", text: params.text }],
+        const result = {
+          content: [{ type: "text" as const, text: params.text }],
           details: { echoed: params.text },
         };
+        // specs/script-tool.md#calling-tool: own properties only; `structured` read lazily.
+        if (params.text === "inherited") {
+          return Object.assign(Object.create({ structuredContent: { from: "proto" } }), result);
+        }
+        if (params.text === "lazy") {
+          return Object.defineProperties(result, {
+            structuredContent: { value: { n: 2 }, enumerable: true },
+            structured: {
+              get: () => {
+                throw new Error("structured was read");
+              },
+            },
+          });
+        }
+        return result;
       },
     });
 
@@ -954,6 +969,8 @@ test("binds pi-dent-agent tools, validates args, declares only bound tools, and 
         types,
         apiVersion: dent.apiVersion,
         echoStructured: (await tools.Echo({ text: "hi" })).structured,
+        inheritedStructured: (await tools.Echo({ text: "inherited" })).structured,
+        lazyStructured: (await tools.Echo({ text: "lazy" })).structured,
         agentStructured: agentRes.structured,
         agentText: agentRes.text,
         agentDetails: agentRes.details,
@@ -976,6 +993,8 @@ test("binds pi-dent-agent tools, validates args, declares only bound tools, and 
       types: string;
       apiVersion: unknown;
       echoStructured: unknown;
+      inheritedStructured: unknown;
+      lazyStructured: unknown;
       agentStructured: unknown;
       agentText: string;
       agentDetails: { taskId: string; cohort: string };
@@ -989,6 +1008,8 @@ test("binds pi-dent-agent tools, validates args, declares only bound tools, and 
     // specs/agent-tool.md#result-contract
     assert.equal(val.apiVersion, 1);
     assert.equal(val.echoStructured, null);
+    assert.equal(val.inheritedStructured, null);
+    assert.deepEqual(val.lazyStructured, { n: 2 });
     assert.deepEqual(val.agentStructured, { text: "done: hello" });
     assert.equal(val.agentDetails.taskId, "a1");
     assert.match(val.agentDetails.cohort, /^cohort:ui:r-tools\//);

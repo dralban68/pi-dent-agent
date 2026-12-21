@@ -244,6 +244,67 @@ test("proxies built-in host tools lazily, declares direct + proxied in dent.tool
   }
 });
 
+// specs/script-tool.md#calling-tool: a proxied extension tool's structured value reaches the script.
+test("a proxied extension tool's structuredContent reaches the script as structured", async () => {
+  const fx = makeFixture();
+  let proxy: PluginUiToolProxy | undefined;
+  try {
+    const parameters = Type.Object({ kind: Type.String() });
+    const ctrl = new PluginUiController(fx.pluginIndex, {
+      reportWarning: () => {},
+      ownedTools: () => [],
+      allTools: () => [{ name: "struct_tool", description: "S", parameters, exposure: "direct" }],
+      activeToolNames: () => ["struct_tool"],
+      createProxy: () => {
+        proxy = new PluginUiToolProxy({
+          reportWarning: () => {},
+          cwd: fx.dir,
+          isProjectTrusted: true,
+          extensions: { sources: [], tools: [] },
+          builtinExtensions: [],
+          extraExtensionFactories: [
+            (pi) => {
+              pi.registerTool({
+                name: "struct_tool",
+                label: "struct_tool",
+                description: "S",
+                parameters,
+                async execute(_id, params) {
+                  return {
+                    content: [{ type: "text", text: params.kind }],
+                    details: {},
+                    ...(params.kind === "with" ? { structuredContent: { n: 1 } } : {}),
+                  };
+                },
+              });
+            },
+          ],
+        });
+        return proxy;
+      },
+    });
+    fx.writeScript(
+      "scripts/struct.ts",
+      `export default [
+        (await tools.struct_tool({ kind: "with" })).structured,
+        (await tools.struct_tool({ kind: "without" })).structured,
+      ];`,
+    );
+    const feed = makeFeedCollector();
+    ctrl.handleCommand(
+      `run ${JSON.stringify({ id: "r-s", namespace: "demo", root: fx.pluginRoot, path: "scripts/struct.ts", data: null })}`,
+      { cwd: fx.dir, setWidget: feed.setWidget, toolContext: {} as ExtensionToolContext },
+    );
+    const reply = await feed.waitForReply("r-s");
+    assert.equal(reply.ok, true, JSON.stringify(reply));
+    assert.deepEqual(reply.value, [{ n: 1 }, null]);
+    await ctrl.disposeProxy();
+  } finally {
+    await proxy?.dispose();
+    fx.cleanup();
+  }
+});
+
 test("proxy serializes calls in FIFO order, aborts queued calls without running them, and aborts in-flight calls on cancel", async () => {
   const fx = makeFixture();
   let proxy: PluginUiToolProxy | undefined;
@@ -897,7 +958,15 @@ test("the first UI call waits for MCP registration in both sessions", async () =
         const unrelated = typeof tools.NotATool;
         const sameFunction = ping === tools["mcp__echo__ping"];
         const res = await ping({ msg: "from-ui" });
-        export default { text: res.text, declared, enumerated, inTools, unrelated, sameFunction };
+        export default {
+          text: res.text,
+          structured: res.structured,
+          declared,
+          enumerated,
+          inTools,
+          unrelated,
+          sameFunction,
+        };
         `,
       );
 
@@ -921,6 +990,8 @@ test("the first UI call waits for MCP registration in both sessions", async () =
       assert.equal(reply.ok, true, `expected ok reply, got: ${JSON.stringify(reply)}`);
       assert.deepEqual(reply.value, {
         text: "pong:from-ui",
+        // specs/script-tool.md#calling-tool: pi's MCP extension's structuredContent, forwarded.
+        structured: { content: [{ type: "text", text: "pong:from-ui" }] },
         declared: false,
         enumerated: false,
         inTools: false,

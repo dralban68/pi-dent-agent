@@ -666,25 +666,102 @@ test("tool functions: non-serializable details become undefined", async () => {
   }
 });
 
-// specs/script-tool.md#calling-tool: `structured` is the JSON form, validated in that form.
-test("tool functions: non-JSON structured content reaches the script as its JSON form", async () => {
-  const outputSchema = {
-    type: "object",
-    properties: { a: { type: "number" } },
-    required: ["a"],
-  };
-  const cyclic: Record<string, unknown> = { a: 1 };
-  cyclic.self = cyclic;
-  const f = makeFixture([objectTool("weird", { outputSchema }), objectTool("cyc")], (call) =>
-    ok("t", {
-      structuredContent: call.name === "weird" ? { a: 1, fn: () => {} } : cyclic,
-    }),
+// specs/script-tool.md#calling-tool: `structured` is the JSON projection, validated in that form.
+test("tool functions: structured is the JSON projection and is validated in that form", async () => {
+  const f = makeFixture(
+    [
+      objectTool("weird", {
+        outputSchema: { type: "object", properties: { a: { type: "number" } }, required: ["a"] },
+      }),
+      objectTool("dated", { outputSchema: { type: "string" } }),
+      objectTool("nan"),
+    ],
+    (call) =>
+      ok("t", {
+        structuredContent:
+          call.name === "weird"
+            ? { a: 1, fn: () => {}, gone: undefined }
+            : call.name === "dated"
+              ? new Date(Date.UTC(2026, 0, 2))
+              : [Number.NaN, Infinity],
+      }),
   );
   try {
     const result = await f.run({
-      code: `export default [(await tools.weird({})).structured, (await tools.cyc({})).structured];`,
+      code: `export default [
+        (await tools.weird({})).structured,
+        (await tools.dated({})).structured,
+        (await tools.nan({})).structured,
+      ];`,
     });
-    assert.deepEqual(returnValue(result), [{ a: 1 }, null]);
+    assert.deepEqual(returnValue(result), [{ a: 1 }, "2026-01-02T00:00:00.000Z", [null, null]]);
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/script-tool.md#calling-tool, step 3
+test("tool functions: structured content with no JSON form rejects with structured-not-json", async () => {
+  const cyclic: Record<string, unknown> = { a: 1 };
+  cyclic.self = cyclic;
+  const f = makeFixture(
+    [objectTool("cyc"), objectTool("big", { outputSchema: { type: "null" } }), objectTool("fn")],
+    (call) =>
+      ok("t", {
+        ...(call.name === "cyc" ? { structuredContent: cyclic } : {}),
+        ...(call.name === "big" ? { structuredContent: 10n } : {}),
+        ...(call.name === "fn" ? { structured: () => 1 } : {}),
+      }),
+  );
+  try {
+    const result = await f.run({
+      code: `
+        const out = {};
+        for (const name of ["cyc", "big", "fn"]) {
+          try { await tools[name]({}); out[name] = "resolved"; }
+          catch (e) { out[name] = [e.name, e.code, e.message]; }
+        }
+        export default out;`,
+    });
+    const out = returnValue(result) as Record<string, [string, string, string]>;
+    for (const name of ["cyc", "big", "fn"]) {
+      const [errorName, code, message] = out[name] ?? ["", "", ""];
+      assert.equal(errorName, "ToolError", name);
+      assert.equal(code, "structured-not-json", name);
+      assert.ok(
+        message.startsWith(`tool ${name} returned structured content that is not JSON: `),
+        message,
+      );
+    }
+    assert.match(at(Object.values(out), 0)[2], /circular/i);
+    assert.match(at(Object.values(out), 1)[2], /BigInt/);
+    assert.match(at(Object.values(out), 2)[2], /: got function$/);
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/script-tool.md#calling-tool: only own properties are read, structured only as fallback.
+test("tool functions: the structured source is an own property, read lazily", async () => {
+  const inherited = Object.assign(
+    Object.create({ structuredContent: { from: "prototype" }, structured: { from: "proto" } }),
+    { content: [{ type: "text", text: "t" }] },
+  ) as Outcome["result"];
+  const lazy = {
+    content: [{ type: "text", text: "t" }],
+    structuredContent: { from: "structuredContent" },
+    get structured(): never {
+      throw new Error("structured was read");
+    },
+  };
+  const f = makeFixture([objectTool("inh"), objectTool("lazy")], (call) =>
+    Promise.resolve({ result: call.name === "inh" ? inherited : lazy, isError: false }),
+  );
+  try {
+    const result = await f.run({
+      code: `export default [(await tools.inh({})).structured, (await tools.lazy({})).structured];`,
+    });
+    assert.deepEqual(returnValue(result), [null, { from: "structuredContent" }]);
   } finally {
     f.cleanup();
   }
