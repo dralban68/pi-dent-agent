@@ -700,12 +700,21 @@ test("abort: a foreground run is terminated and reported as aborted", async () =
   try {
     const controller = new AbortController();
     const started = Date.now();
+    let sawStarted = (): void => {};
+    const outputSeen = new Promise<void>((done) => {
+      sawStarted = done;
+    });
     const pending = call(
       f,
       { command: "echo started; sleep 5", timeout: undefined },
       controller.signal,
+      (partial) => {
+        const first = partial.content[0];
+        if (first?.type === "text" && first.text.includes("started")) sawStarted();
+      },
     );
-    await new Promise((done) => setTimeout(done, 200));
+    // Why: a fixed delay lost the race under full-suite load; abort once the output arrived.
+    await outputSeen;
     controller.abort();
     const result = await pending;
     const elapsed = Date.now() - started;
