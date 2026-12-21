@@ -342,7 +342,7 @@ test("a run override's tools lose their disabled names, declarations and late lo
     assert.equal(value.types.includes("Dispatch an agent"), false);
     assert.equal(value.types.includes("Shadow a result field"), false);
     assert.equal(value.types.includes("  readonly text: (args"), false);
-    assert.match(value.types, /type ToolResult<S = undefined> = \{\n {2}readonly text: string;\n/);
+    assert.match(value.types, /type ToolResult<S = Json> = \{\n {2}readonly text: string;\n/);
     assert.equal(value.types.includes("/** Run a command */"), true);
     assert.equal(value.types.includes("readonly Bash:"), true);
     assert.deepEqual(called, ["Bash"]);

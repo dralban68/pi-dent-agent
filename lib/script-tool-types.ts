@@ -220,7 +220,7 @@ const PREAMBLE = [
   '  | { readonly type: "text"; readonly text: string }',
   '  | { readonly type: "image"; readonly data: string; readonly mimeType: string }',
   '  | { readonly type: "other"; readonly kind: string };',
-  "type ToolResult<S = undefined> = {",
+  "type ToolResult<S = Json> = {",
   "  readonly text: string;",
   "  readonly content: readonly ToolContent[];",
   "  readonly details: Json | undefined;",

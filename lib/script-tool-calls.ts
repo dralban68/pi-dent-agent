@@ -31,7 +31,12 @@ interface ToolCallFailure {
 }
 
 export interface NestedCallOutcome {
-  result: { content: readonly unknown[]; details?: unknown; structuredContent?: unknown };
+  result: {
+    content: readonly unknown[];
+    details?: unknown;
+    structuredContent?: unknown;
+    structured?: unknown;
+  };
   isError: boolean;
   // specs/plugin-ui.md#tool-functions
   mcpFailure?: McpFailure;
@@ -80,12 +85,12 @@ export function toolCallFailure(
 }
 
 // specs/script-tool.md#calling-tool
-function jsonDetails(details: unknown): unknown {
-  if (details === undefined) return undefined;
+function jsonForm(value: unknown): unknown {
+  if (value === undefined) return undefined;
   let json: string | undefined;
   try {
-    json = JSON.stringify(details);
-    // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#calling-tool: details that JSON.stringify throws on are undefined in the result
+    json = JSON.stringify(value);
+    // ast-grep-ignore: no-catch-return-silently -- specs/script-tool.md#calling-tool: a value JSON.stringify throws on has no JSON form (details undefined, structured null)
   } catch {
     return undefined;
   }
@@ -122,9 +127,13 @@ export async function callBoundTool(
       failure?.server,
     );
   }
-  const structured = outcome.result.structuredContent;
+  const raw = outcome.result.structuredContent ?? outcome.result.structured;
+  const structured = raw === undefined || raw === null ? null : (jsonForm(raw) ?? null);
   if (tool.outputSchema !== undefined) {
-    if (structured === undefined || !validates(tool.outputSchema, structured)) {
+    if (
+      outcome.result.structuredContent === undefined ||
+      !validates(tool.outputSchema, structured)
+    ) {
       return toolCallFailure(
         "output-schema-mismatch",
         `tool ${tool.name} returned structured content that does not match its output schema`,
@@ -136,8 +145,8 @@ export async function callBoundTool(
     value: {
       text,
       content,
-      details: jsonDetails(outcome.result.details),
-      structured: tool.outputSchema === undefined ? undefined : structured,
+      details: jsonForm(outcome.result.details),
+      structured,
     },
   };
 }

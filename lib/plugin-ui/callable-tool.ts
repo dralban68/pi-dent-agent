@@ -75,12 +75,14 @@ export function uiCallableTool<V = unknown>(spec: UiToolRun<V>): UiCallableTool 
           code: "tool-error",
         });
       }
-      const structured = result.structuredContent;
+      // specs/script-tool.md#calling-tool
+      const { structuredContent, structured } = result;
       return {
         result: {
           content: Array.isArray(result.content) ? result.content : [],
           details: result.details,
-          ...(structured === undefined ? {} : { structuredContent: structured }),
+          ...(structuredContent === undefined ? {} : { structuredContent }),
+          ...(structured === undefined ? {} : { structured }),
         },
         isError: result.isError === true,
       };

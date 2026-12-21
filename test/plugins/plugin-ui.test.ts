@@ -952,6 +952,9 @@ test("binds pi-dent-agent tools, validates args, declares only bound tools, and 
 
       export default {
         types,
+        apiVersion: dent.apiVersion,
+        echoStructured: (await tools.Echo({ text: "hi" })).structured,
+        agentStructured: agentRes.structured,
         agentText: agentRes.text,
         agentDetails: agentRes.details,
         validationErr,
@@ -971,6 +974,9 @@ test("binds pi-dent-agent tools, validates args, declares only bound tools, and 
     assert.equal(reply.ok, true);
     const val = reply.value as {
       types: string;
+      apiVersion: unknown;
+      echoStructured: unknown;
+      agentStructured: unknown;
       agentText: string;
       agentDetails: { taskId: string; cohort: string };
       validationErr: string;
@@ -979,6 +985,11 @@ test("binds pi-dent-agent tools, validates args, declares only bound tools, and 
     };
 
     assert.equal(val.agentText, "done: hello");
+    // specs/script-tool.md#execution-model, specs/script-tool.md#calling-tool,
+    // specs/agent-tool.md#result-contract
+    assert.equal(val.apiVersion, 1);
+    assert.equal(val.echoStructured, null);
+    assert.deepEqual(val.agentStructured, { text: "done: hello" });
     assert.equal(val.agentDetails.taskId, "a1");
     assert.match(val.agentDetails.cohort, /^cohort:ui:r-tools\//);
     assert.equal(dispatched.length, 2);

@@ -126,6 +126,12 @@ test("Session details: identity, null rules, sorted models, canonical classes", 
     ledger: "unavailable",
     usage: null,
   });
+  // specs/session-tool.md#result
+  assert.deepEqual(result.structuredContent, {
+    models: ["anthropic/Zed", "anthropic/claude", "openai/gpt"],
+    model: "anthropic/claude:high",
+    billing: null,
+  });
   const text = result.content[0];
   assert.equal(text?.type, "text");
   assert.equal(
@@ -408,4 +414,5 @@ test("Session: a call with no session ID fails before reporting anything", async
     "no session ID for Session",
     "specs/session-tool.md#result: the failure is the call's whole result",
   );
+  assert.equal(res.structuredContent, undefined);
 });

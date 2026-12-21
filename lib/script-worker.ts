@@ -368,7 +368,9 @@ const scriptState =
       })()
     : undefined;
 
+// specs/script-tool.md#execution-model
 const scriptDent = Object.freeze({
+  apiVersion: 1,
   toolTypes: (): string => data.toolTypes,
   ...(data.uiCall === true ? { ui: Object.freeze({ send: sendUiMessage }) } : {}),
   ...(scriptState === undefined ? {} : { state: scriptState }),

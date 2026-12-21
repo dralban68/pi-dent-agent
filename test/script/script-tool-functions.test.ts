@@ -32,7 +32,12 @@ interface FakeTool {
 }
 
 interface Outcome {
-  result: { content: unknown[]; details?: unknown; structuredContent?: unknown };
+  result: {
+    content: unknown[];
+    details?: unknown;
+    structuredContent?: unknown;
+    structured?: unknown;
+  };
   isError: boolean;
 }
 
@@ -144,7 +149,7 @@ test("tool functions: a nested call resolves to a frozen ToolResult", async () =
         7,
       ],
       details: { n: 1, skip: undefined },
-      structuredContent: { ignored: true },
+      structuredContent: { kept: true },
     }),
   );
   try {
@@ -157,7 +162,7 @@ test("tool functions: a nested call resolves to a frozen ToolResult", async () =
           text: r.text,
           content: r.content,
           details: r.details,
-          structured: r.structured === undefined,
+          structured: r.structured,
         };`,
     });
     assert.deepEqual(returnValue(result), {
@@ -173,7 +178,7 @@ test("tool functions: a nested call resolves to a frozen ToolResult", async () =
         { type: "other", kind: "" },
       ],
       details: { n: 1 },
-      structured: true,
+      structured: { kept: true },
     });
     assert.deepEqual(
       f.calls.map(({ name, args }) => ({ name, args })),
@@ -661,24 +666,89 @@ test("tool functions: non-serializable details become undefined", async () => {
   }
 });
 
-test("tool functions: non-cloneable structured content rejects cleanly without crashing the host", async () => {
+// specs/script-tool.md#calling-tool: `structured` is the JSON form, validated in that form.
+test("tool functions: non-JSON structured content reaches the script as its JSON form", async () => {
   const outputSchema = {
     type: "object",
     properties: { a: { type: "number" } },
     required: ["a"],
   };
-  const f = makeFixture([objectTool("weird", { outputSchema })], () =>
-    ok("t", { structuredContent: { a: 1, fn: () => {} } }),
+  const cyclic: Record<string, unknown> = { a: 1 };
+  cyclic.self = cyclic;
+  const f = makeFixture([objectTool("weird", { outputSchema }), objectTool("cyc")], (call) =>
+    ok("t", {
+      structuredContent: call.name === "weird" ? { a: 1, fn: () => {} } : cyclic,
+    }),
+  );
+  try {
+    const result = await f.run({
+      code: `export default [(await tools.weird({})).structured, (await tools.cyc({})).structured];`,
+    });
+    assert.deepEqual(returnValue(result), [{ a: 1 }, null]);
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/script-tool.md#calling-tool
+test("tool functions: structured is forwarded for a tool without an output schema", async () => {
+  const f = makeFixture(
+    [objectTool("content"), objectTool("fallback"), objectTool("neither"), objectTool("both")],
+    (call) =>
+      ok("t", {
+        ...(call.name === "content" ? { structuredContent: { from: "structuredContent" } } : {}),
+        ...(call.name === "fallback" ? { structured: { from: "structured" } } : {}),
+        ...(call.name === "both"
+          ? { structuredContent: { from: "structuredContent" }, structured: { from: "structured" } }
+          : {}),
+      }),
   );
   try {
     const result = await f.run({
       code: `
-        let message = "";
-        try { await tools.weird({}); } catch (e) { message = e.message; }
-        export default message;`,
+        const out = {};
+        for (const name of ["content", "fallback", "neither", "both"]) {
+          out[name] = (await tools[name]({})).structured;
+        }
+        export default out;`,
     });
-    const msg = String(returnValue(result));
-    assert.ok(msg.length > 0, msg);
+    assert.deepEqual(returnValue(result), {
+      content: { from: "structuredContent" },
+      fallback: { from: "structured" },
+      neither: null,
+      both: { from: "structuredContent" },
+    });
+  } finally {
+    f.cleanup();
+  }
+});
+
+// specs/script-tool.md#execution-model
+test("dent.apiVersion is the read-only number 1", async () => {
+  const f = makeFixture([], () => ok(""));
+  try {
+    const result = await f.run({
+      code: `
+        const descriptor = Object.getOwnPropertyDescriptor(dent, "apiVersion");
+        let threw = false;
+        try { (() => { "use strict"; dent.apiVersion = 2; })(); } catch { threw = true; }
+        export default {
+          value: dent.apiVersion,
+          writable: descriptor.writable,
+          configurable: descriptor.configurable,
+          frozen: Object.isFrozen(dent),
+          threw,
+          after: dent.apiVersion,
+        };`,
+    });
+    assert.deepEqual(returnValue(result), {
+      value: 1,
+      writable: false,
+      configurable: false,
+      frozen: true,
+      threw: true,
+      after: 1,
+    });
   } finally {
     f.cleanup();
   }

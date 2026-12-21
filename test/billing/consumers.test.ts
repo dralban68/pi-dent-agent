@@ -381,6 +381,13 @@ test("Session: the report query, details.billing, and the billing text", async (
     at(billing.providers, 0).models.map((m) => m.model),
     ["anthropic/opus"],
   );
+  // specs/session-tool.md#result: structuredContent mirrors details' models, model and billing.
+  const details = result.details as { models: unknown; model: unknown };
+  assert.deepEqual(result.structuredContent, {
+    models: details.models,
+    model: details.model,
+    billing,
+  });
   const text = textOf(result);
   // The guidance section carries no billing annotation; the report follows it.
   assert.ok(

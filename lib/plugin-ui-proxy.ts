@@ -117,12 +117,14 @@ function extractOutcomeFromResult(rawResult: unknown, isError: boolean): NestedC
   }
   const content = Array.isArray(rawResult.content) ? rawResult.content : [];
   const details = rawResult.details;
-  const structuredContent = rawResult.structuredContent;
+  // specs/script-tool.md#calling-tool
+  const { structuredContent, structured } = rawResult;
   return {
     result: {
       content,
       ...(details === undefined ? {} : { details }),
       ...(structuredContent === undefined ? {} : { structuredContent }),
+      ...(structured === undefined ? {} : { structured }),
     },
     isError,
   };
