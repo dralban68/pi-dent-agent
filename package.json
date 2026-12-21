@@ -1,6 +1,6 @@
 {
   "name": "pi-dent-agent",
-  "version": "0.3.55",
+  "version": "0.3.56",
   "description": "A generic coding agent as a pi extension: Bash, Task, Agent, Fleet, Script, SessionSearch, Markdown and more tools, with billing and terms extensions bundled",
   "keywords": [
     "coding-agent",
