@@ -69,12 +69,12 @@ substitution in [specs/config-file.md, diagnostics](../specs/config-file.md#diag
   // (specs/config-file.md#disabled-tools).
   "tools": { "disabled": ["write"] },
 
-  // Legacy key of the host application's bundled browser extension; pi-dent accepts it and ignores its
-  // contents (specs/config-file.md#format).
+  // Legacy key owned by the host application that embeds pi-dent; pi-dent accepts it and ignores
+  // its contents (specs/config-file.md#format).
   "browser": {},
 
-  // The host application's Search tool settings, such as its embedding backend; pi-dent accepts the key and
-  // ignores its contents (specs/config-file.md#format).
+  // The host application's search settings, such as its embedding backend; pi-dent accepts the
+  // key and ignores its contents (specs/config-file.md#format).
   "search": { "embedding": { "provider": "model2vec" } },
 
   // The terms extension's settings (pi-dent-terms, specs/terms-tool.md, Section 4.2).
