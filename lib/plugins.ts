@@ -73,18 +73,6 @@ function skip(diagnostics: Diagnostic[], dir: string, reason: string): void {
   diagnostics.push({ level: "warning", message: `plugins: ${dir}: skipped (${reason})` });
 }
 
-const MANIFEST_KEYS = [
-  "name",
-  "description",
-  "version",
-  "author",
-  "displayName",
-  "icon",
-  "mcpServers",
-  "dependencies",
-  // Read by the plugin's UI host, not by pi-dent-agent (specs/plugin.md#plugin-manifest).
-  "permissions",
-];
 const MCP_SERVER_KEYS = ["url", "headers", "auth", "oauth", "description"];
 const MCP_OAUTH_KEYS = ["clientId", "scope", "callbackUrl"];
 
@@ -333,13 +321,6 @@ function readManifest(dir: string, diagnostics: Diagnostic[]): PluginManifest | 
   if (!isPlainObject(parsed)) {
     skip(diagnostics, dir, "plugin.json is not an object");
     return undefined;
-  }
-  const unknown = Object.keys(parsed).filter((key) => !MANIFEST_KEYS.includes(key));
-  if (unknown.length > 0) {
-    diagnostics.push({
-      level: "warning",
-      message: `plugins: ${join(dir, "plugin.json")}: unknown manifest keys ${unknown.join(", ")} ignored`,
-    });
   }
   if (isPlainObject(parsed.author)) {
     const unknownAuthor = Object.keys(parsed.author).filter(

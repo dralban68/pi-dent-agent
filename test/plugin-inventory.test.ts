@@ -417,7 +417,7 @@ test("inventory: a candidate from each layer names its owning layer's file and r
   });
 });
 
-test("inventory: unknown manifest and author keys, and a context skip, are the candidate's diagnostics", () => {
+test("inventory: unknown author keys and a context skip are the candidate's diagnostics; unknown manifest keys are not", () => {
   withFixture((fixture) => {
     const dir = pluginDir(fixture.projectLayer, "plugins/noisy", {
       name: "noisy",
@@ -429,7 +429,6 @@ test("inventory: unknown manifest and author keys, and a context skip, are the c
     const candidate = candidateOf(readPluginInventory(fixture.project), "noisy");
     assert.equal(candidate.skip, null);
     assert.deepEqual(candidate.diagnostics, [
-      `plugins: ${join(dir, "plugin.json")}: unknown manifest keys extra ignored`,
       `plugins: ${join(dir, "plugin.json")}: unknown author keys role ignored`,
       `plugins: ${join(dir, "context.md")}: context skipped (empty)`,
     ]);

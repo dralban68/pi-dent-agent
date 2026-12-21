@@ -161,7 +161,7 @@ test("manifest: invalid name (missing, empty, whitespace, colon, slash) skips wi
   }
 });
 
-test("manifest: known keys load; unknown keys produce one diagnostic and are ignored", () => {
+test("manifest: unknown top-level keys are ignored without a diagnostic", () => {
   const fixture = makeFixture();
   try {
     const dir = pluginDir(
@@ -172,7 +172,6 @@ test("manifest: known keys load; unknown keys produce one diagnostic and are ign
         description: "d",
         version: "1",
         author: "a",
-        permissions: ["identity"],
         tools: ["x"],
         anything: { nested: true },
       }),
@@ -180,13 +179,7 @@ test("manifest: known keys load; unknown keys produce one diagnostic and are ign
     const { catalog, diagnostics } = discover(fixture, {
       global: { valid: { path: "plugins/valid" } },
     });
-    assert.equal(
-      diagnostics.length,
-      1,
-      `one unknown-key diagnostic: ${JSON.stringify(diagnostics)}`,
-    );
-    assert.match(at(diagnostics, 0).message, /unknown manifest keys tools, anything ignored/);
-    assert.ok(at(diagnostics, 0).message.includes(join(dir, "plugin.json")), "names the manifest");
+    assert.deepEqual(diagnostics, [], "no diagnostic for keys the manifest does not define");
     assert.equal(catalog.plugins.length, 1);
     assert.equal(at(catalog.plugins, 0).name, "valid");
     assert.equal(

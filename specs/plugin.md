@@ -31,27 +31,28 @@ which are not plugin resources.
 
 ## 2. Plugin manifest {#plugin-manifest}
 
-| Field          | Contract                                                                                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `name`         | Required, string. The plugin's namespace: non-empty, no whitespace, `:`, or `/`.                                                                                         |
-| `description`  | Optional, string; a non-string value is ignored.                                                                                                                         |
-| `version`      | Optional, string; a non-string value is ignored.                                                                                                                         |
-| `author`       | Optional, string or `{ "name"?: string, "email"?: string }`; other values are ignored.                                                                                   |
-| `displayName`  | Optional, string: the human label, 1 to 60 code points after trimming, no control character or line terminator.                                                          |
-| `icon`         | Optional, string: a text glyph, 1 to 16 code points, no white space or control character.                                                                                |
-| `mcpServers`   | Optional, JSON object mapping a server name to an HTTPS MCP server declaration.                                                                                          |
-| `dependencies` | Optional, JSON object: what the plugin needs beyond the plugin's own files and the host ([plugin dependencies](#plugin-dependencies)).                                   |
-| `permissions`  | Optional, any JSON-compatible value: owned by the plugin's UI host, which reads and validates it. pi-dent-agent admits the key without diagnostic and ignores its value. |
+| Field          | Contract                                                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | Required, string. The plugin's namespace: non-empty, no whitespace, `:`, or `/`.                                                       |
+| `description`  | Optional, string; a non-string value is ignored.                                                                                       |
+| `version`      | Optional, string; a non-string value is ignored.                                                                                       |
+| `author`       | Optional, string or `{ "name"?: string, "email"?: string }`; other values are ignored.                                                 |
+| `displayName`  | Optional, string: the human label, 1 to 60 code points after trimming, no control character or line terminator.                        |
+| `icon`         | Optional, string: a text glyph, 1 to 16 code points, no white space or control character.                                              |
+| `mcpServers`   | Optional, JSON object mapping a server name to an HTTPS MCP server declaration.                                                        |
+| `dependencies` | Optional, JSON object: what the plugin needs beyond the plugin's own files and the host ([plugin dependencies](#plugin-dependencies)). |
 
 - `plugin.json` is parsed as JSON ([RFC 8259]); a comment is a parse failure.
 - A plugin manifest that fails to parse, or lacks a valid `name`, MUST cause the plugin to
   be skipped with one diagnostic naming the directory.
 - A `displayName` or `icon` that is not valid MUST be ignored as if absent, with one
   diagnostic naming the plugin manifest and the key (`invalid displayName ignored` or `invalid icon ignored`); the plugin still loads. The namespace stays the plugin's identity.
-- Unknown plugin manifest keys follow the unknown-key rule
-  ([config-file.md, format](config-file.md#format)).
+- A top-level key the table above does not define belongs to the host or to other tools and MUST
+  be ignored without a diagnostic, whatever its value. This is an exception to the unknown-key
+  rule ([config-file.md, format](config-file.md#format)) for the manifest's top level only; the
+  keys the table defines, and the keys nested in them, are still checked as this section says.
 - An unknown key inside an `author` object follows the unknown-key rule
-  ([config-file.md, format](config-file.md#format)) as well; its diagnostic names the plugin manifest.
+  ([config-file.md, format](config-file.md#format)); its diagnostic names the plugin manifest.
 - `mcpServers`, when present and not a plain JSON object, MUST be ignored with one
   diagnostic naming the plugin manifest. When it is a plain JSON object, its entries are checked
   in lexicographic order of their key `<name>`:
