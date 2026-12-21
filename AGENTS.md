@@ -43,6 +43,11 @@ What each anti-slop check catches, and where its accepted debt lives:
 - The entry is `index.ts`, the first row of [package.md, entry list](specs/package.md#entry-list).
 - Commit no absolute home path or user name: write `<absolute path of …>`. Only `package.json`'s
   publishing fields name the owner's account; `test/repo/no-personal-paths.test.ts` enforces it.
+- pi-dent does not know who embeds or uses it. Name no application, product, project, person or
+  machine that consumes it, nor where its requests came from, in code, comments, specs, docs,
+  tests, terms, commit messages or branch names. Describe what a consumer needs as a generic
+  contract ("a key owned by the host application", "an embedding host's bridge"); one that has
+  no generic reading belongs in that consumer, not here.
 - Published to npm, so package.json is not private: one of the two accepted dev audit findings.
 - `scripts.test` loads `lib/strip-types-hook.mjs`: the other accepted dev audit finding. Tests load
   sibling packages' TypeScript from `node_modules`, where Node refuses to strip types
