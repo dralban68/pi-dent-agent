@@ -71,13 +71,13 @@ Slash commands: `/tasks`, `/fleet` and `/recap` ([slash-commands.md](specs/slash
 Bundled extensions, each loaded as its own extension; one installation loads all of them
 ([specs/package.md](specs/package.md)):
 
-| Extension            | Enables                                                                  | Why it is bundled                                                           |
-| -------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| `pi-dent-purse`      | Live rates, discounts, and quota windows (`Session`, `/purse`)           | Lets `modelGuidance` steer model choice by live cost and remaining headroom |
-| `pi-dent-terms`      | `Terms` tool over `.pi/pi-dent/terms.yaml`                               | Keeps one preferred term per concept across workspace Markdown docs         |
-| `pi-dent-web-fetch`  | `WebFetch` tool (cached Markdown, PDF text extraction, binary downloads) | Lets agents read web pages and documents without shell scraping             |
-| `pi-dent-web-search` | `WebSearch` tool (`exa`, `perplexity`, `brave`, `google`, `duckduckgo`)  | Gives agents web search out of the box across configured backends           |
-| `pi-anthropic-oauth` | Anthropic OAuth login and token refresh                                  | Lets Claude subscriptions work without a static API key                     |
+| Extension            | Enables                                                                           | Why it is bundled                                                           |
+| -------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `pi-dent-purse`      | Live rates, discounts, and quota windows (`Session`, `/purse`)                    | Lets `modelGuidance` steer model choice by live cost and remaining headroom |
+| `pi-dent-terms`      | `Terms` tool over `.pi/pi-dent/terms.yaml`                                        | Keeps one preferred term per concept across workspace Markdown docs         |
+| `pi-dent-web-fetch`  | `WebFetch` tool (cached Markdown, PDF text extraction, binary downloads)          | Lets agents read web pages and documents without shell scraping             |
+| `pi-dent-web-search` | `WebSearch` tool (`custom`, `exa`, `perplexity`, `brave`, `google`, `duckduckgo`) | Gives agents web search out of the box across configured backends           |
+| `pi-anthropic-oauth` | Anthropic OAuth login and token refresh                                           | Lets Claude subscriptions work without a static API key                     |
 
 ## Install
 
