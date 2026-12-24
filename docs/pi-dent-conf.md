@@ -89,7 +89,7 @@ substitution in [specs/config-file.md, diagnostics](../specs/config-file.md#diag
   // The search extension's settings (pi-dent-web-search, specs/web-search.md, Section 7). API keys
   // fall back to EXA_API_KEY, PERPLEXITY_API_KEY, BRAVE_API_KEY and GEMINI_API_KEY. `custom` is an
   // Exa-compatible endpoint: an https `baseUrl` plus `bearerToken` or `bearerTokenFile` (read on every
-  // call); `auto` skips it until it is configured.
+  // call), set in the same file as `baseUrl`; `auto` skips it until it is configured.
   "webSearch": {
     "backend": "auto",
     "order": ["custom", "exa", "perplexity", "brave", "google", "duckduckgo"],

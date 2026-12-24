@@ -56,7 +56,7 @@
     "pi-dent-purse": "0.2.7",
     "pi-dent-terms": "0.4.2",
     "pi-dent-web-fetch": "0.6.5",
-    "pi-dent-web-search": "0.2.0",
+    "pi-dent-web-search": "0.2.1",
     "semver": "^7.8.6",
     "smol-toml": "^1.9.1"
   },
