@@ -27,6 +27,8 @@ export interface SkillEntry {
   source: string;
   /** The skill's `references/` directory, when the skill has one (specs/skill-tool.md#execution-contract). */
   referencesDir?: string | undefined;
+  /** The root of the plugin that contributes the skill (specs/skill-tool.md#execution-contract); absent for a standalone skill. */
+  pluginRoot?: string | undefined;
 }
 
 export function isValidName(name: unknown): name is string {
@@ -586,7 +588,7 @@ export function composePluginCatalogsWithResources(
         continue;
       }
       skillKeys.add(key);
-      skills.push({ ...skill, name: key });
+      skills.push({ ...skill, name: key, pluginRoot: plugin.root });
       pluginEntries.skills.push({
         name: skill.name,
         description: skill.description,

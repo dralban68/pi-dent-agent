@@ -56,6 +56,11 @@ reject, as a tool error, a `path` that:
 - The whole file, including frontmatter, is returned as `content[0].text`; when `args` is
   omitted, it is verbatim, otherwise substitution follows [plugin.md, argument substitution](plugin.md#argument-substitution),
   except that no substitution applies to `README.md`, whatever `args` is.
+- A successful read of a command, agent, or skill file (`commands/*.md`, `agents/*.md`,
+  `skills/<name>/SKILL.md`, or `skills/<name>/references/**/*.md`) ends `content[0].text` with one
+  line after the text: a blank line, then `Plugin root: <absolute path of the plugin root> (scripts run with Script plugin + path)`,
+  `<absolute path of the plugin root>` the resolved plugin's root. The `README.md` read gets no such
+  line; error results are unchanged.
   A read has no side effects.
 - The tool returns text only; further tool calls are gated by session tools and never executed
   by this tool.

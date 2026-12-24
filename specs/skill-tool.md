@@ -50,6 +50,11 @@ The tool's own checks MUST reject, as a tool error and in this order: an empty o
 
 - One call loads one skill: the result is the skill body as `content[0].text`, verbatim per
   [skill.md, content rules](skill.md#content-rules); `isError` unset.
+- A skill that a plugin contributes to the catalog ([plugin.md, catalog composition](plugin.md#catalog-composition))
+  has a plugin root. A successful result for such a skill, the body or a reference alike, ends
+  `content[0].text` with one line after the text: a blank line, then `Plugin root: <absolute path of the plugin root> (scripts run with Script plugin + path)`,
+  `<absolute path of the plugin root>` the plugin root's absolute path. The text before that line is unchanged. A skill that belongs to
+  no plugin gets no such line. Error results are unchanged.
 - `reference` omitted loads the skill body. When `reference` is present, it resolves
   `references/<reference>.md` under the skill's directory: `.md` is appended when absent; bare
   basenames and `/`-separated sub-paths are accepted. `reference` MUST be a contained path of the

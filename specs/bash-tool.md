@@ -27,6 +27,8 @@ An empty or whitespace-only `description` is treated as absent.
 
 The tool's `description` MUST begin with the sentence
 `` `Bash` saves each call's full output to a file the result names: keep that full log, test runs above all, so never cut it with `| tail`, `| head`, `| grep` or `> file`, and `read` or `rg` the file instead of rerunning the command. ``
+immediately followed by the sentence
+``Never search from `/` or the home folder (`find`, `fd`, `rg`, `grep -r`): search the working folder; a plugin's root is named in its `Skill` and `Plugin` results.``
 It MUST contain the sentence
 `Do not start processes with & or nohup: use background: true.`
 It MUST also contain the sentence

@@ -69,6 +69,11 @@ function textOf(result: ToolResult): string {
 /** The Plugin tool's execute ignores its ExtensionToolContext; the surface still requires one. */
 const noCtx = undefined as unknown as ExtensionToolContext;
 
+/** The root line after a successful file read (specs/plugin-tool.md#execution-contract). */
+function rootLine(root: string): string {
+  return `\n\nPlugin root: ${root} (scripts run with Script plugin + path)`;
+}
+
 async function call(
   fixture: Fixture,
   params: { plugin: string; path: string; args?: string },
@@ -128,7 +133,7 @@ test("reads a resource of a plugin a configuration layer declares after boot", a
     await withConfigHome(home, async () => {
       const read = await call(fixture, { plugin: "late", path: "commands/a.md" });
       assert.equal(read.isError, undefined, textOf(read));
-      assert.equal(textOf(read), "late command body");
+      assert.equal(textOf(read), "late command body" + rootLine(lateRoot));
       assert.ok(
         reported.some((diagnostic) => diagnostic.message.includes("lateKey")),
         `the read's diagnostics are reported: ${JSON.stringify(reported)}`,
@@ -247,11 +252,14 @@ test("the file is read fresh on every call: edits between calls are visible", as
     mkdirSync(join(root, "commands"));
     const file = join(root, "commands", "note.md");
     writeFileSync(file, "v1");
-    assert.equal(textOf(await call(fixture, { plugin: "alpha", path: "commands/note.md" })), "v1");
+    assert.equal(
+      textOf(await call(fixture, { plugin: "alpha", path: "commands/note.md" })),
+      "v1" + rootLine(root),
+    );
     writeFileSync(file, "v2 written after the first call");
     assert.equal(
       textOf(await call(fixture, { plugin: "alpha", path: "commands/note.md" })),
-      "v2 written after the first call",
+      "v2 written after the first call" + rootLine(root),
     );
   } finally {
     fixture.cleanup();
@@ -270,15 +278,15 @@ test("reads succeed under each of commands/, agents/, and skills/", async () => 
     writeFileSync(join(root, "skills", "s", "SKILL.md"), "skill body");
     assert.equal(
       textOf(await call(fixture, { plugin: "alpha", path: "commands/c.md" })),
-      "command body",
+      "command body" + rootLine(root),
     );
     assert.equal(
       textOf(await call(fixture, { plugin: "alpha", path: "agents/a.md" })),
-      "agent body",
+      "agent body" + rootLine(root),
     );
     assert.equal(
       textOf(await call(fixture, { plugin: "alpha", path: "skills/s/SKILL.md" })),
-      "skill body",
+      "skill body" + rootLine(root),
     );
   } finally {
     fixture.cleanup();
@@ -296,7 +304,7 @@ test("omitted args return the file text verbatim, frontmatter included, with no 
     writeFileSync(file, text);
     const result = await call(fixture, { plugin: "alpha", path: "commands/raw.md" });
     assert.equal(result.isError, undefined);
-    assert.equal(textOf(result), text);
+    assert.equal(textOf(result), text + rootLine(root));
   } finally {
     fixture.cleanup();
   }
@@ -310,11 +318,11 @@ test("present args substitute per the token table; empty args substitute empties
     writeFileSync(join(root, "commands", "sub.md"), "Hello $1 and $ARGUMENTS");
     assert.equal(
       textOf(await call(fixture, { plugin: "alpha", path: "commands/sub.md", args: "a b" })),
-      "Hello a and a b",
+      "Hello a and a b" + rootLine(root),
     );
     assert.equal(
       textOf(await call(fixture, { plugin: "alpha", path: "commands/sub.md", args: "" })),
-      "Hello  and ",
+      "Hello  and " + rootLine(root),
     );
   } finally {
     fixture.cleanup();
@@ -332,7 +340,7 @@ test("present args: only $ARGUMENTS and $N substitute; $0, $@ and ${@:...} stay 
     );
     assert.equal(
       textOf(await call(fixture, { plugin: "alpha", path: "commands/forms.md", args: "x y" })),
-      "a=x b=$@ c=${@:1} d=${@:2:1} e=$0 f=x yX g=\n",
+      "a=x b=$@ c=${@:1} d=${@:2:1} e=$0 f=x yX g=\n" + rootLine(root),
     );
   } finally {
     fixture.cleanup();
@@ -352,6 +360,7 @@ test("a plugin skill file is served from the boot snapshot by Skill and read fre
       description: "d",
       body: "snapshot body\n",
       source: file,
+      pluginRoot: root,
     };
     const boot = {
       pluginIndex: new Map([["alpha", fixture.entry("alpha")]]),
@@ -365,7 +374,7 @@ test("a plugin skill file is served from the boot snapshot by Skill and read fre
     writeFileSync(file, "---\nname: s\ndescription: d\n---\n\nfresh body\n");
     assert.equal(
       textOf(await skillTool.execute("c", { name: "alpha:s" }, undefined, undefined, noCtx)),
-      "snapshot body\n",
+      "snapshot body\n" + rootLine(root),
       "Skill serves the boot snapshot",
     );
     assert.equal(
@@ -378,7 +387,7 @@ test("a plugin skill file is served from the boot snapshot by Skill and read fre
           noCtx,
         ),
       ),
-      "---\nname: s\ndescription: d\n---\n\nfresh body\n",
+      "---\nname: s\ndescription: d\n---\n\nfresh body\n" + rootLine(root),
       "Plugin reads the file fresh (specs/plugin.md#plugin-catalog)",
     );
   } finally {
@@ -483,7 +492,7 @@ test("path: references/ resources must be Markdown; non-.md shapes fail like oth
     }
     assert.equal(
       textOf(await call(fixture, { plugin: "alpha", path: "skills/s/references/b.md" })),
-      "markdown reference",
+      "markdown reference" + rootLine(root),
       "a .md reference is a valid resource",
     );
     const absent = await call(fixture, { plugin: "alpha", path: "skills/s/references/absent.md" });
@@ -560,7 +569,7 @@ test("the plugin README is a readable path: read fresh, verbatim, never substitu
     writeFileSync(join(root, "commands", "README.md"), "command body\n");
     assert.equal(
       textOf(await call(fixture, { plugin: "alpha", path: "commands/README.md" })),
-      "command body\n",
+      "command body\n" + rootLine(root),
     );
     rmSync(join(root, "README.md"));
     assert.equal((await call(fixture, { plugin: "alpha", path: "README.md" })).isError, true);
@@ -588,6 +597,59 @@ test("path: a README.md symlinked outside the plugin root escapes its root", asy
     assert.match(textOf(result), /escapes its root/);
   } finally {
     rmSync(outside, { recursive: true, force: true });
+    fixture.cleanup();
+  }
+});
+
+// specs/skill-tool.md#execution-contract: a plugin skill's reference names the plugin root; a
+// standalone skill names none.
+test("Skill: a plugin skill's reference names the plugin root; a standalone skill names none", async () => {
+  const fixture = makeFixture(["alpha"]);
+  try {
+    const root = fixture.entry("alpha").root;
+    const refDir = join(root, "skills", "s", "references");
+    mkdirSync(refDir, { recursive: true });
+    writeFileSync(join(refDir, "ref.md"), "reference text\n");
+    const plugged: SkillEntry = {
+      name: "alpha:s",
+      description: "d",
+      body: "body\n",
+      source: join(root, "skills", "s", "SKILL.md"),
+      referencesDir: refDir,
+      pluginRoot: root,
+    };
+    const standalone: SkillEntry = {
+      name: "solo",
+      description: "d",
+      body: "solo body\n",
+      source: join(fixture.root, "solo", "SKILL.md"),
+    };
+    const boot = {
+      pluginIndex: new Map([["alpha", fixture.entry("alpha")]]),
+      skills: [plugged, standalone],
+      skillIndex: new Map([
+        [plugged.name, plugged],
+        [standalone.name, standalone],
+      ]),
+    } as unknown as BootSnapshot;
+    const skillTool = makeSkillTool(boot);
+    assert.equal(
+      textOf(
+        await skillTool.execute(
+          "c",
+          { name: "alpha:s", reference: "ref" },
+          undefined,
+          undefined,
+          noCtx,
+        ),
+      ),
+      "reference text\n" + rootLine(root),
+    );
+    assert.equal(
+      textOf(await skillTool.execute("c", { name: "solo" }, undefined, undefined, noCtx)),
+      "solo body\n",
+    );
+  } finally {
     fixture.cleanup();
   }
 });

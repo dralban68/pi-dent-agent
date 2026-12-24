@@ -628,7 +628,14 @@ function loadSkillReference(name: string, skill: SkillEntry, reference: string):
       `skill "${name}": failed to read reference "${reference}": ${code ?? errorMessage(error)}`,
     );
   }
-  return { content: [{ type: "text", text: body }], details: {} };
+  return { content: [{ type: "text", text: withPluginRoot(body, skill.pluginRoot) }], details: {} };
+}
+
+// specs/skill-tool.md#execution-contract and specs/plugin-tool.md#execution-contract: one line
+// after the text, a blank line apart; no root, no line.
+function withPluginRoot(text: string, root: string | undefined): string {
+  if (root === undefined) return text;
+  return `${text}\n\nPlugin root: ${root} (scripts run with Script plugin + path)`;
 }
 
 export const sessionParameterSchema = Type.Object({}, { additionalProperties: false });
@@ -764,7 +771,10 @@ export function makeSkillTool(boot: BootSnapshot) {
         );
       }
       if (params.reference === undefined) {
-        return { content: [{ type: "text", text: skill.body }], details: {} };
+        return {
+          content: [{ type: "text", text: withPluginRoot(skill.body, skill.pluginRoot) }],
+          details: {},
+        };
       }
       return loadSkillReference(name, skill, params.reference);
     },
@@ -808,6 +818,7 @@ export function makePluginTool(catalog: LivePluginCatalog) {
       // README.md is documentation, never substituted (specs/plugin-tool.md#execution-contract).
       if (typeof params.args === "string" && path !== "README.md")
         text = substituteArgs(text, params.args);
+      if (path !== "README.md") text = withPluginRoot(text, plugin.root);
       return { content: [{ type: "text", text }], details: {} };
     },
   });
