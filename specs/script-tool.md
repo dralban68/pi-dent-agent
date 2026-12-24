@@ -326,7 +326,7 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   has accepted its arguments and the source shape, and before the remaining checks of [validation](#validation),
   `label` set to `description` when [parameter schema](#parameter-schema) does not treat it as absent, else to `path` when
   [parameter schema](#parameter-schema) does not treat it as absent, else to the first line of `code` with its leading white
-  space, line breaks included, removed, cut to 80 characters (no marker); task lifetime, cohort,
+  space, line breaks included, removed, cut to 500 characters (no marker); task lifetime, cohort,
   and completion notification follow [task-registry.md](task-registry.md). The label MUST NOT be
   empty: the source-shape rejection of [validation](#validation) guarantees a present `path` or a `code` with a
   non-white-space first character. The registration sets the row's `code`

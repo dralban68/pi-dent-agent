@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { defineTool, keyHint } from "@earendil-works/pi-coding-agent";
-import { Text, TruncatedText } from "@earendil-works/pi-tui";
+import { Text, TruncatedText, truncateToWidth } from "@earendil-works/pi-tui";
 import type { BootSnapshot, DispatchFn, ToolResult, UpdateCallback } from "./engine.ts";
 import type { HostSession } from "./host.ts";
 import { type SessionKind, sessionKindForMain } from "./session-kind.ts";
@@ -586,16 +586,24 @@ export function makeTaskTool(view: TaskToolView) {
       }
       return action === "read" ? taskRead(registry, row) : taskKill(registry, row);
     },
+    // specs/task-tool.md#rendering
     renderResult(result: ToolResult, options, theme) {
       const first = result.content[0];
       const lines = shortenSessionDir(first?.type === "text" ? first.text : "").split("\n");
-      const shown = options.expanded ? lines : lines.slice(0, 10);
-      const remaining = lines.length - shown.length;
-      let text = shown.map((line) => theme.fg("toolOutput", line)).join("\n");
-      if (remaining > 0) {
-        text += `${theme.fg("muted", `\n... (${remaining} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+      if (options.expanded) {
+        return new Text(lines.map((line) => theme.fg("toolOutput", line)).join("\n"), 0, 0);
       }
-      return new Text(text, 0, 0);
+      const remaining = lines.length - 10;
+      const rows = lines.slice(0, 10).map((line) => theme.fg("toolOutput", line));
+      if (remaining > 0) {
+        rows.push(
+          `${theme.fg("muted", `... (${remaining} more lines,`)} ${keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`,
+        );
+      }
+      return {
+        render: (width: number) => rows.map((row) => truncateToWidth(row, width)),
+        invalidate: () => {},
+      };
     },
   });
 }

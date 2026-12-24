@@ -272,9 +272,9 @@ export class ProgressLines {
   }
 }
 
-/** The label fallback of specs/bash-tool.md#timeout-delivery: the first line of `text` without leading white space, 80 characters. */
+/** The label fallback of specs/bash-tool.md#timeout-delivery: the first line of `text` without leading white space, 500 characters. */
 export function labelFallback(text: string): string {
-  return firstLine(text.trimStart(), 80);
+  return firstLine(text.trimStart(), 500);
 }
 
 /** A pre-start rejection (specs/bash-tool.md#timeout-delivery): the row is consumed and settles `failed`. */

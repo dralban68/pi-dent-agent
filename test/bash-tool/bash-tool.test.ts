@@ -441,15 +441,15 @@ test("cwd: a relative value resolves against the session cwd", async () => {
   }
 });
 
-test("label: description, else the command's first non-blank line without leading white space, cut to 80", async () => {
+test("label: description, else the command's first non-blank line without leading white space, cut to 500", async () => {
   const f = makeFixture();
   try {
     await call(f, { command: "true", description: "my label" });
-    await call(f, { command: `\n\n   echo ${"x".repeat(200)}` });
+    await call(f, { command: `\n\n   echo ${"x".repeat(600)}` });
     const rows = f.registry.list();
     assert.equal(at(rows, 0).label, "my label");
-    assert.equal(at(rows, 1).label, `echo ${"x".repeat(75)}`.slice(0, 80));
-    assert.equal(at(rows, 1).label.length, 80);
+    assert.equal(at(rows, 1).label, `echo ${"x".repeat(600)}`.slice(0, 500));
+    assert.equal(at(rows, 1).label.length, 500);
   } finally {
     f.cleanup();
   }

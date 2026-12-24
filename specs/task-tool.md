@@ -158,6 +158,18 @@ wait that is not an error MUST carry `details` `{ action: "wait", taskId, status
 - A tool-call signal that aborts the call ends the wait; the call returns the host's abort
   result, and the row is left as a deadline expiry leaves it.
 
+### 2.5 Rendering {#rendering}
+
+- The collapsed view of the result shows the first 10 lines of the result text, split at line feeds,
+  after the agent-directory substitution of [agent-tool.md, child session](agent-tool.md#child-session).
+  Each shown line is one terminal line: it is truncated to the terminal width at render time, with
+  `truncateToWidth` of `@earendil-works/pi-tui`, and so fills the width without wrapping. When the
+  text has more lines, the line `... (<n> more lines, ctrl+o to expand)` follows them in the same
+  colours, `<n>` being the count of lines not shown, also truncated to the width.
+- The expanded view shows every line, wrapped to the terminal width.
+- The width truncation of the collapsed view changes only what is drawn; the text returned to the
+  model is not truncated by width.
+
 ## 3. Specification gaps {#gaps}
 
 - A `wait` whose result cannot be built once the task settles answers an uncoded tool error with
@@ -168,6 +180,7 @@ wait that is not an error MUST carry `details` `{ action: "wait", taskId, status
 - The error text returned for the tool errors of [tool registration surface](#registration) is
   unspecified, as are the `details` of the result the abort of [`wait`](#wait) returns.
 - The `renderResult` output other than the agent-directory substitution of
-  [agent-tool.md, child session](agent-tool.md#child-session), is unspecified.
+  [agent-tool.md, child session](agent-tool.md#child-session) and the rendering of
+  [rendering](#rendering), is unspecified.
 - The wait deadline of [`wait`](#wait) uses a host timer; delays in servicing it, and in waking the
   call after the row stops running, have no specified upper bound.

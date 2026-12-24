@@ -250,7 +250,7 @@ checked in this order, the first failure reported:
 - Except where [task.md, task kinds](task.md#task-kinds) registers no row, every call registers one task
   row (`kind: "bash"`) after the host has accepted its arguments and before the checks of
   [validation](#validation), `label` set to `description` when [parameter schema](#parameter-schema) does not treat it as absent, else to the
-  first line of `command` with its leading white space, line breaks included, removed, cut to 80
+  first line of `command` with its leading white space, line breaks included, removed, cut to 500
   characters (no marker), and `command` set to the call's `command`, unchanged
   ([task-registry.md, task row](task-registry.md#task-row)); task lifetime, cohort, and completion
   notification follow [task-registry.md](task-registry.md). The row's cancellation handler is
