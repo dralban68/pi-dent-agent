@@ -177,7 +177,7 @@ variable, or configuration key sets it.
 > order of the table's values, so a lowered set takes the paths of the real one in the same
 > combinations.
 
-### 1.5 Compaction summary line {#summary-line}
+### 1.5 Search line in compaction summaries {#summary-line}
 
 When a main session or a child session ([agent-tool.md, child session](agent-tool.md#child-session))
 sends its conversation to the model for the next assistant response, the conversation holds the
