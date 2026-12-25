@@ -62,6 +62,7 @@ import { DEFAULT_TOOLS_ALLOW } from "./lib/script-tool-types.ts";
 import { makeBashTool } from "./lib/bash-tool.ts";
 import { contextTrusted, readBashSettings, settingsFor } from "./lib/settings.ts";
 import { makeSearchTool, searchRuntime } from "./lib/search-tool.ts";
+import { registerSummaryLine } from "./lib/summary-line.ts";
 import { makeMarkdownTool, markdownRuntime } from "pi-dent-markdown";
 import { pruneSessionIndex } from "./lib/session-index.ts";
 import { USAGE_STATUS_KEY, UsageTally } from "./lib/usage.ts";
@@ -711,6 +712,7 @@ export default function (pi: ExtensionAPI) {
     guidanceCtl.sessionStart(ctx);
   });
   enforceMainDisabledTools(pi, boot.config, disabledTools.names);
+  registerSummaryLine(pi);
 
   pi.on("session_compact", async (_event, ctx) => {
     // specs/task-ledger.md#session-row-writes: a compaction summary rewrites the ledger session row; the host

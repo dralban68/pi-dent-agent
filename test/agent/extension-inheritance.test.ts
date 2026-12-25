@@ -274,6 +274,7 @@ interface HostOptions {
   /** The complete tool inventory; a function serves the freeze and query tests. */
   allTools?: readonly HostToolInfo[] | (() => readonly HostToolInfo[]) | undefined;
   activeTools?: readonly string[] | undefined;
+  compaction?: HostSession["compaction"];
   notify?: ((message: string) => void) | undefined;
   /** The warning channel; defaults to `notify` so a test that only counts messages keeps working. */
   warn?: ((message: string) => void) | undefined;
@@ -293,7 +294,7 @@ function makeHost(root: string, sessionFile: string, options: HostOptions = {}):
     inventory: () => [model],
     configuredModels: () => [model],
     contextWindow: () => 100000,
-    compaction: () => undefined,
+    compaction: options.compaction ?? (() => undefined),
     notify: options.notify ?? (() => {}),
     warn: options.warn ?? options.notify ?? (() => {}),
   };
@@ -1425,4 +1426,40 @@ export default function (pi) {
     !systemPrompts.join("\n").includes("LEAKED_SKILL_DESCRIPTION"),
     "the child's skill catalog stays the plan's",
   );
+});
+
+// specs/search-tool.md#summary-line
+test("a child session's compaction summary ends with the search line, which its session file omits", async () => {
+  const root = newRoot();
+  const summaries: string[] = [];
+  const answer: Parameters<typeof faux.setResponses>[0][number] = (context) => {
+    const sent = JSON.stringify(context.messages);
+    if (!sent.includes("was compacted into the following summary")) {
+      return fauxAssistantMessage("CHECKPOINT");
+    }
+    summaries.push(sent);
+    return fauxAssistantMessage("done");
+  };
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("read", { path: "/nonexistent/a" })], {
+      stopReason: "toolUse",
+    }),
+    ...Array.from({ length: 6 }, () => answer),
+  ]);
+  const result = await dispatchWith(root, {
+    activeTools: ["Agent", "SessionSearch", "read"],
+    compaction: () => ({
+      enabled: true,
+      reserveTokens: model.contextWindow - 10,
+      keepRecentTokens: 1,
+    }),
+  });
+  assert.equal(result.isError, undefined, textOf(result));
+  const line = "Earlier messages and tool results are hidden, not lost.";
+  assert.ok(summaries.length > 0, "a request carried the compaction summary");
+  for (const sent of summaries) assert.equal(sent.split(line).length, 2, sent);
+  const details = result.details as { results?: { sessionPath?: string | undefined }[] };
+  const stored = readFileSync(must(details.results?.[0]?.sessionPath), "utf8");
+  assert.ok(stored.includes('"type":"compaction"'), "the child compacted");
+  assert.equal(stored.includes(line), false);
 });

@@ -184,6 +184,40 @@ test("SessionSearch is registered for the main session with its label and parame
   }
 });
 
+// specs/search-tool.md#summary-line
+test("a main session's compaction summary ends with the search line only while SessionSearch is active", async () => {
+  const sandbox = makeSandbox();
+  try {
+    const stub = makeStubPi();
+    let active = ["read", "SessionSearch"];
+    stub.pi.getActiveTools = () => active;
+    await factory(stub.pi);
+    const user = { role: "user", content: "next", timestamp: 2 };
+    const summary = { role: "compactionSummary", summary: "S", tokensBefore: 9, timestamp: 1 };
+    const request = async (messages: unknown[]): Promise<unknown> => {
+      let current = messages;
+      for (const handler of stub.handlers.get("context") ?? []) {
+        const result = (await handler({ type: "context", messages: current })) as
+          | { messages?: unknown[] }
+          | undefined;
+        current = result?.messages ?? current;
+      }
+      return current;
+    };
+    const line =
+      "Earlier messages and tool results are hidden, not lost. Before you say a detail is unknown, guess it, or redo work, look it up with `SessionSearch` `find`, then `get`.";
+    assert.deepEqual(await request([summary, user]), [
+      { ...summary, summary: `S\n\n${line}` },
+      user,
+    ]);
+    assert.deepEqual(await request([user]), [user]);
+    active = ["read"];
+    assert.deepEqual(await request([summary, user]), [summary, user]);
+  } finally {
+    sandbox.restore();
+  }
+});
+
 test("a child session binds SessionSearch when the tool cap includes it, and carries its notes line", () => {
   const tool = makeSearchTool({
     runtime: searchRuntime({ zone: "UTC" }),

@@ -2,6 +2,7 @@ import { dirname, isAbsolute, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type AgentSession,
+  type ExtensionAPI,
   type InlineExtension,
   type ToolDefinition,
   createCodemodeExtension,
@@ -163,6 +164,20 @@ export function capActiveTools(
       .map((tool) => tool.name),
   );
   return cap.filter((name) => declarable.has(name));
+}
+
+/** specs/agent-tool.md#tools */
+export function capFirstRunTools(pi: ExtensionAPI, cap: () => readonly string[] | undefined): void {
+  let firstRun = true;
+  pi.on("before_agent_start", (event) => {
+    if (!firstRun) return;
+    firstRun = false;
+    const resolved = cap();
+    if (resolved === undefined) throw new Error("effective tool cap not resolved");
+    const tools = capActiveTools(resolved, pi.getAllTools());
+    pi.setActiveTools(tools);
+    event.systemPromptOptions.selectedTools = tools;
+  });
 }
 
 /** specs/agent-tool.md#tools */

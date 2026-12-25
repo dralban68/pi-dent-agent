@@ -115,6 +115,7 @@ import {
   resumeRunLevel,
 } from "./settings.ts";
 import { makeSearchTool, searchRuntime } from "./search-tool.ts";
+import { registerSummaryLine } from "./summary-line.ts";
 import { makeMarkdownTool, markdownRuntime } from "pi-dent-markdown";
 import { readLocalZone } from "./billing-text.ts";
 import type { AgentToolParams } from "./tools.ts";
@@ -137,6 +138,7 @@ import {
   MCP_RESOURCE_TOOL_NAMES,
   availableInheritedTools,
   capActiveTools,
+  capFirstRunTools,
   childLoadedToolNames,
   defaultBuiltinExtensions,
   droppedResourceOverrides,
@@ -1774,6 +1776,7 @@ export class DispatchEngine {
           ...(this.deps.builtinExtensions ?? defaultBuiltinExtensions()),
           // specs/script-tool.md#timeout-delivery
           (pi) => registerReadErrorHint(pi, () => childDir),
+          registerSummaryLine,
           // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers).
           ...(pluginMcpPlan.register
             ? [
@@ -1785,17 +1788,7 @@ export class DispatchEngine {
           // specs/config-file.md#disabled-tools
           childDisabledTools(this.boot.config).enforce,
           // specs/agent-tool.md#tools
-          (pi) => {
-            let firstRun = true;
-            pi.on("before_agent_start", (event) => {
-              if (!firstRun) return;
-              firstRun = false;
-              if (childCap === undefined) throw new Error("effective tool cap not resolved");
-              const tools = capActiveTools(childCap, pi.getAllTools());
-              pi.setActiveTools(tools);
-              event.systemPromptOptions.selectedTools = tools;
-            });
-          },
+          (pi) => capFirstRunTools(pi, () => childCap),
           providerResponseObserver(this.responseBus, plan.model.provider),
         ],
         // specs/agent-tool.md#tools and specs/agent-tool.md#skills

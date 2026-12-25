@@ -177,6 +177,23 @@ variable, or configuration key sets it.
 > order of the table's values, so a lowered set takes the paths of the real one in the same
 > combinations.
 
+### 1.5 Compaction summary line {#summary-line}
+
+In every model request of a main session and of an `Agent` child session that carries the host's
+compaction summary while `SessionSearch` is among the session's active tools, the summary's text
+MUST end with a line feed, an empty line, and this line, once:
+
+```text
+Earlier messages and tool results are hidden, not lost. Before you say a detail is unknown, guess it, or redo work, look it up with `SessionSearch` `find`, then `get`.
+```
+
+This holds whichever compactor wrote the summary and whenever it was written. The line MUST NOT be
+written to the session file, and no other message of the request changes. A session without an
+active `SessionSearch` sends the summary as the host built it.
+
+> Note (non-normative): the line is added per request, so the host's next compaction does not read
+> it back as part of the previous summary.
+
 ## 2. Scope {#scope}
 
 ### 2.1 Reach and session resolution {#reach}
