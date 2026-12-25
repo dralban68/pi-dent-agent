@@ -1455,9 +1455,13 @@ test("a child session's compaction summary ends with the search line, which its 
     }),
   });
   assert.equal(result.isError, undefined, textOf(result));
-  const line = "Earlier messages and tool results are hidden, not lost.";
+  const line =
+    "Earlier messages and tool results are hidden, not lost. Before you say a detail is unknown, guess it, or redo work, look it up with `SessionSearch` `find`, then `get`.";
   assert.ok(summaries.length > 0, "a request carried the compaction summary");
-  for (const sent of summaries) assert.equal(sent.split(line).length, 2, sent);
+  for (const sent of summaries) {
+    assert.equal(sent.split(line).length, 2, sent);
+    assert.ok(sent.includes(JSON.stringify(`\n\n${line}\n</summary>`).slice(1, -1)), sent);
+  }
   const details = result.details as { results?: { sessionPath?: string | undefined }[] };
   const stored = readFileSync(must(details.results?.[0]?.sessionPath), "utf8");
   assert.ok(stored.includes('"type":"compaction"'), "the child compacted");

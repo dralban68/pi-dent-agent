@@ -179,20 +179,21 @@ variable, or configuration key sets it.
 
 ### 1.5 Compaction summary line {#summary-line}
 
-In every model request of a main session and of an `Agent` child session that carries the host's
-compaction summary while `SessionSearch` is among the session's active tools, the summary's text
-MUST end with a line feed, an empty line, and this line, once:
+When a main session or a child session ([agent-tool.md, child session](agent-tool.md#child-session))
+sends its conversation to the model for the next assistant response, the conversation holds the
+host's compaction summary message, and `SessionSearch` is among the session's active tools, the
+summary's text MUST end with this line. The line MUST follow the summary after two line feeds,
+unless the summary already ends with the line; then the summary is sent unchanged.
 
 ```text
 Earlier messages and tool results are hidden, not lost. Before you say a detail is unknown, guess it, or redo work, look it up with `SessionSearch` `find`, then `get`.
 ```
 
-This holds whichever compactor wrote the summary and whenever it was written. The line MUST NOT be
-written to the session file, and no other message of the request changes. A session without an
-active `SessionSearch` sends the summary as the host built it.
-
-> Note (non-normative): the line is added per request, so the host's next compaction does not read
-> it back as part of the previous summary.
+This holds whichever compactor wrote the summary and whenever it was written. Adding the line MUST
+NOT write it to the session file, and MUST NOT change, move, or merge any other message of the
+request, system messages included. A session without an active `SessionSearch` sends the summary as
+the host built it. The host's own request that writes a summary is not such a request and MUST NOT
+gain the line.
 
 ## 2. Scope {#scope}
 

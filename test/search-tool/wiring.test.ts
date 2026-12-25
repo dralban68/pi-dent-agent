@@ -9,7 +9,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { DatabaseSync } from "node:sqlite";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import {
+  createExtensionRuntime,
+  type ExtensionAPI,
+  type ExtensionContext,
+  ExtensionRunner,
+  SessionManager,
+} from "@earendil-works/pi-coding-agent";
 import { effectiveToolCap } from "../../lib/engine.ts";
 import { sessionNotes } from "../../lib/agent/session-notes.ts";
 import { makeSearchTool, searchRuntime } from "../../lib/search-tool.ts";
@@ -194,25 +200,34 @@ test("a main session's compaction summary ends with the search line only while S
     await factory(stub.pi);
     const user = { role: "user", content: "next", timestamp: 2 };
     const summary = { role: "compactionSummary", summary: "S", tokensBefore: 9, timestamp: 1 };
-    const request = async (messages: unknown[]): Promise<unknown> => {
-      let current = messages;
-      for (const handler of stub.handlers.get("context") ?? []) {
-        const result = (await handler({ type: "context", messages: current })) as
-          | { messages?: unknown[] }
-          | undefined;
-        current = result?.messages ?? current;
-      }
-      return current;
-    };
+    const runner = new ExtensionRunner(
+      [{ path: "pi-dent", handlers: stub.handlers }] as never,
+      createExtensionRuntime(),
+      sandbox.project,
+      SessionManager.inMemory(),
+      {} as never,
+    );
+    const errors: unknown[] = [];
+    runner.onError((error) => errors.push(error));
+    const request = async (messages: unknown[]): Promise<unknown> =>
+      runner.emitContext(messages as never);
     const line =
       "Earlier messages and tool results are hidden, not lost. Before you say a detail is unknown, guess it, or redo work, look it up with `SessionSearch` `find`, then `get`.";
-    assert.deepEqual(await request([summary, user]), [
-      { ...summary, summary: `S\n\n${line}` },
-      user,
-    ]);
+    const ended = { ...summary, summary: `S\n\n${line}` };
+    assert.deepEqual(await request([summary, user]), [ended, user]);
+    assert.equal(summary.summary, "S", "the session's own message is untouched");
+    assert.deepEqual(await request([ended, user]), [ended, user], "the line is not repeated");
+    const prompt = { role: "system", content: "prompt", timestamp: 0 };
+    const update = { role: "system", content: "update", timestamp: 3 };
+    assert.deepEqual(
+      await request([prompt, summary, user, update]),
+      [prompt, ended, user, update],
+      "system messages keep their place",
+    );
     assert.deepEqual(await request([user]), [user]);
     active = ["read"];
     assert.deepEqual(await request([summary, user]), [summary, user]);
+    assert.deepEqual(errors, []);
   } finally {
     sandbox.restore();
   }
