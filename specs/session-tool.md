@@ -120,13 +120,15 @@ in the running session without being saved is not reported.
   matches, the list is `[]`, for which the host itself applies no scope.
 - It is independent of model guidance: it can hold models that `models` omits.
 
-A settings file that cannot be read or parsed contributes no value, and a value that is not a list
-of strings counts as absent. `Session` MUST report each in the text content, one line each, the
-unreadable files first:
+A settings file that cannot be read or parsed contributes no value. When the value left after the
+project's replaces the global one is not a list of strings, or the host's pattern resolution fails,
+`enabledModels` MUST be `null`. `Session` MUST report each of these in the text content, one line
+each, the unreadable files first, every run of white space in a line written as one space:
 
 ```text
 enabledModels: settings not read: <file>: <error>
 enabledModels: ignored: not a list of strings
+enabledModels: not resolved: <error>
 ```
 
 ## 3. Session kind {#session-kind}

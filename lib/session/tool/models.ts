@@ -20,6 +20,7 @@ import {
 } from "../../model-string.ts";
 import { VIRTUAL_MODEL_API, checkProviderCredentials } from "../../credentials.ts";
 import { readSettings } from "../../settings.ts";
+import { errorMessage } from "../../util.ts";
 
 interface ReachableModels {
   boot: BootSnapshot;
@@ -100,25 +101,32 @@ async function enabledModelsReport(
   { cwd, projectTrusted }: ReachableModels,
 ) {
   const warnings: string[] = [];
+  const warn = (text: string) =>
+    warnings.push(`enabledModels: ${text}`.replaceAll(/\s+/g, " ").trimEnd());
   const settings = readSettings(
     cwd,
     projectTrusted,
-    (message) => warnings.push(`enabledModels: settings not read: ${message}`),
+    (message) => warn(`settings not read: ${message}`),
     new Set(),
   );
   const patterns: unknown = settings.getEnabledModels();
   const isList =
     Array.isArray(patterns) && patterns.every((pattern) => typeof pattern === "string");
   if (patterns !== undefined && !isList) {
-    warnings.push("enabledModels: ignored: not a list of strings");
+    warn("ignored: not a list of strings");
   }
   const source = { getAvailable: () => Promise.resolve(available) };
   if (!isList || patterns.length === 0 || !isScopeSource(source)) {
     return { enabledModels: null, lines: [], warnings };
   }
-  const { scopedModels } = await resolveModelScopeWithDiagnostics(patterns, source);
-  const enabledModels = scopedModels.map(({ model }) => `${model.provider}/${model.id}`);
-  return { enabledModels, lines: ["enabledModels:", ...enabledModels], warnings };
+  try {
+    const { scopedModels } = await resolveModelScopeWithDiagnostics(patterns, source);
+    const enabledModels = scopedModels.map(({ model }) => `${model.provider}/${model.id}`);
+    return { enabledModels, lines: ["enabledModels:", ...enabledModels], warnings };
+  } catch (error) {
+    warn(`not resolved: ${errorMessage(error)}`);
+    return { enabledModels: null, lines: [], warnings };
+  }
 }
 
 export async function reportSessionModels(

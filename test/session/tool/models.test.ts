@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import "../../support/isolate-agent-dir.ts";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { agentDir } from "../../support/isolate-agent-dir.ts";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -65,13 +65,14 @@ async function sessionFixture(t: TestContext) {
   const ctx = {
     modelRegistry: registry,
     cwd: root,
+    isProjectTrusted: () => true,
     model,
     sessionManager: { getSessionId: () => "session", getSessionFile: () => undefined },
   };
   const tool = makeSessionTool({ boot, hostProvider: () => undefined });
   const run = (): Promise<ToolResult> =>
     Reflect.apply(tool.execute, tool, ["call", {}, undefined, undefined, ctx]);
-  return { registry, run };
+  return { registry, root, run };
 }
 
 // specs/session-tool.md#result
@@ -123,3 +124,30 @@ for (const hasMissing of [true, false]) {
     );
   });
 }
+
+// specs/session-tool.md#result
+test("Session places enabled models before the credential lines and settings warnings after", async (t) => {
+  const { root, registry, run } = await sessionFixture(t);
+  const listed = must(registry.find("unused", "model"));
+  t.mock.method(registry, "getAvailable", () => [listed]);
+  const globalFile = join(agentDir, "settings.json");
+  t.after(() => rmSync(globalFile, { force: true }));
+  writeFileSync(globalFile, JSON.stringify({ enabledModels: ["unused/*"] }));
+  mkdirSync(join(root, ".pi"));
+  writeFileSync(join(root, ".pi", "settings.json"), "{ broken");
+  const first = (await run()).content[0];
+  assert.equal(first?.type, "text");
+  const lines = first.text.split("\n");
+  const block = lines.slice(lines.indexOf("models:"), lines.indexOf("modelClasses:"));
+  assert.match(block.pop() ?? "", /^enabledModels: settings not read: .*settings\.json: /);
+  assert.deepEqual(block, [
+    "models:",
+    "unused/model",
+    "enabledModels:",
+    "unused/model",
+    "unconfiguredProviders:",
+    "a-agent (provider-not-configured)",
+    "m-class (provider-not-configured)",
+    "z-self (provider-not-configured)",
+  ]);
+});

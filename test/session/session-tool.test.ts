@@ -500,10 +500,35 @@ test("Session enabledModels: independent of model guidance, and read on each cal
 });
 
 test("Session enabledModels: an unreadable file and a wrong type are reported in the text", async (t) => {
-  const broken = await settingsFixture(t, { global: "{ not json" })();
+  const broken = await settingsFixture(t, {
+    global: '{\n  "enabledModels": [\n    "a/haiku",\n  ],\n  "theme": "dark"\n}\n',
+  })();
   assert.equal(broken.details.enabledModels, null);
-  assert.match(broken.text, /^enabledModels: settings not read: .*settings\.json: .+$/m);
+  assert.match(
+    broken.text,
+    /^enabledModels: settings not read: .*settings\.json: .+ is not valid JSON\nmodelClasses:$/m,
+  );
   const wrong = await settingsFixture(t, { global: '{ "enabledModels": "a/haiku" }' })();
   assert.equal(wrong.details.enabledModels, null);
   assert.match(wrong.text, /^enabledModels: ignored: not a list of strings$/m);
+});
+
+test("Session enabledModels: a failed resolution is reported, and the call still succeeds", async (t) => {
+  // The host's glob matcher refuses a pattern longer than 65536 characters.
+  const { details, text } = await settingsFixture(t, {
+    global: enabled("*".padEnd(70_000, "x")),
+  })();
+  assert.equal(details.enabledModels, null);
+  assert.deepEqual(details.models, ["a/haiku", "a/sonnet-1", "b/sonnet-2"]);
+  assert.match(text, /^enabledModels: not resolved: .+\nmodelClasses:$/m);
+});
+
+test("Session enabledModels: a trusted project's wrong type does not fall back to the global list", async (t) => {
+  const call = settingsFixture(t, {
+    global: enabled("a/haiku"),
+    project: '{ "enabledModels": "b/*" }',
+  });
+  const { details, text } = await call(true);
+  assert.equal(details.enabledModels, null);
+  assert.match(text, /^enabledModels: ignored: not a list of strings$/m);
 });
