@@ -5,6 +5,7 @@ import type { BootSnapshot } from "./engine.ts";
 import { renderPluginCommand } from "./plugins.ts";
 import { EndpointIdleReads, notifyEndpoint } from "./fleet-endpoint.ts";
 import { isPluginAddress } from "./fleet-plugin.ts";
+import { integerColumn } from "./fleet-columns.ts";
 import { formatEnvelope, PluginInboxStore } from "./fleet-inbox.ts";
 import { sessionStorePath } from "./session-index.ts";
 import {
@@ -125,12 +126,6 @@ const STORE_SCHEMA = `
 		deliver_text TEXT
 	);
 `;
-
-function integerColumn(row: Record<string, SQLOutputValue>, column: string): number {
-  const value = row[column];
-  if (typeof value === "number") return value;
-  throw new Error(`session store column ${column} holds no integer`);
-}
 
 const BUILTIN_COMMANDS = new Set(["compact", "abort"]);
 const MAX_TURNS = 5;
@@ -882,6 +877,10 @@ export class FleetCoordinator {
   }
 
   // specs/fleet-tool.md#parameter-schema, specs/session-store.md#membership-lifecycle
+  isClosed(): boolean {
+    return this.closed;
+  }
+
   resolveRecipient(
     rawTarget: string,
     callerSessionId?: string,

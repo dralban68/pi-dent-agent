@@ -2,11 +2,8 @@ import "../support/no-pi-dent-dir.ts";
 import "../support/isolate-session-store.ts";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { createJiti } from "jiti";
 import {
   DefaultResourceLoader,
   ModelRuntime,
@@ -24,7 +21,7 @@ import {
   type FauxResponseStep,
 } from "@earendil-works/pi-ai/compat";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { isolateTaskLedger } from "../support/task-ledger-env.ts";
+import { loadIndexFactory, sandbox } from "../support/index-host.ts";
 import { must } from "../support/must.ts";
 
 /**
@@ -36,13 +33,7 @@ import { must } from "../support/must.ts";
  * `Agent` tool it registers is called as the host calls it.
  */
 
-const entryDir = fileURLToPath(new URL(".", import.meta.url));
-const jiti = createJiti(import.meta.url);
-const factory = (
-  await jiti.import<{ default: (pi: ExtensionAPI) => Promise<void> | void }>(
-    join(entryDir, "..", "..", "index.ts"),
-  )
-).default;
+const factory = await loadIndexFactory();
 
 type Handler = (event?: unknown, ctx?: unknown) => unknown;
 
@@ -81,59 +72,6 @@ function makeStub(registered: readonly string[] = []): Stub {
     events: { on: () => () => {}, emit: () => {} },
   } as unknown as ExtensionAPI;
   return stub;
-}
-
-interface Sandbox {
-  /** The main session's directory, which the host reports as trusted. */
-  project: string;
-  /** Another directory, whose stored trust is the decision the trust store holds. */
-  elsewhere: string;
-  agentDir: string;
-  restore: () => void;
-}
-
-/** A throwaway home, project and other directory; the project is the process's own directory. */
-function sandbox(): Sandbox {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dent-index-child-trust-")));
-  const home = join(root, "home");
-  const project = join(root, "project");
-  const elsewhere = join(root, "elsewhere");
-  mkdirSync(join(home, ".pi", "pi-dent"), { recursive: true });
-  mkdirSync(join(project, ".pi", "pi-dent"), { recursive: true });
-  mkdirSync(join(elsewhere, ".pi"), { recursive: true });
-  mkdirSync(join(root, "tmp"), { recursive: true });
-  const agentDir = join(root, "agent");
-  mkdirSync(agentDir, { recursive: true });
-  const previous = {
-    home: process.env.HOME,
-    tmpdir: process.env.TMPDIR,
-    agentDir: process.env.PI_CODING_AGENT_DIR,
-    cwd: process.cwd(),
-  };
-  process.env.HOME = home;
-  // pi's agent dir, so the global settings file and the trust store are the test's.
-  process.env.PI_CODING_AGENT_DIR = agentDir;
-  process.env.TMPDIR = join(root, "tmp");
-  const restoreLedger = isolateTaskLedger(root);
-  process.chdir(project);
-  return {
-    project,
-    elsewhere,
-    agentDir,
-    restore: () => {
-      process.chdir(previous.cwd);
-      restoreLedger();
-      for (const [name, value] of [
-        ["HOME", previous.home],
-        ["TMPDIR", previous.tmpdir],
-        ["PI_CODING_AGENT_DIR", previous.agentDir],
-      ] as const) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
-      rmSync(root, { recursive: true, force: true });
-    },
-  };
 }
 
 const faux = registerFauxProvider({ models: [{ id: "m" }], tokensPerSecond: 1000 });

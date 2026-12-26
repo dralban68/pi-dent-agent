@@ -1,4 +1,5 @@
-import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
+import { integerColumn, nullableTextColumn, textColumn } from "./fleet-columns.ts";
 
 /**
  * The rows to and from a plugin address in the local session store (specs/session-store.md#messages,
@@ -24,16 +25,6 @@ export function formatEnvelope(
     ? `[Fleet from ${senderSessionId} — ${subject}]`
     : `[Fleet from ${senderSessionId}]`;
   return `${header}\n${body}`;
-}
-
-function textColumn(row: Record<string, SQLOutputValue>, column: string): string {
-  const value = row[column];
-  return typeof value === "string" ? value : "";
-}
-
-function numberColumn(row: Record<string, SQLOutputValue>, column: string): number {
-  const value = row[column];
-  return typeof value === "number" ? value : 0;
 }
 
 export class PluginInboxStore {
@@ -142,14 +133,14 @@ export class PluginInboxStore {
       )
       .all(address);
     return rows.map((row) => {
-      const subject = row.subject;
-      const correlationId = row.correlation_id;
+      const subject = nullableTextColumn(row, "subject");
+      const correlationId = nullableTextColumn(row, "correlation_id");
       return {
-        messageId: numberColumn(row, "message_id"),
+        messageId: integerColumn(row, "message_id"),
         from: textColumn(row, "sender_session_id"),
         ...(typeof subject === "string" ? { subject } : {}),
         body: textColumn(row, "body"),
-        at: numberColumn(row, "created_at"),
+        at: integerColumn(row, "created_at"),
         ...(typeof correlationId === "string" ? { correlationId } : {}),
       };
     });

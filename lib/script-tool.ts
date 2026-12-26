@@ -530,7 +530,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
                       const runCall = () => context.executeTool(toolName, toolArgs, options);
                       const outcome =
                         pluginNamespace !== undefined && toolName === "Fleet"
-                          ? await withScriptPluginCall(pluginNamespace, runCall)
+                          ? await withScriptPluginCall(pluginNamespace, toolCallId, runCall)
                           : await runCall();
                       toolLog.settle(callId, {
                         content: outcome.result.content,

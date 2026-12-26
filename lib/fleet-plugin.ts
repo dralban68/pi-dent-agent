@@ -24,6 +24,7 @@ export function pluginNamespaceOf(address: string): string {
 
 interface ScriptPluginCall {
   readonly namespace: string;
+  readonly scriptToolCallId: string;
   open: boolean;
 }
 
@@ -34,9 +35,10 @@ const scriptPluginCalls = new AsyncLocalStorage<ScriptPluginCall>();
 // call keeps the store it was created in, and `open` is false by then, so it is not a plugin call.
 export async function withScriptPluginCall<T>(
   namespace: string,
+  scriptToolCallId: string,
   body: () => Promise<T>,
 ): Promise<T> {
-  const call: ScriptPluginCall = { namespace, open: true };
+  const call: ScriptPluginCall = { namespace, scriptToolCallId, open: true };
   try {
     return await scriptPluginCalls.run(call, body);
   } finally {
@@ -53,5 +55,8 @@ export function pluginCallNamespace(toolCallId: string): string | undefined {
   const tagged = hostTagsOfCall(toolCallId)?.["dent.plugin"];
   if (tagged !== undefined) return tagged;
   const scripted = scriptPluginCalls.getStore();
-  return scripted?.open === true ? scripted.namespace : undefined;
+  if (scripted?.open !== true) return undefined;
+  // Why: a turn that a plugin's send starts runs in the same async context while the send is open;
+  // only the nested call's ID (the host's `<callerId>/<n>`) names the Script run that made the call.
+  return toolCallId.startsWith(`${scripted.scriptToolCallId}/`) ? scripted.namespace : undefined;
 }

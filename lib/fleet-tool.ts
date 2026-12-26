@@ -152,6 +152,8 @@ function resolveRecipientTarget(
     if ("error" in resolved) return { error: resolved.error };
     return { recipient: { kind: "session", session: resolved.session } };
   }
+  // Why: a closed store refuses a plugin target as it refuses a session target, before any lookup.
+  if (fleet.isClosed()) return { error: "fleet store is closed" };
   if (fleet.plugins.hasSent(target)) return { recipient: { kind: "plugin", address: target } };
   const namespace = pluginNamespaceOf(target);
   try {

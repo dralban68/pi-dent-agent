@@ -5,37 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import type { BootSnapshot } from "../../lib/engine.ts";
 import { FleetCoordinator } from "../../lib/fleet.ts";
 import type { HostSession } from "../../lib/host.ts";
 import { makeFleetTool } from "../../lib/fleet-tool.ts";
 import { withScriptPluginCall } from "../../lib/fleet-plugin.ts";
 import { withHostTagCall } from "../../lib/task-tags.ts";
 import { livePluginCatalog } from "../support/plugin-catalog.ts";
+import { emptyBootSnapshot } from "../support/index-host.ts";
 
 // specs/fleet-tool.md#plugin-address: plugin addresses, the inbox and ack, on a temporary database.
-
-function emptyBoot(cwd: string): BootSnapshot {
-  return {
-    cwd,
-    config: {
-      merged: {},
-      layers: {},
-      projectRoot: cwd,
-      diagnostics: [],
-      liveness: { idleTimeoutMs: 0, absoluteTimeoutMs: 0 },
-    },
-    agents: [],
-    agentIndex: new Map(),
-    skills: [],
-    skillIndex: new Map(),
-    plugins: [],
-    pluginIndex: new Map(),
-    diagnostics: [],
-    maxRecoveryRetries: 2,
-    sessionTtlDays: 30,
-  };
-}
 
 function stubHost(sessionId: string, cwd: string): HostSession {
   return {
@@ -111,7 +89,7 @@ async function seedPluginSender(s: { tool: ReturnType<typeof makeFleetTool> }): 
 function setup(prefix: string) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   const dbPath = join(dir, "fleet.sqlite");
-  const fleet = new FleetCoordinator(emptyBoot(dir), { dbPath, bootId: "boot-a" });
+  const fleet = new FleetCoordinator(emptyBootSnapshot(dir), { dbPath, bootId: "boot-a" });
   const turns = { count: 0 };
   registerSession(fleet, "sess-a", dir, turns);
   registerSession(fleet, "sess-b", dir, { count: 0 });
@@ -155,10 +133,10 @@ test("plugin send under host tags: sender and envelope carry the plugin address"
 test("plugin send from a plugin Script run is the plugin; an inline run is the session", async () => {
   const s = setup("pi-dent-plugin-script-");
   try {
-    // Why: the Script's tool call runs inside the plugin's Script call scope (specs/fleet-tool.md#plugin-caller).
-    await withScriptPluginCall("acme", () =>
+    // Why: the nested call carries the Script run's ID as its prefix, as the host names it (`<id>/<n>`).
+    await withScriptPluginCall("acme", "tc-script", () =>
       s.tool.execute(
-        "tc-script",
+        "tc-script/1",
         { action: "send", target: "sess-b", body: "from script" } as never,
         undefined,
         undefined,
@@ -177,6 +155,115 @@ test("plugin send from a plugin Script run is the plugin; an inline run is the s
       "SELECT sender_session_id FROM fleet_messages ORDER BY message_id",
     ).map((row) => row.sender_session_id);
     assert.deepEqual(senders, ["plugin:acme", "sess-a"]);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("a Fleet call inside an open plugin Script scope whose ID lacks the run's prefix is the session's", async () => {
+  const s = setup("pi-dent-plugin-prefix-");
+  try {
+    // Why: a turn started while the plugin's send is open shares the scope; its own call has another ID.
+    await withScriptPluginCall("acme", "tc-script", () =>
+      s.tool.execute(
+        "tc-other/1",
+        { action: "send", target: "sess-b", body: "session turn" } as never,
+        undefined,
+        undefined,
+        undefined as never,
+      ),
+    );
+    const senders = rows(
+      s.dbPath,
+      "SELECT sender_session_id FROM fleet_messages ORDER BY message_id",
+    ).map((row) => row.sender_session_id);
+    assert.deepEqual(senders, ["sess-a"]);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("a send to a plugin address known only through the live catalog is accepted", async () => {
+  const s = setup("pi-dent-plugin-catalog-");
+  try {
+    const tool = makeFleetTool({
+      fleet: s.fleet,
+      hostProvider: () => stubHost("sess-a", s.dir),
+      catalog: livePluginCatalog({
+        pluginIndex: new Map([["acme", { name: "acme", root: s.dir, commands: [] }]]),
+      }),
+    });
+    const result = await tool.execute(
+      "tc-catalog",
+      { action: "send", target: "plugin:acme", body: "catalog only" } as never,
+      undefined,
+      undefined,
+      undefined as never,
+    );
+    assert.equal(result.isError, undefined, resultText(result));
+    assert.match(resultText(result), /to plugin:acme/);
+    const [row] = rows(s.dbPath, "SELECT target_session_id FROM fleet_messages");
+    assert.equal(row?.target_session_id, "plugin:acme");
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("a plugin send on a closed store is refused as a session send is, before the address lookup", async () => {
+  const s = setup("pi-dent-plugin-closed-");
+  try {
+    // Why: the address is known from a stored message, so only the closed-store check refuses it.
+    await seedPluginSender(s);
+    s.fleet.close();
+    const plugin = await s.tool.execute(
+      "tc-closed-plugin",
+      { action: "send", target: "plugin:acme", body: "late" } as never,
+      undefined,
+      undefined,
+      undefined as never,
+    );
+    const session = await s.tool.execute(
+      "tc-closed-session",
+      { action: "send", target: "sess-b", body: "late" } as never,
+      undefined,
+      undefined,
+      undefined as never,
+    );
+    assert.equal(plugin.isError, true);
+    assert.equal(resultText(plugin), "fleet store is closed");
+    assert.equal(resultText(session), "fleet store is closed");
+  } finally {
+    // The store is already closed by the test; only the directory remains.
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("an inbox row with a column of the wrong type throws, naming the column", async () => {
+  const s = setup("pi-dent-plugin-column-");
+  try {
+    await seedPluginSender(s);
+    await s.tool.execute(
+      "tc-column",
+      { action: "send", target: "plugin:acme", body: "typed" } as never,
+      undefined,
+      undefined,
+      undefined as never,
+    );
+    const db = new DatabaseSync(s.dbPath);
+    try {
+      // Why: a TEXT column converts a number, so an INTEGER column takes text that is not a number.
+      db.prepare(
+        "UPDATE fleet_messages SET created_at = 'soon' WHERE target_session_id = 'plugin:acme'",
+      ).run();
+    } finally {
+      db.close();
+    }
+    await assert.rejects(
+      pluginCall("acme", (id) =>
+        s.tool.execute(id, { action: "inbox" } as never, undefined, undefined, undefined as never),
+      ),
+      /column created_at holds no integer/,
+    );
   } finally {
     s.cleanup();
   }
@@ -497,7 +584,10 @@ test("plugin rows survive clearBootWindow, and status works from another boot wi
     );
     assert.equal(Number(remaining[0]?.n), 2);
 
-    const later = new FleetCoordinator(emptyBoot(s.dir), { dbPath: s.dbPath, bootId: "boot-b" });
+    const later = new FleetCoordinator(emptyBootSnapshot(s.dir), {
+      dbPath: s.dbPath,
+      bootId: "boot-b",
+    });
     try {
       const [sent] = rows(
         s.dbPath,
