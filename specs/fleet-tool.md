@@ -27,7 +27,7 @@ below, and every other action/field combination MUST be rejected as a tool error
 | `deliver`    | delivery mode?                                                | `send`          | `steer` or `followUp` ([delivery modes](#delivery-modes)). Default `followUp`.                                                                                                                                                                                |
 | `abort`      | boolean?                                                      | `send`          | `true` is valid only with `deliver: "steer"`, else the call MUST be rejected as a tool error: abort the target's active turn before injecting. `false` (default) is a no-op with any delivery mode.                                                           |
 | `messageId`  | number?                                                       | `status`        | Required for `status`, an integer. The id returned by a prior `send` or `query`. Only messages the caller sent are visible.                                                                                                                                   |
-| `messageIds` | number[] (min 1)?                                             | `ack`           | Required for `ack`: the messages to acknowledge ([actions `inbox` and `ack`](#inbox)).                                                                                                                                                                        |
+| `messageIds` | number[]?                                                     | `ack`           | Required for `ack`: the messages to acknowledge ([actions `inbox` and `ack`](#inbox)).                                                                                                                                                                        |
 
 Except in a plugin call ([plugin caller](#plugin-caller)), the session ID of the invoking session ([task.md, host terms](task.md#host-terms)) is the sender of
 the call's messages, and a `Fleet` call other than `list` MUST fail as a tool error, checked in this
@@ -343,7 +343,8 @@ is `plugin` and `path` ([script-tool.md, validation](script-tool.md#validation))
   whichever boot window sent it.
 - A plugin call's `query` is never a waited query ([waited query](#waited-query)), also when the
   invoking session is a child session. Its one reply goes to the address's inbox with the query's
-  `correlationId`, the target session as sender, the `subject` of [action `query`](#query), and the
+  `correlationId`, the target session as sender, the reply `subject` that
+  [action `query`](#query) defines (`Re: <subject>`, else `Query reply <correlationId>`), and the
   reply text alone as `body`. The call's text ends, in place of the sentence starting
   `Do not poll for the reply`, with
   `The reply arrives in the inbox of <address> with correlationId <correlationId>.`

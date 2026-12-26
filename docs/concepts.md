@@ -208,7 +208,8 @@ main session ── registers ──> session records, messages <── register
   record is its owner process; the session is a live session while that process is not gone, and
   it has a live session identity only in that boot window.
 - A target is a live session of the fleet, or — for the session that spawned it — a live child
-  session; the delivery mode decides whether a message waits for the target to be idle.
+  session; the delivery mode decides whether a message waits for the target to be idle. A plugin
+  address is a target too: its messages wait in the plugin's inbox and start no turn.
 - A query makes the target the dispatching session of a dynamic dispatch, whose task row sits in
   a task registry of its own, outside every task tree. When the dispatch settles, the target
   sends one reply to the querying session, as an ordinary message.
