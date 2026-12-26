@@ -9,7 +9,14 @@ import {
   fleetListSession,
   formatFleetList,
 } from "./fleet.ts";
+import {
+  isPluginAddress,
+  pluginAddressOf,
+  pluginCallNamespace,
+  pluginNamespaceOf,
+} from "./fleet-plugin.ts";
 import { fleetPromptTexts } from "./fleet-texts.ts";
+import type { LivePluginCatalog } from "./plugins.ts";
 import { textError } from "./tool-common.ts";
 import { errorMessage } from "./util.ts";
 
@@ -20,7 +27,7 @@ import { errorMessage } from "./util.ts";
 
 export const fleetParameterSchema = Type.Object(
   {
-    action: StringEnum(["list", "send", "query", "status"] as const, {
+    action: StringEnum(["list", "send", "query", "status", "inbox", "ack"] as const, {
       description: "The sub-command to run.",
     }),
     scope: Type.Optional(
@@ -82,6 +89,12 @@ export const fleetParameterSchema = Type.Object(
           "Required for status: the messageId returned by a prior send or query. Only messages the caller sent are visible.",
       }),
     ),
+    messageIds: Type.Optional(
+      Type.Array(Type.Number(), {
+        description:
+          "Required for ack (plugin scripts only): the messageIds to acknowledge, integers.",
+      }),
+    ),
   },
   { additionalProperties: false },
 );
@@ -101,11 +114,60 @@ const FLEET_ALLOWED_FIELDS: Record<string, ReadonlySet<string>> = {
   ]),
   query: new Set(["action", "subject", "body", "target"]),
   status: new Set(["action", "messageId"]),
+  inbox: new Set(["action"]),
+  ack: new Set(["action", "messageIds"]),
 };
 
 export interface FleetToolDeps {
   fleet: FleetCoordinator;
   hostProvider: () => HostSession | undefined;
+  // specs/fleet-tool.md#plugin-target: the caller's live catalog; without one, no namespace resolves.
+  catalog?: LivePluginCatalog | undefined;
+}
+
+/** A resolved recipient: a session, or a plugin address (specs/fleet-tool.md#plugin-target). */
+type Recipient =
+  | { kind: "session"; session: FleetSessionRecord }
+  | { kind: "plugin"; address: string };
+
+/** What an enqueue reports (specs/fleet-tool.md#result). */
+interface SentMessage {
+  messageId: number;
+  target: string;
+  state: string;
+  status: "pending" | "delivered" | "rejected";
+  rejectionReason?: string | undefined;
+}
+
+// specs/fleet-tool.md#plugin-target: a plugin address is known from a message it sent, else from the live catalog.
+function resolveRecipientTarget(
+  fleet: FleetCoordinator,
+  catalog: LivePluginCatalog | undefined,
+  rawTarget: string,
+  callerSessionId: string | undefined,
+): { recipient: Recipient } | { error: string } {
+  const target = rawTarget.trim();
+  if (!isPluginAddress(target)) {
+    const resolved = fleet.resolveRecipient(rawTarget, callerSessionId);
+    if ("error" in resolved) return { error: resolved.error };
+    return { recipient: { kind: "session", session: resolved.session } };
+  }
+  if (fleet.plugins.hasSent(target)) return { recipient: { kind: "plugin", address: target } };
+  const namespace = pluginNamespaceOf(target);
+  try {
+    const looked = catalog?.resolve(namespace);
+    if (looked?.kind === "resolved") return { recipient: { kind: "plugin", address: target } };
+    if (looked?.kind === "failed") {
+      return { error: `unknown plugin "${namespace}": ${looked.error}` };
+    }
+    return { error: `unknown plugin "${namespace}"` };
+  } catch (error) {
+    return { error: `unknown plugin "${namespace}": ${errorMessage(error)}` };
+  }
+}
+
+function recipientKey(recipient: Recipient): string {
+  return recipient.kind === "session" ? recipient.session.sessionId : recipient.address;
 }
 
 // oxlint-disable-next-line max-lines-per-function -- accepted size debt: Fleet tool definition
@@ -120,18 +182,18 @@ export function makeFleetTool(deps: FleetToolDeps) {
     parameters: fleetParameterSchema,
     // oxlint-disable-next-line max-lines-per-function -- accepted size debt: Fleet tool execute
     async execute(
-      _toolCallId: string,
+      toolCallId: string,
       params: FleetToolParams,
       signal: AbortSignal | undefined,
       _onUpdate,
       ctx,
     ): Promise<ToolResult> {
-      const { fleet } = deps;
+      const { fleet, catalog } = deps;
       const action = params.action;
       const allowed = typeof action === "string" ? FLEET_ALLOWED_FIELDS[action] : undefined;
       if (!allowed) {
         return textError(
-          `action must be one of "list", "send", "query", or "status"; received ${JSON.stringify(action)}`,
+          `action must be one of "list", "send", "query", "status", "inbox", or "ack"; received ${JSON.stringify(action)}`,
         );
       }
       for (const [key, value] of Object.entries(params)) {
@@ -140,19 +202,43 @@ export function makeFleetTool(deps: FleetToolDeps) {
         }
       }
 
+      // specs/fleet-tool.md#plugin-caller: a plugin call sends as its plugin address.
+      const pluginNamespace = pluginCallNamespace(toolCallId);
+      const pluginSender =
+        pluginNamespace === undefined ? undefined : pluginAddressOf(pluginNamespace);
+
+      // specs/fleet-tool.md#inbox
+      if (action === "inbox" || action === "ack") {
+        if (pluginSender === undefined) {
+          return textError(`Fleet action "${action}" is available to plugin scripts only`);
+        }
+        return action === "inbox"
+          ? pluginInbox(fleet, pluginSender)
+          : pluginAck(fleet, pluginSender, params.messageIds);
+      }
+
       const host = deps.hostProvider();
       const callerSessionId = ctx?.sessionManager?.getSessionId?.() ?? host?.sessionId();
       const callerCwd = ctx?.cwd ?? host?.cwd() ?? process.cwd();
-      if (!callerSessionId && (action !== "list" || params.scope === "children")) {
+      // specs/fleet-tool.md#plugin-caller: a plugin call needs no session ID, except for `list` of scope children.
+      const needsSession =
+        pluginSender === undefined
+          ? action !== "list" || params.scope === "children"
+          : action === "list" && params.scope === "children";
+      if (!callerSessionId && needsSession) {
         return textError(`no session ID for Fleet action "${action}"`);
       }
       // specs/session-store.md#membership-lifecycle and specs/fleet-tool.md#parameter-schema:
       // the caller's identity decides what it may do; a child session's query waits for the reply
       // (specs/fleet-tool.md#waited-query).
-      const identity = fleet.classifyCaller(callerSessionId);
+      const identity =
+        pluginSender === undefined && callerSessionId !== undefined
+          ? fleet.classifyCaller(callerSessionId)
+          : undefined;
       if (action !== "list" && identity === "foreign") {
         return textError(`no live session identity for Fleet action "${action}"`);
       }
+      const sender = pluginSender ?? callerSessionId;
 
       if (action === "list") {
         const scope = params.scope ?? "machine";
@@ -189,6 +275,41 @@ export function makeFleetTool(deps: FleetToolDeps) {
         };
       }
 
+      // Only `list` runs without a sender; every other action needs one (specs/fleet-tool.md#parameter-schema).
+      if (sender === undefined) {
+        return textError(`no session ID for Fleet action "${action}"`);
+      }
+
+      const enqueueTo = (
+        recipient: Recipient,
+        input: {
+          subject: string | undefined;
+          body: string;
+          deliver: "steer" | "followUp";
+          abort: boolean;
+        },
+      ): SentMessage => {
+        if (recipient.kind === "plugin") {
+          return fleet.plugins.enqueueSend({
+            senderSessionId: sender,
+            address: recipient.address,
+            bootId: fleet.bootId,
+            subject: input.subject,
+            body: input.body,
+            deliver: input.deliver,
+            abort: input.abort,
+          });
+        }
+        return fleet.enqueueSend({
+          senderSessionId: sender,
+          target: recipient.session,
+          subject: input.subject,
+          body: input.body,
+          deliver: input.deliver,
+          abort: input.abort,
+        });
+      };
+
       if (action === "send") {
         if (typeof params.body !== "string" || params.body.trim() === "") {
           return textError('body is required and must be a non-empty string for action "send"');
@@ -223,11 +344,9 @@ export function makeFleetTool(deps: FleetToolDeps) {
           if (typeof params.target !== "string" || params.target.trim() === "") {
             return textError("target must be a non-empty string");
           }
-          const resolved = fleet.resolveRecipient(params.target, callerSessionId);
+          const resolved = resolveRecipientTarget(fleet, catalog, params.target, callerSessionId);
           if ("error" in resolved) return textError(resolved.error);
-          const sent = fleet.enqueueSend({
-            senderSessionId: callerSessionId,
-            target: resolved.session,
+          const sent = enqueueTo(resolved.recipient, {
             subject: params.subject,
             body: params.body,
             deliver,
@@ -254,8 +373,14 @@ export function makeFleetTool(deps: FleetToolDeps) {
           };
         }
 
-        const resolvedRecipients: FleetSessionRecord[] = [];
-        const seenSessionIds = new Set<string>();
+        const resolvedRecipients: Recipient[] = [];
+        const seenRecipients = new Set<string>();
+        const addRecipient = (recipient: Recipient): void => {
+          const key = recipientKey(recipient);
+          if (seenRecipients.has(key)) return;
+          seenRecipients.add(key);
+          resolvedRecipients.push(recipient);
+        };
         const failed: Array<{ target: string; messageId?: number; error: string }> = [];
 
         if (hasTargets) {
@@ -267,15 +392,12 @@ export function makeFleetTool(deps: FleetToolDeps) {
               failed.push({ target: String(raw), error: "target must be a non-empty string" });
               continue;
             }
-            const res = fleet.resolveRecipient(raw, callerSessionId);
+            const res = resolveRecipientTarget(fleet, catalog, raw, callerSessionId);
             if ("error" in res) {
               failed.push({ target: raw, error: res.error });
               continue;
             }
-            if (!seenSessionIds.has(res.session.sessionId)) {
-              seenSessionIds.add(res.session.sessionId);
-              resolvedRecipients.push(res.session);
-            }
+            addRecipient(res.recipient);
           }
         } else {
           const bScope = params.broadcast;
@@ -286,10 +408,7 @@ export function makeFleetTool(deps: FleetToolDeps) {
           }
           for (const session of fleet.listSessions(bScope, callerCwd)) {
             if (session.sessionId === callerSessionId) continue;
-            if (!seenSessionIds.has(session.sessionId)) {
-              seenSessionIds.add(session.sessionId);
-              resolvedRecipients.push(session);
-            }
+            addRecipient({ kind: "session", session });
           }
         }
 
@@ -300,9 +419,7 @@ export function makeFleetTool(deps: FleetToolDeps) {
           status: string;
         }> = [];
         for (const recipient of resolvedRecipients) {
-          const sent = fleet.enqueueSend({
-            senderSessionId: callerSessionId,
-            target: recipient,
+          const sent = enqueueTo(recipient, {
             subject: params.subject,
             body: params.body,
             deliver,
@@ -356,14 +473,38 @@ export function makeFleetTool(deps: FleetToolDeps) {
         if (params.subject !== undefined && typeof params.subject !== "string") {
           return textError("subject must be a string when provided");
         }
+        // specs/fleet-tool.md#plugin-target: refused before the address is looked up.
+        if (isPluginAddress(params.target.trim())) {
+          return textError(`plugin address "${params.target.trim()}" takes no queries`);
+        }
         const resolved = fleet.resolveRecipient(params.target, callerSessionId);
         if ("error" in resolved) return textError(resolved.error);
+        if (pluginSender !== undefined) {
+          // specs/fleet-tool.md#plugin-caller: never a waited query; the reply goes to the plugin's inbox.
+          const queued = fleet.enqueueQuery({
+            senderSessionId: pluginSender,
+            target: resolved.session,
+            subject: params.subject,
+            body: params.body,
+          });
+          const text = `Fleet query ${queued.messageId} enqueued to ${queued.target} (correlationId: ${queued.correlationId}, target state: ${queued.state}). The reply arrives in the inbox of ${pluginSender} with correlationId ${queued.correlationId}.`;
+          return {
+            content: [{ type: "text", text }],
+            details: {
+              action: "query",
+              messageId: queued.messageId,
+              correlationId: queued.correlationId,
+              target: queued.target,
+              state: queued.state,
+            },
+          };
+        }
         if (identity === "child") {
           // A child session's query waits for the reply (specs/fleet-tool.md#waited-query).
           let waited: ReturnType<FleetCoordinator["queryAndWait"]>;
           try {
             waited = fleet.queryAndWait({
-              senderSessionId: callerSessionId,
+              senderSessionId: sender,
               cwd: callerCwd,
               target: resolved.session,
               subject: params.subject,
@@ -397,7 +538,7 @@ export function makeFleetTool(deps: FleetToolDeps) {
           }
         }
         const queued = fleet.enqueueQuery({
-          senderSessionId: callerSessionId,
+          senderSessionId: sender,
           target: resolved.session,
           subject: params.subject,
           body: params.body,
@@ -418,7 +559,7 @@ export function makeFleetTool(deps: FleetToolDeps) {
       if (typeof params.messageId !== "number" || !Number.isInteger(params.messageId)) {
         return textError('messageId is required and must be an integer for action "status"');
       }
-      const status = fleet.getMessageStatus(callerSessionId, params.messageId);
+      const status = fleet.getMessageStatus(sender, params.messageId);
       const parts = [`messageId=${status.messageId}`, `status=${status.status}`];
       if (status.target !== undefined) parts.push(`target=${status.target}`);
       if (status.deliveredAt !== undefined) parts.push(`deliveredAt=${status.deliveredAt}`);
@@ -434,10 +575,45 @@ export function makeFleetTool(deps: FleetToolDeps) {
   });
 }
 
+// specs/fleet-tool.md#inbox
+function pluginInbox(fleet: FleetCoordinator, address: string): ToolResult {
+  const messages = fleet.plugins.list(address);
+  return {
+    content: [{ type: "text", text: `${messages.length} unacknowledged messages for ${address}` }],
+    details: { action: "inbox", address, messages },
+  };
+}
+
+// specs/fleet-tool.md#inbox
+function pluginAck(
+  fleet: FleetCoordinator,
+  address: string,
+  messageIds: readonly number[] | undefined,
+): ToolResult {
+  if (
+    !Array.isArray(messageIds) ||
+    messageIds.length === 0 ||
+    !messageIds.every((id) => Number.isInteger(id))
+  ) {
+    return textError(
+      'messageIds is required and must be a non-empty array of integers for action "ack"',
+    );
+  }
+  const { acked, ignored } = fleet.plugins.ack(address, messageIds);
+  const ignoredText = ignored.length > 0 ? `; ignored ${ignored.join(", ")}` : "";
+  return {
+    content: [
+      { type: "text", text: `acknowledged ${acked.length} messages for ${address}${ignoredText}` },
+    ],
+    details: { action: "ack", address, acked, ignored },
+  };
+}
+
 // specs/agent-tool.md#tools: a child session's tool list carries Fleet when its parent has it.
 export function makeChildFleetTool(
   fleet: FleetCoordinator,
   hostProvider: () => HostSession | undefined,
+  catalog?: LivePluginCatalog | undefined,
 ): ToolDefinition {
-  return makeFleetTool({ fleet, hostProvider });
+  return makeFleetTool({ fleet, hostProvider, catalog });
 }

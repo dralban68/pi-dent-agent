@@ -4,6 +4,8 @@ import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import type { BootSnapshot } from "./engine.ts";
 import { renderPluginCommand } from "./plugins.ts";
 import { EndpointIdleReads, notifyEndpoint } from "./fleet-endpoint.ts";
+import { isPluginAddress } from "./fleet-plugin.ts";
+import { formatEnvelope, PluginInboxStore } from "./fleet-inbox.ts";
 import { sessionStorePath } from "./session-index.ts";
 import {
   errorCode,
@@ -319,6 +321,7 @@ export class FleetCoordinator {
   readonly bootId: string;
   private readonly boot: BootSnapshot;
   private readonly db: DatabaseSync;
+  readonly plugins: PluginInboxStore;
   private readonly endpoints = new Map<string, FleetEndpoint>();
   // specs/session-store.md#membership-lifecycle
   private readonly childEndpoints = new Map<string, FleetEndpoint>();
@@ -364,6 +367,7 @@ export class FleetCoordinator {
     this.dbPath = opts.dbPath || sessionStorePath();
     mkdirSync(dirname(this.dbPath), { recursive: true });
     this.db = new DatabaseSync(this.dbPath);
+    this.plugins = new PluginInboxStore(this.db, (write) => this.writeTransaction(write));
     try {
       this.db.exec("PRAGMA busy_timeout = 5000;");
       this.openFormat();
@@ -602,14 +606,14 @@ export class FleetCoordinator {
     this.stopPollLoopIfIdle();
   }
 
-  // specs/session-store.md#membership-lifecycle
+  // specs/session-store.md#membership-lifecycle, specs/fleet-tool.md#plugin-address: plugin rows are kept
   clearBootWindow(opts: { keepPending?: boolean } = {}): void {
     if (this.closed) return;
     // specs/session-store.md#membership-lifecycle
     this.releaseChildSessions();
     const sql = opts.keepPending
-      ? "DELETE FROM fleet_messages WHERE boot_id = ? AND status != 'pending'"
-      : "DELETE FROM fleet_messages WHERE boot_id = ?";
+      ? "DELETE FROM fleet_messages WHERE boot_id = ? AND status != 'pending' AND substr(sender_session_id, 1, 7) <> 'plugin:' AND substr(target_session_id, 1, 7) <> 'plugin:'"
+      : "DELETE FROM fleet_messages WHERE boot_id = ? AND substr(sender_session_id, 1, 7) <> 'plugin:' AND substr(target_session_id, 1, 7) <> 'plugin:'";
     this.db.prepare(sql).run(this.bootId);
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
@@ -940,7 +944,7 @@ export class FleetCoordinator {
     const state = this.targetStateOf(input.target);
     const deliverText = input.body.startsWith("/")
       ? null
-      : this.formatEnvelope(input.senderSessionId, input.subject, input.body);
+      : formatEnvelope(input.senderSessionId, input.subject, input.body);
     // specs/session-store.md#membership-lifecycle
     const { messageId, pending } = this.writeTransaction(() => {
       const stillThere = this.hasSessionRecord(input.target.sessionId);
@@ -1231,7 +1235,8 @@ export class FleetCoordinator {
     rejectionReason?: string | undefined;
   } {
     const row = this.getMessageById(messageId);
-    if (!row || row.sender_session_id !== callerSessionId || row.boot_id !== this.bootId) {
+    const sameBoot = row?.boot_id === this.bootId || isPluginAddress(callerSessionId);
+    if (!row || row.sender_session_id !== callerSessionId || !sameBoot) {
       return { messageId, status: "unknown" };
     }
     return {
@@ -1489,6 +1494,10 @@ export class FleetCoordinator {
     text: string,
   ): void {
     if (this.closed) return;
+    if (isPluginAddress(row.sender_session_id)) {
+      this.plugins.reply(row, endpoint.sessionId, correlationId, text);
+      return;
+    }
     const senderRecord = this.getSessionIncludingHidden(row.sender_session_id);
     if (!senderRecord) return;
     this.enqueueSend({
@@ -1535,17 +1544,6 @@ export class FleetCoordinator {
       return { kind: "builtin", name: token, args };
     }
     return { kind: "rejected", reason: `unsupported slash command "/${token}"` };
-  }
-
-  private formatEnvelope(
-    senderSessionId: string,
-    subject: string | null | undefined,
-    body: string,
-  ): string {
-    const header = subject
-      ? `[Fleet from ${senderSessionId} — ${subject}]`
-      : `[Fleet from ${senderSessionId}]`;
-    return `${header}\n${body}`;
   }
 
   private markDelivered(messageId: number): boolean {

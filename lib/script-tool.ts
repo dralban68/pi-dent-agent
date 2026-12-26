@@ -9,6 +9,7 @@ import { hostPackages, scriptImports } from "./bundled.ts";
 import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
 import { type LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
 import { runScript, type ScriptRunHandle, type ScriptRunResult } from "./script-runner.ts";
+import { withScriptPluginCall } from "./fleet-plugin.ts";
 import { callBoundTool } from "./script-tool-calls.ts";
 import { lookupPlugin } from "./plugin-catalog.ts";
 import { ScriptToolLog } from "./script-tool-log.ts";
@@ -500,6 +501,7 @@ export function makeScriptTool(deps: ScriptToolDeps) {
         // specs/script-tool.md#bound-tools: the callable tools are read once, after the checks of specs/script-tool.md#validation.
         if (ctx !== undefined) {
           const context = ctx;
+          const pluginNamespace = shape.kind === "plugin" ? shape.plugin : undefined;
           const selection = selectTools(
             (context.tools ?? []).filter(({ name }) => !deps.disabledTools?.has(name)),
             deps.toolsAllow?.() ?? DEFAULT_TOOLS_ALLOW,
@@ -524,7 +526,12 @@ export function makeScriptTool(deps: ScriptToolDeps) {
                   args,
                   async (toolName, toolArgs, options) => {
                     try {
-                      const outcome = await context.executeTool(toolName, toolArgs, options);
+                      // specs/fleet-tool.md#plugin-caller: only Fleet calls of a plugin source run as the plugin.
+                      const runCall = () => context.executeTool(toolName, toolArgs, options);
+                      const outcome =
+                        pluginNamespace !== undefined && toolName === "Fleet"
+                          ? await withScriptPluginCall(pluginNamespace, runCall)
+                          : await runCall();
                       toolLog.settle(callId, {
                         content: outcome.result.content,
                         details: outcome.result.details,

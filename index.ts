@@ -907,7 +907,9 @@ export default function (pi: ExtensionAPI) {
     makeTaskTool({ registry: () => engine.registry, ledger: () => ledgerHolder.ledger }),
   );
   registerOwnedTool(makePluginTool(liveCatalog));
-  registerOwnedTool(makeFleetTool({ fleet, hostProvider: () => currentHost }));
+  registerOwnedTool(
+    makeFleetTool({ fleet, hostProvider: () => currentHost, catalog: liveCatalog }),
+  );
   registerOwnedTool(
     makeSessionTool({
       boot,
