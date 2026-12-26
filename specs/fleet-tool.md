@@ -1,7 +1,7 @@
 # Fleet tool specification
 
 This document specifies the `Fleet` tool: the session-coordination surface over the local fleet,
-with the actions `list`, `send`, `query`, and `status`. The fleet is local to one machine —
+with the actions `list`, `send`, `query`, `status`, `inbox`, and `ack`. The fleet is local to one machine —
 discovery and delivery go through the local session store ([session-store.md](session-store.md)),
 which every pi-dent process on the machine shares; there is no network transport and no cross-machine
 discovery. The extension MUST register the tool through the host `registerTool` API with `name` and
@@ -11,25 +11,26 @@ discovery. The extension MUST register the tool through the host `registerTool` 
 
 The parameter schema is a JSON object schema with `type: "object"` and
 `additionalProperties: false`, with one required field: `action`, one of `list`, `send`, `query`,
-or `status`. All other fields are optional in the schema; each action accepts only its fields
+`status`, `inbox`, or `ack`. All other fields are optional in the schema; each action accepts only its fields
 below, and every other action/field combination MUST be rejected as a tool error at execution time.
 
-| Field       | Type                                      | Actions         | Contract                                                                                                                                                                                                                                                      |
-| ----------- | ----------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `action`    | `"list" \| "send" \| "query" \| "status"` | all             | The sub-command to run.                                                                                                                                                                                                                                       |
-| `scope`     | `"children" \| "repo" \| "machine"`?      | `list`          | `machine` (default): every fleet session on this machine, across repositories. `repo`: the fleet sessions of the current Git repository only, worktrees shared. `children`: the live child sessions the invoking session dispatched ([action `list`](#list)). |
-| `format`    | `"compact" \| "full" \| "json"`?          | `list`          | `compact` (default): one line per session; `full`: recent turns per session; `json`: structured ([action `list`](#list)).                                                                                                                                     |
-| `subject`   | string?                                   | `send`, `query` | Short subject, carried in the message envelope ([delivery modes](#delivery-modes)).                                                                                                                                                                           |
-| `body`      | string?                                   | `send`, `query` | Required for `send` and `query` (non-empty after trimming). The message text queued for the target session (or passed as `task` on a `query`).                                                                                                                |
-| `target`    | string?                                   | `send`, `query` | One target.                                                                                                                                                                                                                                                   |
-| `targets`   | string[] (min 1)?                         | `send`          | Several targets; resolved targets are deduplicated.                                                                                                                                                                                                           |
-| `broadcast` | `"repo" \| "machine"`?                    | `send`          | Fan-out scope: the sessions a `list` of that scope returns, without the invoking session.                                                                                                                                                                     |
-| `deliver`   | delivery mode?                            | `send`          | `steer` or `followUp` ([delivery modes](#delivery-modes)). Default `followUp`.                                                                                                                                                                                |
-| `abort`     | boolean?                                  | `send`          | `true` is valid only with `deliver: "steer"`, else the call MUST be rejected as a tool error: abort the target's active turn before injecting. `false` (default) is a no-op with any delivery mode.                                                           |
-| `messageId` | number?                                   | `status`        | Required for `status`, an integer. The id returned by a prior `send` or `query`. Only messages the caller sent are visible.                                                                                                                                   |
+| Field        | Type                                                          | Actions         | Contract                                                                                                                                                                                                                                                      |
+| ------------ | ------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `action`     | `"list" \| "send" \| "query" \| "status" \| "inbox" \| "ack"` | all             | The sub-command to run.                                                                                                                                                                                                                                       |
+| `scope`      | `"children" \| "repo" \| "machine"`?                          | `list`          | `machine` (default): every fleet session on this machine, across repositories. `repo`: the fleet sessions of the current Git repository only, worktrees shared. `children`: the live child sessions the invoking session dispatched ([action `list`](#list)). |
+| `format`     | `"compact" \| "full" \| "json"`?                              | `list`          | `compact` (default): one line per session; `full`: recent turns per session; `json`: structured ([action `list`](#list)).                                                                                                                                     |
+| `subject`    | string?                                                       | `send`, `query` | Short subject, carried in the message envelope ([delivery modes](#delivery-modes)).                                                                                                                                                                           |
+| `body`       | string?                                                       | `send`, `query` | Required for `send` and `query` (non-empty after trimming). The message text queued for the target session (or passed as `task` on a `query`).                                                                                                                |
+| `target`     | string?                                                       | `send`, `query` | One target.                                                                                                                                                                                                                                                   |
+| `targets`    | string[] (min 1)?                                             | `send`          | Several targets; resolved targets are deduplicated.                                                                                                                                                                                                           |
+| `broadcast`  | `"repo" \| "machine"`?                                        | `send`          | Fan-out scope: the sessions a `list` of that scope returns, without the invoking session.                                                                                                                                                                     |
+| `deliver`    | delivery mode?                                                | `send`          | `steer` or `followUp` ([delivery modes](#delivery-modes)). Default `followUp`.                                                                                                                                                                                |
+| `abort`      | boolean?                                                      | `send`          | `true` is valid only with `deliver: "steer"`, else the call MUST be rejected as a tool error: abort the target's active turn before injecting. `false` (default) is a no-op with any delivery mode.                                                           |
+| `messageId`  | number?                                                       | `status`        | Required for `status`, an integer. The id returned by a prior `send` or `query`. Only messages the caller sent are visible.                                                                                                                                   |
+| `messageIds` | number[] (min 1)?                                             | `ack`           | Required for `ack`: the messages to acknowledge ([actions `inbox` and `ack`](#inbox)).                                                                                                                                                                        |
 
-The session ID of the invoking session ([task.md, host terms](task.md#host-terms)) is the sender of
-the call's messages. A `Fleet` call other than `list` MUST fail as a tool error, checked in this
+Except in a plugin call ([plugin caller](#plugin-caller)), the session ID of the invoking session ([task.md, host terms](task.md#host-terms)) is the sender of
+the call's messages, and a `Fleet` call other than `list` MUST fail as a tool error, checked in this
 order, the first failure reported: with the error text
 `no session ID for Fleet action "<action>"` when the invoking session has no session ID; then with
 the error text `no live session identity for Fleet action "<action>"` when it is not a child session
@@ -47,7 +48,8 @@ error text `target must be a non-empty string` — as a tool error for `target`,
 for a `targets` entry ([result](#result)). The schema requires `target` and every `targets` entry to be
 a string, so a non-string value is a schema rejection ([task.md, task kinds](task.md#task-kinds)).
 
-A target resolves, after trimming, as an exact session ID or else a unique session-ID prefix
+A target that names a plugin address resolves per [plugin target](#plugin-target). Any other target
+resolves, after trimming, as an exact session ID or else a unique session-ID prefix
 (case-sensitive), among the live fleet sessions and the invoking session's own live child sessions
 ([session-store.md, membership and lifecycle](session-store.md#membership-lifecycle)); a session that has ended, or whose owner process
 is gone, is an unknown target. A child session is a candidate only for the session that dispatched
@@ -247,8 +249,9 @@ included, or a child session of the invoking session — executed by a dispatch 
   reply text is the dispatch's result text ([agent-tool.md, result contract](agent-tool.md#result-contract): the final
   answer, or the failure result when it did not complete), or `Query error: <message>` when the
   dispatch itself raised an error. Because the body starts with `[`, a reply is never executed as
-  a slash command. The reply is never resent, and none is sent when the querying session has no
-  record in the local session store: it has ended, or its waited query ([waited query](#waited-query)) has.
+  a slash command. A reply to a plugin call's query differs as
+  [plugin caller](#plugin-caller) states. The reply is never resent, and none is sent when the querying session has no
+  record in the local session store and is no plugin address: it has ended, or its waited query ([waited query](#waited-query)) has.
 - When the dispatch is cancelled because its task registry ends
   ([task-registry.md, ownership](task-registry.md#ownership)), the one reply's text MUST be
   `Query cancelled: the target session ended or reloaded.` A query still `pending` when the target
@@ -316,7 +319,82 @@ sent by the invoking session in the caller's current boot window: a
 from the session keep their delivery contract; a child session record's lifetime follows
 [session-store.md, membership and lifecycle](session-store.md#membership-lifecycle).
 
-## 6. Fleet feed {#fleet-feed}
+## 6. Plugin addresses {#plugin-address}
+
+A plugin has one Fleet address on the machine, `plugin:<namespace>`, `<namespace>` being its plugin
+namespace ([plugin.md, plugin catalog](plugin.md#plugin-catalog)). Every session and workspace that
+runs a plugin of that namespace shares the address and its inbox. The address is not a session: it
+has no session record, and no `list` or `broadcast` includes it.
+
+### 6.1 Plugin caller {#plugin-caller}
+
+A plugin call is a `Fleet` call that a plugin script makes through its tool functions: in a plugin UI
+call ([plugin-ui.md, tool functions](plugin-ui.md#tool-functions)), or in a `Script` run whose source
+is `plugin` and `path` ([script-tool.md, validation](script-tool.md#validation)). A call by an inline
+`Script` run, by an agent the script dispatched, or by any later turn is not one.
+
+- The sender of a plugin call's messages is the plugin's address, in the store and in the message
+  envelope ([delivery modes](#delivery-modes)). The tool MUST take the namespace from the run, never
+  from the call's arguments.
+- The two identity checks of [parameter schema](#parameter-schema) do not apply to a plugin call,
+  except that `list` of scope `children` still needs the invoking session's ID. `list`, target
+  resolution and `broadcast` otherwise treat the invoking session as they do for its own call.
+- `status` of a plugin call covers every message the address sent that the store still holds,
+  whichever boot window sent it.
+- A plugin call's `query` is never a waited query ([waited query](#waited-query)), also when the
+  invoking session is a child session. Its one reply goes to the address's inbox with the query's
+  `correlationId`, the target session as sender, the `subject` of [action `query`](#query), and the
+  reply text alone as `body`. The call's text ends, in place of the sentence starting
+  `Do not poll for the reply`, with
+  `The reply arrives in the inbox of <address> with correlationId <correlationId>.`
+
+### 6.2 Plugin target {#plugin-target}
+
+- A target that starts with `plugin:` after trimming is a plugin address and never a session ID or
+  prefix. It is accepted by `send`, in `target` and `targets`, from any caller.
+- The address is known when the local session store holds a message it sent, or else when the
+  caller's live catalog resolves the namespace ([plugin.md, live catalog](plugin.md#live-catalog)).
+  An unknown address is rejected with the error text `unknown plugin "<namespace>"`, followed by
+  `: <message>` when the live catalog's read throws.
+
+  > Note (non-normative): a session of another workspace need not have the plugin in its catalog, and
+  > still has to be able to answer a message the plugin sent it.
+
+- A `query` to a plugin address MUST be rejected as a tool error with the text
+  `plugin address "<target>" takes no queries`, before the address is looked up.
+- A message to a plugin address is stored `pending` and MUST NOT be delivered to any session or start
+  a turn. Its result ([result](#result)) has `target` the address, `state` `inbox`, and `status`
+  `pending`. Its `body` is stored verbatim: one that starts with `/` is not executed. `deliver` and
+  `abort` pass the checks of [parameter schema](#parameter-schema) and have no effect.
+
+### 6.3 Actions `inbox` and `ack` {#inbox}
+
+Both act on the address of the calling plugin alone. A call that is not a plugin call MUST be
+rejected as a tool error with the text
+`Fleet action "<action>" is available to plugin scripts only`, checked directly after the
+action/field combinations.
+
+- `inbox` returns the messages `pending` for the address in ascending `messageId` order and changes
+  none, so two readers can receive the same message until one acknowledges it. `details` is
+  `{ action: "inbox", address, messages: [{ messageId, from, subject?, body, at, correlationId? }…] }`:
+  `from` is the sender the store recorded, a session ID or a plugin address, never read from the
+  `body`; `at` is the enqueue time in milliseconds since the Unix epoch; `subject` is omitted when
+  absent; `correlationId` is present for a query reply only. The text is
+  `<n> unacknowledged messages for <address>`.
+- `ack` requires `messageIds`, a non-empty array of integers, else the call MUST be rejected as a tool
+  error with the text `messageIds is required and must be a non-empty array of integers for action "ack"`.
+  It marks each listed message that is `pending` for the address `delivered`, in one transaction.
+  `details` is `{ action: "ack", address, acked, ignored }`: `acked` the IDs this call marked, `ignored`
+  the others (already acknowledged, expired, or not for this address), each without duplicates in
+  first-occurrence order. An ignored ID is no error. The text is
+  `acknowledged <n> messages for <address>`, followed by `; ignored <ids>`, joined by `", "`, when
+  `ignored` is not empty.
+- The sender's `status` of a message shows `pending` until it is acknowledged, then `delivered`.
+- An unacknowledged message is kept until the age limit of
+  [session-store.md, membership and lifecycle](session-store.md#membership-lifecycle) deletes it. No
+  failure is reported then; the sender's `status` becomes `unknown`.
+
+## 7. Fleet feed {#fleet-feed}
 
 The fleet feed carries a `list` to an RPC client that shows the fleet itself, under the same
 announcement as the task feed ([task.md, task feed](task.md#task-feed)): when the main session runs in
@@ -335,7 +413,7 @@ non-empty, else `null`.
 - A failure computing the feed MUST leave the widget as it is and MUST NOT be reported.
 - Reading the feed is not a `Fleet` call: it MUST NOT change fleet state.
 
-## 7. Prompt guidelines {#prompt-guidelines}
+## 8. Prompt guidelines {#prompt-guidelines}
 
 The tool's registration MUST carry a `promptGuidelines` field whose lines are those of this block, one
 guideline each, in order:
@@ -350,13 +428,15 @@ Before changing files or Git state that other sessions may share, `Fleet` `list`
 > Note (non-normative): the host shows a tool's `promptGuidelines` as `<rules>` lines only in its
 > default system prompt, and only while the tool is active.
 
-## 8. Specification gaps {#gaps}
+## 9. Specification gaps {#gaps}
 
 - The conversation rendering associated with `renderShell: "self"` is unspecified.
 
 - The collation of session-ID ordering depends on the host's locale.
 - A child session listed by scope `children` shows the dispatch's task as its latest turn and no
   later turn: recording its turns as they happen is not required.
+- The number and total size of the messages one `inbox` call returns have no bound.
+- Two unrelated plugins with the same namespace on one machine share one address.
 - A waited query has no time limit: it ends only by reply, failure, or abort.
 - A delivered `followUp` whose turn never starts, because the host handles the injected message
   without starting one, is not observable: no turn start and no `agent_end` report it, so the

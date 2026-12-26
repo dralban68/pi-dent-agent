@@ -621,6 +621,8 @@ type-check a script against them, and a script that misuses a tool function fail
     tool's result by the same rule.
 - A script can have several nested calls running at once; the tool starts each when its tool
   function is called, and the host orders them.
+- A nested `Fleet` call of a run with a `plugin` source is made as the plugin, not as the session
+  ([fleet-tool.md, plugin caller](fleet-tool.md#plugin-caller)).
 - A nested call runs inside the run's deadline ([timeout and delivery](#timeout-delivery)). At settlement the tool MUST abort
   the signal it gave every nested call still running, MUST NOT wait for them, and MUST drop their
   outcomes.

@@ -88,15 +88,15 @@ tool's:
 | Column              | Type                       | Contract                                                                                                                                                                                    |
 | ------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `message_id`        | integer, autoincrement key | The `messageId`.                                                                                                                                                                            |
-| `sender_session_id` | text                       | The invoking session's ID.                                                                                                                                                                  |
-| `target_session_id` | text                       | The resolved target session ID.                                                                                                                                                             |
+| `sender_session_id` | text                       | The invoking session's ID, or the plugin address of a plugin call ([fleet-tool.md, plugin caller](fleet-tool.md#plugin-caller)).                                                            |
+| `target_session_id` | text                       | The resolved target session ID, or a plugin address ([fleet-tool.md, plugin target](fleet-tool.md#plugin-target)).                                                                          |
 | `boot_id`           | text                       | The sending boot window's ID; for a query reply ([fleet-tool.md, action `query`](fleet-tool.md#query)), the `boot_id` of its query, so the reply lives as long as the querying boot window. |
 | `kind`              | text                       | `send` or `query`.                                                                                                                                                                          |
 | `subject`           | text, nullable             | The `subject`, null when absent.                                                                                                                                                            |
 | `body`              | text                       | The `body`.                                                                                                                                                                                 |
 | `deliver`           | text                       | `steer` or `followUp`; `followUp` for a `query`, whose delivery ignores the `followUp` rules of [delivery](#delivery).                                                                      |
 | `abort`             | integer                    | `1` when `abort: true`, else `0`.                                                                                                                                                           |
-| `correlation_id`    | text, nullable             | The `correlationId` of a `query`, else null.                                                                                                                                                |
+| `correlation_id`    | text, nullable             | The `correlationId` of a `query`, and of a query reply to a plugin address; else null.                                                                                                      |
 | `status`            | text                       | `pending`, `delivered`, or `rejected` (`unknown` is never stored).                                                                                                                          |
 | `rejection_reason`  | text, nullable             | The rejection reason of a `rejected` row.                                                                                                                                                   |
 | `created_at`        | integer                    | Enqueue time, milliseconds since the Unix epoch.                                                                                                                                            |
@@ -174,7 +174,7 @@ owner process is gone, with the boot locks (below) checked after that session st
     MUST be left unchanged, with its messages.
   - A `send` or `query` whose target's record the store no longer holds when its row is written
     MUST be written `rejected` with the reason `target session ended before delivery`, never
-    `pending`.
+    `pending`. A plugin address has no record, and this rule does not apply to it.
   - A reload MUST keep the record, set its `state` to `idle` and its `owner_boot` to null, and
     leave its pending messages untouched. A child session record is not kept: it is deleted with
     its boot window (below). Like deletion, the rule binds the boot window that owns
@@ -208,11 +208,14 @@ owner process is gone, with the boot locks (below) checked after that session st
   treatment of a null `agents_dir`, are owned by [agent-tool.md, retention sweep](agent-tool.md#retention-sweep).
 - When a boot window opens the store, message rows created more than 7 days earlier are deleted.
   When a boot window with no remaining session closes through quit, every row it sent (`boot_id`)
-  is deleted; through reload, those not `pending` are deleted.
+  is deleted; through reload, those not `pending` are deleted. Neither close deletes a row whose sender
+  or target is a plugin address ([fleet-tool.md, plugin addresses](fleet-tool.md#plugin-address)): only
+  the age limit does.
 
 ## 5. Delivery {#delivery}
 
-A boot window delivers only the messages of sessions it owns. It delivers the messages of a child
+A boot window delivers only the messages of sessions it owns; a message to a plugin address is
+delivered to none and waits for its acknowledgement ([fleet-tool.md, actions `inbox` and `ack`](fleet-tool.md#inbox)). It delivers the messages of a child
 session record it wrote into the child's own conversation, under the delivery modes of
 [fleet-tool.md, delivery modes](fleet-tool.md#delivery-modes). It processes a session's `pending`
 messages in ascending `message_id` order when a message is enqueued, a session registers or turns
