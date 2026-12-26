@@ -481,26 +481,6 @@ export function makeFleetTool(deps: FleetToolDeps) {
         }
         const resolved = fleet.resolveRecipient(params.target, callerSessionId);
         if ("error" in resolved) return textError(resolved.error);
-        if (pluginSender !== undefined) {
-          // specs/fleet-tool.md#plugin-caller: never a waited query; the reply goes to the plugin's inbox.
-          const queued = fleet.enqueueQuery({
-            senderSessionId: pluginSender,
-            target: resolved.session,
-            subject: params.subject,
-            body: params.body,
-          });
-          const text = `Fleet query ${queued.messageId} enqueued to ${queued.target} (correlationId: ${queued.correlationId}, target state: ${queued.state}). The reply arrives in the inbox of ${pluginSender} with correlationId ${queued.correlationId}.`;
-          return {
-            content: [{ type: "text", text }],
-            details: {
-              action: "query",
-              messageId: queued.messageId,
-              correlationId: queued.correlationId,
-              target: queued.target,
-              state: queued.state,
-            },
-          };
-        }
         if (identity === "child") {
           // A child session's query waits for the reply (specs/fleet-tool.md#waited-query).
           let waited: ReturnType<FleetCoordinator["queryAndWait"]>;
@@ -545,7 +525,12 @@ export function makeFleetTool(deps: FleetToolDeps) {
           subject: params.subject,
           body: params.body,
         });
-        const text = `Fleet query ${queued.messageId} enqueued to ${queued.target} (correlationId: ${queued.correlationId}, target state: ${queued.state}). Do not poll for the reply — the target will deliver a followUp reply quoting correlationId ${queued.correlationId} when its child session settles.`;
+        // specs/fleet-tool.md#plugin-caller: the reply to a plugin's query goes to the plugin's inbox.
+        const replyNote =
+          pluginSender === undefined
+            ? `Do not poll for the reply — the target will deliver a followUp reply quoting correlationId ${queued.correlationId} when its child session settles.`
+            : `The reply arrives in the inbox of ${pluginSender} with correlationId ${queued.correlationId}.`;
+        const text = `Fleet query ${queued.messageId} enqueued to ${queued.target} (correlationId: ${queued.correlationId}, target state: ${queued.state}). ${replyNote}`;
         return {
           content: [{ type: "text", text }],
           details: {

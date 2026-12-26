@@ -489,6 +489,13 @@ test("a plugin's query: its reply lands in the inbox with correlationId and the 
       ),
     );
     const correlationId = (queued.details as { correlationId: string }).correlationId;
+    // specs/fleet-tool.md#plugin-caller: the text names the inbox in place of the followUp sentence.
+    assert.ok(
+      resultText(queued).endsWith(
+        ` The reply arrives in the inbox of plugin:acme with correlationId ${correlationId}.`,
+      ),
+    );
+    assert.doesNotMatch(resultText(queued), /Do not poll for the reply/);
     await waitFor(
       () =>
         rows(s.dbPath, "SELECT 1 FROM fleet_messages WHERE target_session_id = 'plugin:acme'")
