@@ -34,6 +34,7 @@ import { isThinkingLevel, serializeDescriptor, serializeModelClasses } from "./m
 import { parsedModelGuidance } from "./model-guidance.ts";
 import { mergedObject } from "./config.ts";
 import { toJsonObject } from "./json.ts";
+import { contextTrusted } from "./settings.ts";
 import {
   withContinuationLine,
   withoutContinuationLine,
@@ -704,12 +705,19 @@ export function makeSessionTool(deps: SessionToolDeps) {
         : null;
       const registry = ctx ? ctx.modelRegistry : host?.modelRegistry?.();
       const modelClasses = serializeModelClasses(mergedObject(deps.boot.config, "modelClasses"));
-      const { models, catalog, report, refs, credentials } = await reportSessionModels(
-        registry,
-        guidance,
-        { boot: deps.boot, active, modelClasses },
-        signal,
-      );
+      const { models, enabledModels, catalog, report, refs, missing, lines } =
+        await reportSessionModels(
+          registry,
+          guidance,
+          {
+            boot: deps.boot,
+            active,
+            modelClasses,
+            cwd,
+            projectTrusted: ctx ? contextTrusted(ctx) : false,
+          },
+          signal,
+        );
       const billingReport = deps.billing ? await deps.billing.report(refs, signal) : null;
       const usage = await usageRead;
       const text = [
@@ -721,8 +729,7 @@ export function makeSessionTool(deps: SessionToolDeps) {
         `model: ${model ?? "(none)"}`,
         `ledger: ${usage.ledger}`,
         "models:",
-        ...models,
-        ...credentials.lines,
+        ...lines,
         "modelClasses:",
         // Why: integer-like keys enumerate numerically in a plain object, so the keys are sorted
         // explicitly.
@@ -738,7 +745,7 @@ export function makeSessionTool(deps: SessionToolDeps) {
       return {
         content: [{ type: "text", text }],
         // specs/session-tool.md#result
-        structuredContent: toJsonObject({ models, model, billing: billingReport }),
+        structuredContent: toJsonObject({ models, enabledModels, model, billing: billingReport }),
         details: {
           sessionId,
           sessionKind,
@@ -747,7 +754,8 @@ export function makeSessionTool(deps: SessionToolDeps) {
           cwd,
           model,
           models,
-          unconfiguredProviders: credentials.missing,
+          enabledModels,
+          unconfiguredProviders: missing,
           modelClasses,
           modelGuidance: report,
           billing: billingReport,

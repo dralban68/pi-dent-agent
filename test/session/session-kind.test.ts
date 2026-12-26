@@ -1,6 +1,7 @@
 import "../support/no-pi-dent-dir.ts";
 import "../support/isolate-session-store.ts";
 import assert from "node:assert/strict";
+import "../support/isolate-agent-dir.ts";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

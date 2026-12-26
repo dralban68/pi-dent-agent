@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "../support/isolate-agent-dir.ts";
 import { test } from "node:test";
 import { guidanceToInject } from "../../lib/guidance-inject.ts";
 import { BillingService } from "../../lib/billing.ts";
@@ -381,10 +382,12 @@ test("Session: the report query, details.billing, and the billing text", async (
     at(billing.providers, 0).models.map((m) => m.model),
     ["anthropic/opus"],
   );
-  // specs/session-tool.md#result: structuredContent mirrors details' models, model and billing.
+  // specs/session-tool.md#result: structuredContent mirrors details' models, enabledModels, model and billing.
   const details = result.details as { models: unknown; model: unknown };
+  // The isolated agent directory sets no enabledModels.
   assert.deepEqual(result.structuredContent, {
     models: details.models,
+    enabledModels: null,
     model: details.model,
     billing,
   });

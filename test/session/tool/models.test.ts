@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "../../support/isolate-agent-dir.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

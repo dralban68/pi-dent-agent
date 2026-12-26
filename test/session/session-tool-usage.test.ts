@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "../support/isolate-agent-dir.ts";
 import { test } from "node:test";
 import type { BootSnapshot } from "../../lib/engine.ts";
 import { TaskRegistry } from "../../lib/registry.ts";

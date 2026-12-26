@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { test, type TestContext } from "node:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -9,6 +9,7 @@ import type { BootSnapshot } from "../../lib/engine.ts";
 import type { HostSession } from "../../lib/host.ts";
 import { serializeModelClasses } from "../../lib/model-string.ts";
 import { makeSessionTool, sessionParameterSchema } from "../../lib/tools.ts";
+import { agentDir } from "../support/isolate-agent-dir.ts";
 
 function boot(
   modelClasses?: Record<string, unknown>,
@@ -114,6 +115,7 @@ test("Session details: identity, null rules, sorted models, canonical classes", 
     cwd: "/w/cwd",
     model: "anthropic/claude:high",
     models: ["anthropic/Zed", "anthropic/claude", "openai/gpt"],
+    enabledModels: null,
     unconfiguredProviders: [],
     modelClasses: {
       big: "anthropic/claude:high",
@@ -129,6 +131,7 @@ test("Session details: identity, null rules, sorted models, canonical classes", 
   // specs/session-tool.md#result
   assert.deepEqual(result.structuredContent, {
     models: ["anthropic/Zed", "anthropic/claude", "openai/gpt"],
+    enabledModels: null,
     model: "anthropic/claude:high",
     billing: null,
   });
@@ -205,6 +208,7 @@ test("Session: null file and model, empty models and classes", async () => {
     cwd: "/w/cwd",
     model: null,
     models: [],
+    enabledModels: null,
     unconfiguredProviders: [],
     modelClasses: {},
     modelGuidance: null,
@@ -415,4 +419,91 @@ test("Session: a call with no session ID fails before reporting anything", async
     "specs/session-tool.md#result: the failure is the call's whole result",
   );
   assert.equal(res.structuredContent, undefined);
+});
+
+const scopeInventory = [
+  { provider: "b", id: "sonnet-2" },
+  { provider: "a", id: "sonnet-1", reasoning: true },
+  { provider: "a", id: "haiku" },
+];
+
+/** A session whose global and project settings files hold the given text. */
+function settingsFixture(t: TestContext, files: { global?: string; project?: string }) {
+  const cwd = mkdtempSync(join(tmpdir(), "pi-dent-session-settings-"));
+  const globalFile = join(agentDir, "settings.json");
+  t.after(() => {
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(globalFile, { force: true });
+  });
+  if (files.global !== undefined) writeFileSync(globalFile, files.global);
+  if (files.project !== undefined) {
+    mkdirSync(join(cwd, ".pi"));
+    writeFileSync(join(cwd, ".pi", "settings.json"), files.project);
+  }
+  return async (trusted = false, guidance?: Record<string, unknown>) => {
+    const ctx = {
+      ...stubCtx("scope", { available: scopeInventory }),
+      cwd,
+      isProjectTrusted: () => trusted,
+    };
+    const result = await run({ boot: boot(undefined, guidance) }, {}, ctx);
+    assert.notEqual(result.isError, true);
+    const first = result.content[0];
+    return { ...result, text: first?.type === "text" ? first.text : "" };
+  };
+}
+
+const enabled = (...patterns: string[]) => JSON.stringify({ enabledModels: patterns });
+
+// specs/session-tool.md#enabled-models
+test("Session enabledModels: the host's matching, in pattern then inventory order, no level", async (t) => {
+  const call = settingsFixture(t, { global: enabled("a/haiku", "*sonnet*", "a/sonnet-1:high") });
+  const { details, structuredContent, text } = await call();
+  const expected = ["a/haiku", "b/sonnet-2", "a/sonnet-1"];
+  assert.deepEqual(details.enabledModels, expected);
+  assert.deepEqual(details.models, ["a/haiku", "a/sonnet-1", "b/sonnet-2"]);
+  assert.deepEqual(structuredContent, {
+    models: details.models,
+    enabledModels: expected,
+    model: null,
+    billing: null,
+  });
+  assert.match(
+    text,
+    /^models:\na\/haiku\na\/sonnet-1\nb\/sonnet-2\nenabledModels:\na\/haiku\nb\/sonnet-2\na\/sonnet-1\nmodelClasses:$/m,
+  );
+});
+
+test("Session enabledModels: null for an empty list, [] when no pattern matches", async (t) => {
+  const empty = await settingsFixture(t, { global: enabled() })();
+  assert.equal(empty.details.enabledModels, null);
+  assert.doesNotMatch(empty.text, /enabledModels/);
+  const none = await settingsFixture(t, { global: enabled("a/absent-model") })();
+  assert.deepEqual(none.details.enabledModels, []);
+  assert.match(none.text, /^enabledModels:\nmodelClasses:$/m);
+});
+
+test("Session enabledModels: the project's list replaces the global one only when trusted", async (t) => {
+  const call = settingsFixture(t, { global: enabled("a/haiku"), project: enabled("b/sonnet-2") });
+  assert.deepEqual((await call(false)).details.enabledModels, ["a/haiku"]);
+  assert.deepEqual((await call(true)).details.enabledModels, ["b/sonnet-2"]);
+});
+
+test("Session enabledModels: independent of model guidance, and read on each call", async (t) => {
+  const call = settingsFixture(t, { global: enabled("a/haiku") });
+  const guidance = { models: { "b/sonnet-2": { when: "always" } } };
+  const first = await call(false, guidance);
+  assert.deepEqual(first.details.models, ["b/sonnet-2"]);
+  assert.deepEqual(first.details.enabledModels, ["a/haiku"]);
+  writeFileSync(join(agentDir, "settings.json"), enabled("a/sonnet-1"));
+  assert.deepEqual((await call()).details.enabledModels, ["a/sonnet-1"]);
+});
+
+test("Session enabledModels: an unreadable file and a wrong type are reported in the text", async (t) => {
+  const broken = await settingsFixture(t, { global: "{ not json" })();
+  assert.equal(broken.details.enabledModels, null);
+  assert.match(broken.text, /^enabledModels: settings not read: .*settings\.json: .+$/m);
+  const wrong = await settingsFixture(t, { global: '{ "enabledModels": "a/haiku" }' })();
+  assert.equal(wrong.details.enabledModels, null);
+  assert.match(wrong.text, /^enabledModels: ignored: not a list of strings$/m);
 });

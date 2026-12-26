@@ -36,6 +36,7 @@ gathering other report data. A call MUST NOT change session state; its report qu
 | `cwd`                   | string                 | The session's working directory.                                                                                                                                                                                                                                                                                                                                                                                            |
 | `model`                 | string \| `null`       | Canonical serialization ([model-string.md, canonical serialization](model-string.md#serialization)) of the session's current model and thinking level; `null` when none is selected.                                                                                                                                                                                                                                        |
 | `models`                | string[]               | The `provider/id` of each guided model of the configured models ([model-guidance.md, guided models](model-guidance.md#guided-models)), in that section's order when guidance is active; otherwise every configured model in lexicographic order. Deduplicate identifiers. `[]` without a model runtime. It is not the set an `Agent` call can dispatch ([agent-tool.md, model and thinking](agent-tool.md#model-thinking)). |
+| `enabledModels`         | string[] \| `null`     | The models the host's `enabledModels` setting enables ([enabled models](#enabled-models)); `null` when it sets no scope.                                                                                                                                                                                                                                                                                                    |
 | `unconfiguredProviders` | string[]               | Distinct provider IDs with missing credentials as determined below, in lexicographic order. `[]` when none are known.                                                                                                                                                                                                                                                                                                       |
 | `modelClasses`          | Record<string, string> | The active `modelClasses` mapping ([model-string.md, model classes](model-string.md#model-classes)), each value in canonical serialization; `{}` when none is configured.                                                                                                                                                                                                                                                   |
 | `modelGuidance`         | object[] \| `null`     | One `{ model, when }` per guided model of the configured models, in the order of [model-guidance.md, guided models](model-guidance.md#guided-models): `model` its identifier, `when` its model entry's `when`; `null` when model guidance is not active for the configured models.                                                                                                                                          |
@@ -43,7 +44,7 @@ gathering other report data. A call MUST NOT change session state; its report qu
 | `ledger`                | string                 | `"ok"`; `"unavailable"` while the task ledger is unusable ([task-ledger.md, failures](task-ledger.md#failures)); `"busy"` when the read was abandoned at the read deadline ([task-ledger.md, concurrent access](task-ledger.md#concurrent-access)); `"missing"` when the ledger holds no row for the session (below).                                                                                                       |
 | `usage`                 | object \| `null`       | `{ own, tasks: { count, usage }, total }` (below) when `ledger` is `"ok"`; else `null`.                                                                                                                                                                                                                                                                                                                                     |
 
-The result's `structuredContent` MUST be `{ models, model, billing }`, each field equal to the
+The result's `structuredContent` MUST be `{ models, enabledModels, model, billing }`, each field equal to the
 `details` field of that name; a script reads it as `structured`
 ([script-tool.md, calling a tool](script-tool.md#calling-tool)). The `no session ID for Session`
 failure carries no `structuredContent`.
@@ -51,7 +52,9 @@ failure carries no `structuredContent`.
 The text content MUST render the same data, one `<field>: <value>` line for each of `sessionId`,
 `sessionKind`, `userInput`, `sessionFile`, `cwd`, `model`, and `ledger`, in that order
 (`sessionFile: (none)` and `model: (none)` for `null`), then a
-`models:` line followed by one model per line, then the provider credential lines below, then a
+`models:` line followed by one model per line, then, when `enabledModels` is not `null`, an
+`enabledModels:` line followed by one of its models per line, then the provider credential lines
+below, then the settings warnings of [enabled models](#enabled-models), then a
 `modelClasses:` line followed by one
 `<class> → <model>` line per class in lexicographic order of class name, then, when the model
 catalog of the configured models ([model-guidance.md, model catalog](model-guidance.md#model-catalog)) is
@@ -67,7 +70,7 @@ Selectors that do not resolve to an inventory model contribute no provider. `Ses
 A known missing provider is
 listed once as `<provider> (provider-not-configured)` under `unconfiguredProviders:`; this
 heading is omitted when the list is empty. An unknown result is not marked. A failed check's
-warning MUST follow the provider credential lines, or the model lines when no provider is
+warning MUST follow the provider credential lines, or the lines before them when no provider is
 marked; warnings are ordered by provider ID. The credential check MUST NOT change the set of
 configured models used for `models`, model guidance, or billing.
 
@@ -100,6 +103,31 @@ of `own`, `tasks.usage`, and `total`; `<count>` being `tasks.count`, and `<noun>
 it is 1, else `agents`. Otherwise they are the single line `usage: ledger unavailable`,
 `usage: ledger busy`, or `usage: no ledger row`, for `ledger` `"unavailable"`, `"busy"`, and
 `"missing"`.
+
+### 2.1 Enabled models {#enabled-models}
+
+The host's `enabledModels` setting is a list of model patterns that limits the models the host
+offers for selection. On each call, `Session` MUST read it from the host's settings files for the
+session's working directory, the project's file only when the session's project is trusted, a value
+in the project's file replacing the global one. A scope set by the host's command line or changed
+in the running session without being saved is not reported.
+
+- When the setting is absent or an empty list, `enabledModels` MUST be `null`: every model is
+  enabled.
+- Otherwise it MUST be the `provider/id` of each configured model the host's own pattern resolution
+  selects, without a thinking level, deduplicated, in that resolution's order: by pattern, then in
+  inventory order within a pattern. A pattern that matches no model contributes none; when none
+  matches, the list is `[]`, for which the host itself applies no scope.
+- It is independent of model guidance: it can hold models that `models` omits.
+
+A settings file that cannot be read or parsed contributes no value, and a value that is not a list
+of strings counts as absent. `Session` MUST report each in the text content, one line each, the
+unreadable files first:
+
+```text
+enabledModels: settings not read: <file>: <error>
+enabledModels: ignored: not a list of strings
+```
 
 ## 3. Session kind {#session-kind}
 

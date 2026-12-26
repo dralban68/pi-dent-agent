@@ -1,4 +1,8 @@
-import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
+import {
+  type ModelRegistry,
+  type ModelRuntime,
+  resolveModelScopeWithDiagnostics,
+} from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRef } from "../../billing-text.ts";
 import type { BootSnapshot } from "../../engine.ts";
@@ -15,11 +19,14 @@ import {
   serializeDescriptor,
 } from "../../model-string.ts";
 import { VIRTUAL_MODEL_API, checkProviderCredentials } from "../../credentials.ts";
+import { readSettings } from "../../settings.ts";
 
 interface ReachableModels {
   boot: BootSnapshot;
   active: ModelRef | undefined;
   modelClasses: Record<string, string>;
+  cwd: string;
+  projectTrusted: boolean;
 }
 
 // specs/session-tool.md#result
@@ -81,6 +88,39 @@ async function providerReport(
   return { missing, lines };
 }
 
+// Why: the host exports its pattern resolution for a ModelRuntime only, and reads nothing of it but
+// `getAvailable`; the session has a ModelRegistry.
+function isScopeSource(value: object): value is ModelRuntime {
+  return "getAvailable" in value;
+}
+
+// specs/session-tool.md#enabled-models
+async function enabledModelsReport(
+  available: readonly Model<Api>[],
+  { cwd, projectTrusted }: ReachableModels,
+) {
+  const warnings: string[] = [];
+  const settings = readSettings(
+    cwd,
+    projectTrusted,
+    (message) => warnings.push(`enabledModels: settings not read: ${message}`),
+    new Set(),
+  );
+  const patterns: unknown = settings.getEnabledModels();
+  const isList =
+    Array.isArray(patterns) && patterns.every((pattern) => typeof pattern === "string");
+  if (patterns !== undefined && !isList) {
+    warnings.push("enabledModels: ignored: not a list of strings");
+  }
+  const source = { getAvailable: () => Promise.resolve(available) };
+  if (!isList || patterns.length === 0 || !isScopeSource(source)) {
+    return { enabledModels: null, lines: [], warnings };
+  }
+  const { scopedModels } = await resolveModelScopeWithDiagnostics(patterns, source);
+  const enabledModels = scopedModels.map(({ model }) => `${model.provider}/${model.id}`);
+  return { enabledModels, lines: ["enabledModels:", ...enabledModels], warnings };
+}
+
 export async function reportSessionModels(
   registry: ModelRegistry | undefined,
   guidance: ModelGuidance,
@@ -108,5 +148,15 @@ export async function reportSessionModels(
   const refs: ModelRef[] = isActive
     ? guided.map((g) => ({ provider: g.provider, id: g.id }))
     : available.map((entry) => ({ provider: entry.provider, id: entry.id }));
-  return { models, catalog, report, refs, credentials: await credentialsRead };
+  const enabled = await enabledModelsReport(available, reach);
+  const { missing, lines } = await credentialsRead;
+  return {
+    models,
+    enabledModels: enabled.enabledModels,
+    catalog,
+    report,
+    refs,
+    missing,
+    lines: [...models, ...enabled.lines, ...lines, ...enabled.warnings],
+  };
 }
