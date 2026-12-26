@@ -53,6 +53,7 @@ export function sandbox(): Sandbox {
     tmpdir: process.env.TMPDIR,
     agentDir: process.env.PI_CODING_AGENT_DIR,
     fleetDb: process.env.PI_DENT_FLEET_DB,
+    searchDb: process.env.PI_DENT_SEARCH_DB,
     cwd: process.cwd(),
   };
   process.env.HOME = home;
@@ -60,6 +61,7 @@ export function sandbox(): Sandbox {
   process.env.PI_CODING_AGENT_DIR = agentDir;
   process.env.TMPDIR = join(root, "tmp");
   process.env.PI_DENT_FLEET_DB = join(root, "fleet-v2.sqlite");
+  process.env.PI_DENT_SEARCH_DB = join(root, "search-v3.sqlite");
   const restoreLedger = isolateTaskLedger(root);
   process.chdir(project);
   return {
@@ -76,6 +78,7 @@ export function sandbox(): Sandbox {
         ["TMPDIR", previous.tmpdir],
         ["PI_CODING_AGENT_DIR", previous.agentDir],
         ["PI_DENT_FLEET_DB", previous.fleetDb],
+        ["PI_DENT_SEARCH_DB", previous.searchDb],
       ] as const) {
         if (value === undefined) delete process.env[name];
         else process.env[name] = value;
