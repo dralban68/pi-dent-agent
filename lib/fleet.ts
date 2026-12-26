@@ -876,11 +876,11 @@ export class FleetCoordinator {
     return callerSessionId !== undefined && session.parentSessionId === callerSessionId;
   }
 
-  // specs/fleet-tool.md#parameter-schema, specs/session-store.md#membership-lifecycle
   isClosed(): boolean {
     return this.closed;
   }
 
+  // specs/fleet-tool.md#parameter-schema, specs/session-store.md#membership-lifecycle
   resolveRecipient(
     rawTarget: string,
     callerSessionId?: string,
