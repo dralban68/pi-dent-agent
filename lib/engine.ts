@@ -105,6 +105,7 @@ import { makeChildFleetTool } from "./fleet-tool.ts";
 import { makeScriptTool } from "./script-tool.ts";
 import { DEFAULT_TOOLS_ALLOW } from "./script-tool-types.ts";
 import { registerReadErrorHint } from "./output-file.ts";
+import { registerToolNameRepair } from "./tool-name-repair.ts";
 import { makeBashTool, type BashSettings } from "./bash-tool.ts";
 import {
   childCwd,
@@ -1776,6 +1777,7 @@ export class DispatchEngine {
           ...(this.deps.builtinExtensions ?? defaultBuiltinExtensions()),
           // specs/script-tool.md#timeout-delivery
           (pi) => registerReadErrorHint(pi, () => childDir),
+          registerToolNameRepair,
           registerSummaryLine,
           // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers).
           ...(pluginMcpPlan.register

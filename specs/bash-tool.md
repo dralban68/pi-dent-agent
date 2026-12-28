@@ -306,7 +306,8 @@ different names to the host, which compares tool names exactly.
   session to a tool named `bash`, with the reason text
   ``The `bash` tool is disabled: use `Bash`.``; a blocked call runs no process and registers
   no task.
-- Both rules apply to the name `bash`, whatever registered the tool.
+- Both rules apply to the name `bash`, whatever registered the tool. The block applies to the name
+  a call has after [tool-name-repair.md, repair](tool-name-repair.md#repair).
 - `Bash` MUST be registered unconditionally at extension load, active on registration like
   every pi-dent tool. The extension MUST NOT activate `Bash` because a host tool selection names
   `bash`: whether `Bash` is active follows the host's rules for an extension tool alone.

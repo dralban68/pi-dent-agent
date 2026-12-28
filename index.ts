@@ -26,6 +26,8 @@ import {
   runFleetQuery,
 } from "./lib/fleet.ts";
 import { registerReadErrorHint } from "./lib/output-file.ts";
+import { registerToolNameRepair } from "./lib/tool-name-repair.ts";
+import { blockBuiltinBash, deactivateBuiltinBash } from "./lib/builtin-bash.ts";
 import { runFleetCommand } from "./lib/fleet-command.ts";
 import { recapRuntime } from "./lib/recap.ts";
 import { renderRecapEntry } from "./lib/recap-render.ts";
@@ -187,26 +189,6 @@ async function shutdownStepAsync(
   } catch (error) {
     report(shutdownFailure(what, error));
   }
-}
-
-/** specs/bash-tool.md#builtin-suppression: the block reason for a built-in `bash` call. */
-const BASH_BLOCKED_REASON = "The `bash` tool is disabled: use `Bash`.";
-
-/** specs/bash-tool.md#builtin-suppression: the warning of a selection with no shell tool. */
-const NO_SHELL_NOTICE =
-  "pi-dent: the tool selection names `bash`, which is disabled, and omits `Bash`: the session has no shell tool";
-
-/**
- * specs/bash-tool.md#builtin-suppression: every session_start deactivates the built-in `bash`,
- * and a selection that still names it while omitting `Bash` leaves the session
- * without a shell tool.
- */
-function deactivateBuiltinBash(pi: ExtensionAPI, ctx: ExtensionContext): void {
-  const active = pi.getActiveTools();
-  pi.setActiveTools(active.filter((name) => name !== "bash"));
-  if (!active.includes("bash")) return;
-  if (pi.getAllTools().some((tool) => tool.name === "Bash")) return;
-  ctx.ui.notify(NO_SHELL_NOTICE, "warning");
 }
 
 /**
@@ -513,6 +495,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   registerReadErrorHint(pi, () => process.env.PI_DENT_SESSION_DIR);
+  registerToolNameRepair(pi);
 
   pi.on("tool_result", async (event, ctx) => {
     const sid = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
@@ -532,10 +515,7 @@ export default function (pi: ExtensionAPI) {
     if (sid) fleet.recordTurnEnd(sid);
   });
 
-  pi.on("tool_call", async (event) => {
-    if (event.toolName !== "bash") return;
-    return { block: true, reason: BASH_BLOCKED_REASON };
-  });
+  blockBuiltinBash(pi);
 
   // oxlint-disable-next-line max-lines-per-function -- accepted size debt: session_start handler
   pi.on("session_start", async (event, ctx) => {
