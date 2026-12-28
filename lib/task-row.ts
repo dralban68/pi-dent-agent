@@ -2,6 +2,7 @@ import type { TaskRegistry } from "./registry.ts";
 import type { LedgerLink } from "./task-ledger-wiring.ts";
 import type { UsageSum } from "./usage.ts";
 import { NO_TAGS, type TaskTags } from "./task-tags.ts";
+import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { formatTokens } from "./usage.ts";
 import { shortenSessionDir } from "./util.ts";
 
@@ -247,6 +248,22 @@ export class AgentTaskRow extends TaskRow {
       }
     }
     return changed;
+  }
+
+  /** specs/agent-tool.md#usage */
+  trackStream(event: AgentSessionEvent): void {
+    if (event.type === "message_start" || event.type === "message_end") {
+      if (event.message.role === "assistant") this.streamedChars = 0;
+    } else if (event.type === "message_update") {
+      const update = event.assistantMessageEvent;
+      if (
+        update.type === "text_delta" ||
+        update.type === "thinking_delta" ||
+        update.type === "toolcall_delta"
+      ) {
+        this.streamedChars += update.delta.length;
+      }
+    }
   }
 
   protected detail(): string {

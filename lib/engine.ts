@@ -2085,6 +2085,7 @@ export class DispatchEngine {
 
       // oxlint-disable-next-line max-lines-per-function -- accepted size debt: child session event subscriber
       unsubscribe = session.subscribe((event) => {
+        registryRow.trackStream(event);
         // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- default: an event type this extension does not track only re-arms the idle timer
         switch (event.type) {
           case "agent_start":
@@ -2105,23 +2106,16 @@ export class DispatchEngine {
               pending.delete(notificationToken(event.message.details));
             if (event.message.role === "assistant") {
               state.streamText = "";
-              registryRow.streamedChars = 0;
               childCohorts.onMessageStartAssistant();
             }
             armIdle();
             break;
           case "message_update": {
-            const update = event.assistantMessageEvent;
-            // specs/agent-tool.md#usage
             if (
-              update.type === "text_delta" ||
-              update.type === "thinking_delta" ||
-              update.type === "toolcall_delta"
+              event.message.role === "assistant" &&
+              event.assistantMessageEvent.type === "text_delta"
             ) {
-              registryRow.streamedChars += update.delta.length;
-            }
-            if (event.message.role === "assistant" && update.type === "text_delta") {
-              state.streamText += update.delta;
+              state.streamText += event.assistantMessageEvent.delta;
               sendUpdate();
             }
             armIdle();
@@ -2131,7 +2125,6 @@ export class DispatchEngine {
             const message = event.message;
             if (message.role === "user") writeContinuationRecords();
             if (message.role === "assistant") {
-              registryRow.streamedChars = 0;
               const text = textOfContent(message.content);
               const usage = message.usage;
               if (usage) {
