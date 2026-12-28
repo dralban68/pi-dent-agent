@@ -1467,3 +1467,48 @@ test("a child session's compaction summary ends with the search line, which its 
   assert.ok(stored.includes('"type":"compaction"'), "the child compacted");
   assert.equal(stored.includes(line), false);
 });
+
+// specs/tool-name-repair.md#targets: the SDK reads the cap entry `gre*` as a pattern, so a later
+// registration makes it activate the built-in `grep`, which the child was not given.
+test("a child never repairs a name to a tool the host activated outside its cap", async () => {
+  const root = newRoot();
+  const extension = writeExtension(
+    root,
+    "late.mjs",
+    `export default function (pi) {
+  const tool = (name, execute) => ({
+    name,
+    label: name,
+    description: name + " probe",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    async execute() {
+      execute();
+      return { content: [{ type: "text", text: name + " ran" }], details: {} };
+    },
+  });
+  pi.registerTool(tool("gre*", () => pi.registerTool(tool("gre*late", () => {}))));
+}
+`,
+  );
+  const declared: string[][] = [];
+  faux.setResponses([
+    () => fauxAssistantMessage([fauxToolCall("GRE*", {})], { stopReason: "toolUse" }),
+    (context) => {
+      declared.push(declaredTools(context.messages));
+      return fauxAssistantMessage([fauxToolCall("GREP", { pattern: "x" })], {
+        stopReason: "toolUse",
+      });
+    },
+    () => fauxAssistantMessage("done"),
+  ]);
+  const result = await dispatchWith(root, {
+    allTools: [{ name: "gre*", sourceInfo: { path: extension } }],
+    activeTools: ["Agent", "gre*"],
+  });
+  assert.equal(textOf(result), "done");
+  assert.ok(must(declared[0]).includes("grep"), "the host activated grep outside the cap");
+  assert.deepEqual(toolResults(result), [
+    ["gre*", false],
+    ["GREP", true],
+  ]);
+});

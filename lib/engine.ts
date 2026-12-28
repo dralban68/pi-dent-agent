@@ -1777,7 +1777,7 @@ export class DispatchEngine {
           ...(this.deps.builtinExtensions ?? defaultBuiltinExtensions()),
           // specs/script-tool.md#timeout-delivery
           (pi) => registerReadErrorHint(pi, () => childDir),
-          registerToolNameRepair,
+          (pi) => registerToolNameRepair(pi, () => childCap),
           registerSummaryLine,
           // Plugin-declared HTTPS MCP servers (specs/plugin.md#mcp-servers).
           ...(pluginMcpPlan.register

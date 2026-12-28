@@ -10,23 +10,35 @@ running a tool. Models mix the host's lowercase names (`read`) with capitalised 
 
 - The main session and every child session, a `Fleet` query's included, MUST apply this section to
   each assistant message at its end, before the host looks up the tools of its calls.
-- For each tool call of the message whose name equals no active tool's name, when exactly one
-  active tool's name equals it after both are converted by ECMAScript `toLowerCase`, pi-dent MUST
-  replace the call's name with that tool's name. The call then runs as a call of that tool: the
-  argument validation, blocks and rendering of that tool apply.
-- A call whose name equals an active tool's name, matches no active tool, or matches more than one
-  MUST keep its name; the host answers it as it does any call.
-- Repair MUST change nothing else: the call's ID and arguments, the order of the message's content
-  and its other fields stay as they were.
+- The request tools of a message are the tools active when the host prepared the model request it
+  answers. A change of the active tools while the message streams MUST NOT affect its repair.
+- For each tool call whose name equals no request tool's name, when exactly one
+  [repair target](#targets)'s name equals it after both are converted by ECMAScript `toLowerCase`,
+  pi-dent MUST replace the call's name with that target's name. The call then runs as a call of
+  that tool, with its argument validation and blocks.
+- Any other call MUST keep its name; the host answers it as it does any call.
+- Repair MUST change nothing else: the call's ID, arguments and provider fields, the order of the
+  message's content and its other fields stay as they were.
 - The session file and later model requests carry the replaced name. No diagnostic is shown.
-- An inactive tool is never a match, so repair gives a session no tool it lacks.
 
-> Note (non-normative): with the host's `bash` removed from the active tools
-> ([bash-tool.md, suppression of the built-in tool](bash-tool.md#builtin-suppression)), a call of
-> `bash` runs as `Bash`.
+## 2. Repair targets {#targets}
 
-## 2. Specification gaps {#gaps}
+The repair targets of a message are its request tools, except that:
 
-- While the message streams, before its end, the host shows and reports the name the model wrote.
+- the host's `bash` MUST NOT be one, whether or not it is active
+  ([bash-tool.md, suppression of the built-in tool](bash-tool.md#builtin-suppression));
+- in a child session, a tool whose exact name is not among the child's effective tools
+  ([agent-tool.md, tools](agent-tool.md#tools)) MUST NOT be one, even when the host has activated it.
+
+> Note (non-normative): with `bash` removed from the active tools, a call of `bash` runs as
+> `Bash`.
+
+## 3. Specification gaps {#gaps}
+
+- The host draws a call's live card, and reports the call while the message streams, under the name
+  the model wrote. The card keeps that name and its renderer after the repair; a session opened
+  again from its file shows the replaced name.
+- An extension that changes the active tools in a `context` handler that runs before pi-dent's
+  changes the request tools pi-dent sees, though not those the host runs.
 - A tool name inside a `Script` or `codemode` program is not repaired.
 - A name that differs in more than letter case (`load_skill`, `Skill `) is not repaired.

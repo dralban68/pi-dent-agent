@@ -1,22 +1,27 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-function activeNameFor(name: string, active: readonly string[]): string {
-  if (active.includes(name)) return name;
+interface RepairTools {
+  requested: readonly string[];
+  targets: readonly string[];
+}
+
+function repairedName(name: string, { requested, targets }: RepairTools): string {
+  if (requested.includes(name)) return name;
   const lower = name.toLowerCase();
-  const matches = active.filter((candidate) => candidate.toLowerCase() === lower);
+  const matches = targets.filter((target) => target.toLowerCase() === lower);
   return matches.length === 1 ? (matches[0] ?? name) : name;
 }
 
 /** The message with its calls' names repaired; `undefined` when none changes (specs/tool-name-repair.md#repair). */
 function repairToolNames(
   message: AssistantMessage,
-  active: readonly string[],
+  tools: RepairTools,
 ): AssistantMessage | undefined {
   let changed = false;
   const content = message.content.map((part) => {
     if (part.type !== "toolCall") return part;
-    const name = activeNameFor(part.name, active);
+    const name = repairedName(part.name, tools);
     if (name === part.name) return part;
     changed = true;
     return { ...part, name };
@@ -24,12 +29,22 @@ function repairToolNames(
   return changed ? { ...message, content } : undefined;
 }
 
-// specs/tool-name-repair.md#repair
-export function registerToolNameRepair(pi: Pick<ExtensionAPI, "on" | "getActiveTools">): void {
+/** `cap` gives a child's effective tools (specs/tool-name-repair.md#targets); the main session has none. */
+export function registerToolNameRepair(
+  pi: Pick<ExtensionAPI, "on" | "getActiveTools">,
+  cap?: () => readonly string[] | undefined,
+): void {
+  let requested: readonly string[] = [];
+  // Why: `context` is the first event after the host fixes the request's tools.
+  pi.on("context", () => {
+    requested = pi.getActiveTools();
+  });
   pi.on("message_end", (event) => {
     if (event.message?.role !== "assistant") return;
     if (!event.message.content.some((part) => part.type === "toolCall")) return;
-    const message = repairToolNames(event.message, pi.getActiveTools());
+    const allowed = cap === undefined ? requested : (cap() ?? []);
+    const targets = requested.filter((name) => name !== "bash" && allowed.includes(name));
+    const message = repairToolNames(event.message, { requested, targets });
     if (message !== undefined) return { message };
   });
 }

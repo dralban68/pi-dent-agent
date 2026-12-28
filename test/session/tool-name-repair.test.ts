@@ -267,3 +267,109 @@ test("an exact, ambiguous, unknown or inactive name is left to the host", async 
     box.restore();
   }
 });
+
+function registerEcho(pi: ExtensionAPI, names: string[]): void {
+  for (const name of names) {
+    pi.registerTool({
+      name,
+      label: name,
+      description: name,
+      parameters: Type.Object({}),
+      execute: async () => ({ content: [{ type: "text", text: `ran ${name}` }], details: {} }),
+    });
+  }
+}
+
+// specs/tool-name-repair.md#repair
+test("tools changed while the message streams do not affect repair, and call fields survive", async () => {
+  const box = sandbox();
+  try {
+    const session = await openSession(
+      box,
+      (pi) => {
+        registerEcho(pi, ["Dup", "dup", "Solo"]);
+        registerToolNameRepair(pi);
+      },
+      ["Dup", "dup", "Solo"],
+    );
+    try {
+      let seen: readonly unknown[] = [];
+      faux.setResponses([
+        () => {
+          session.setActiveToolsByName(["Dup"]);
+          return fauxAssistantMessage(
+            [
+              { type: "text", text: "calling" },
+              fauxToolCall("dup", {}, { id: "c1" }),
+              { ...fauxToolCall("solo", {}, { id: "c2" }), thoughtSignature: "sig" },
+            ],
+            { stopReason: "toolUse" },
+          );
+        },
+        (context: { messages: readonly unknown[] }) => {
+          seen = context.messages;
+          return fauxAssistantMessage("done");
+        },
+      ] as FauxResponseStep[]);
+      await session.prompt("go");
+      assert.deepEqual(
+        outcomes(seen).map(({ text }) => text),
+        ["ran dup", "ran Solo"],
+      );
+      const stored = session.sessionManager
+        .getEntries()
+        .flatMap((entry) => (entry.type === "message" ? [entry.message] : []))
+        .find((message) => message.role === "assistant");
+      assert.deepEqual(must(stored).content, [
+        { type: "text", text: "calling" },
+        { type: "toolCall", id: "c1", name: "dup", arguments: {} },
+        { type: "toolCall", id: "c2", name: "Solo", arguments: {}, thoughtSignature: "sig" },
+      ]);
+    } finally {
+      session.dispose();
+    }
+  } finally {
+    box.restore();
+  }
+});
+
+// specs/tool-name-repair.md#targets
+test("neither the built-in bash nor a tool outside the cap is a repair target", async () => {
+  const box = sandbox();
+  try {
+    const session = await openSession(
+      box,
+      (pi) => {
+        registerEcho(pi, ["Bash", "Capped", "Kept"]);
+        registerToolNameRepair(pi, () => ["bash", "Bash", "Kept"]);
+      },
+      ["bash", "Bash", "Capped", "Kept"],
+    );
+    try {
+      const run = async (names: string[]) => {
+        let seen: readonly unknown[] = [];
+        faux.setResponses(
+          callsThenDone(
+            names.map((name): Call => [name, {}]),
+            (messages) => (seen = messages),
+          ),
+        );
+        await session.prompt("go");
+        return outcomes(seen)
+          .slice(-names.length)
+          .map(({ text }) => text);
+      };
+      assert.deepEqual(await run(["BASH", "capped", "kept"]), [
+        "ran Bash",
+        "Tool capped not found",
+        "ran Kept",
+      ]);
+      session.setActiveToolsByName(["bash", "Kept"]);
+      assert.deepEqual(await run(["BASH"]), ["Tool BASH not found"]);
+    } finally {
+      session.dispose();
+    }
+  } finally {
+    box.restore();
+  }
+});
