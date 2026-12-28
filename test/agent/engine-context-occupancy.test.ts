@@ -132,7 +132,11 @@ interface Dispatched {
 
 async function dispatch(
   responses: Parameters<typeof faux.setResponses>[0],
-  options: { maxRecoveryRetries?: number; compaction?: HostSession["compaction"] } = {},
+  options: {
+    maxRecoveryRetries?: number;
+    compaction?: HostSession["compaction"];
+    onEngine?: (engine: DispatchEngine) => void;
+  } = {},
 ): Promise<Dispatched> {
   faux.setResponses(responses);
   const { root, sessionFile } = newRoot();
@@ -144,6 +148,7 @@ async function dispatch(
     undefined,
     engineDeps(),
   );
+  options.onEngine?.(engine);
   const seen: string[] = [];
   engine.registry.subscribe(() => {
     const line = renderTaskTree(
@@ -344,4 +349,40 @@ test("a failed compaction leaves the row's context as it was", async () => {
   }
   assert.equal(seen.at(-1), "agent · fg · T · faux/m · go", "the row settles without live figures");
   assert.ok(must(agentRow(engine).context).used > 0);
+});
+
+// specs/agent-tool.md#usage
+test("the row counts the thinking, text and arguments of the reply in progress, from 0 for each reply", async () => {
+  const samples: { turns: number; chars: number }[] = [];
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const thinking = "t".repeat(200);
+  const path = `/nonexistent/${"p".repeat(200)}`;
+  const text = "w".repeat(200);
+  try {
+    const { engine } = await dispatch(
+      [
+        () =>
+          fauxAssistantMessage([{ type: "thinking", thinking }, fauxToolCall("read", { path })], {
+            stopReason: "toolUse",
+          }),
+        () => fauxAssistantMessage(text),
+      ],
+      {
+        onEngine: (running) => {
+          timer = setInterval(() => {
+            const row = running.registry.rows[0];
+            if (row instanceof AgentTaskRow)
+              samples.push({ turns: row.usage?.turns ?? 0, chars: row.streamedChars });
+          }, 2);
+        },
+      },
+    );
+    const peak = (turns: number) =>
+      Math.max(0, ...samples.filter((s) => s.turns === turns).map((s) => s.chars));
+    assert.ok(peak(0) > thinking.length, `thinking and arguments both count: ${peak(0)}`);
+    assert.ok(peak(1) > 0 && peak(1) <= text.length, `the second reply starts at 0: ${peak(1)}`);
+    assert.equal(agentRow(engine).streamedChars, 0, "nothing streams after the last reply");
+  } finally {
+    clearInterval(timer);
+  }
 });

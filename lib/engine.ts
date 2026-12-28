@@ -2105,16 +2105,23 @@ export class DispatchEngine {
               pending.delete(notificationToken(event.message.details));
             if (event.message.role === "assistant") {
               state.streamText = "";
+              registryRow.streamedChars = 0;
               childCohorts.onMessageStartAssistant();
             }
             armIdle();
             break;
           case "message_update": {
+            const update = event.assistantMessageEvent;
+            // specs/agent-tool.md#usage
             if (
-              event.message.role === "assistant" &&
-              event.assistantMessageEvent.type === "text_delta"
+              update.type === "text_delta" ||
+              update.type === "thinking_delta" ||
+              update.type === "toolcall_delta"
             ) {
-              state.streamText += event.assistantMessageEvent.delta;
+              registryRow.streamedChars += update.delta.length;
+            }
+            if (event.message.role === "assistant" && update.type === "text_delta") {
+              state.streamText += update.delta;
               sendUpdate();
             }
             armIdle();
@@ -2124,6 +2131,7 @@ export class DispatchEngine {
             const message = event.message;
             if (message.role === "user") writeContinuationRecords();
             if (message.role === "assistant") {
+              registryRow.streamedChars = 0;
               const text = textOfContent(message.content);
               const usage = message.usage;
               if (usage) {

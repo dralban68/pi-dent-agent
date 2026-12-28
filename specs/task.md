@@ -106,8 +106,9 @@ when the session has an interactive terminal UI.
     `<m>m<ss>s` below one hour, else `<h>h<mm>m` (`<ss>` and `<mm>` zero-padded to two digits).
   - Only for a running `agent`, insert `<turns> · ` immediately after `<elapsed> · `, then `<context> · ` when the row's `context` has a positive `used`.
     `<turns>` is `<n> <unit>`, `<n>` being `turns` of the row's `usage` (0 while absent) and `<unit>` as in [agent-tool.md, usage](agent-tool.md#usage).
+    While the row's `streamedChars` is positive, `<turns>` is `<n> <unit> +<streamed>`, `<streamed>` being `streamedChars` divided by 4, rounded up: an estimate of the tokens of the message being streamed.
     `<context>` is `<used>/<capacity> ctx` when the row's `context` has a positive `capacity`, else `<used> ctx`; `used` and `capacity` are the fields of the row's `context` ([agent-tool.md, usage](agent-tool.md#usage)).
-    Render both token counts per [agent-tool.md, usage](agent-tool.md#usage).
+    Render these token counts per [agent-tool.md, usage](agent-tool.md#usage).
   - `<label>` is the task row's display label ([task-registry.md, task row](task-registry.md#task-row)).
   - `<detail>` is owned by the task kind: for `agent` the row's `model` when present, else
     empty; for `script` and `bash` empty; for `extension` the row's `extension`. ANSI escape sequences and control characters are removed.

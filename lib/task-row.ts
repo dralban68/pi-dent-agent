@@ -212,6 +212,8 @@ export class AgentTaskRow extends TaskRow {
   toolCalls?: number | undefined;
   /** Context occupancy of the widget line (specs/task.md#task-tree-widget): `used` is the latest ended child assistant message's token total, 0 while unknown; `capacity` is the child model's context window, 0 while unknown. */
   context?: ContextOccupancy | undefined;
+  /** specs/task-registry.md#task-row; set directly, since a change of it is no registry change. */
+  streamedChars = 0;
   /** Attached task registry (specs/task-registry.md#nesting). */
   children?: TaskRegistry | undefined;
 
@@ -251,17 +253,20 @@ export class AgentTaskRow extends TaskRow {
     return this.model ?? "";
   }
 
-  /** `<turns> · ` then `<context> · ` when known (specs/task.md#task-tree-widget); absent while not running. */
+  /** `<turns> · `, with `<streamed>` while a reply streams, then `<context> · ` when known (specs/task.md#task-tree-widget); absent while not running. */
   override liveFigures(): string {
     if (this.status !== "running") return "";
-    const turns = this.usage?.turns ?? 0;
+    const count = this.usage?.turns ?? 0;
+    const streamed =
+      this.streamedChars > 0 ? ` +${formatTokens(Math.ceil(this.streamedChars / 4))}` : "";
+    const turns = `${count} ${count === 1 ? "turn" : "turns"}${streamed}`;
     const context = this.context;
     const used = context?.used ?? 0;
-    if (used <= 0) return `${turns} ${turns === 1 ? "turn" : "turns"} · `;
+    if (used <= 0) return `${turns} · `;
     const capacity = context?.capacity ?? 0;
     const shown =
       capacity > 0 ? `${formatTokens(used)}/${formatTokens(capacity)}` : formatTokens(used);
-    return `${turns} ${turns === 1 ? "turn" : "turns"} · ${shown} ctx · `;
+    return `${turns} · ${shown} ctx · `;
   }
 }
 

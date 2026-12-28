@@ -421,6 +421,21 @@ test("a running agent row shows its turns, and its context once measured", () =>
   );
 });
 
+// specs/task.md#task-tree-widget
+test("a running agent row shows the estimated tokens of the reply being streamed", () => {
+  const { root, row } = runningAgent();
+  row.streamedChars = 5;
+  assert.match(at(lines(root), 0), / · 0 turns \+2 · go$/, "rounded up");
+  root.amend(row, {
+    usage: { ...zeroUsageSum(), turns: 1 },
+    context: { used: 18_000, capacity: 1_000_000 },
+  });
+  row.streamedChars = 12_800;
+  assert.match(at(lines(root), 0), / · 1 turn \+3\.2k · 18k\/1\.0M ctx · go$/);
+  row.streamedChars = 0;
+  assert.match(at(lines(root), 0), / · 1 turn · 18k\/1\.0M ctx · go$/);
+});
+
 test("the live figures precede the model detail, uncolored, on a running agent row alone", () => {
   const { root, row } = runningAgent();
   root.amend(row, {

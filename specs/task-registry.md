@@ -54,23 +54,24 @@ nesting, and registry changes. Task kinds, status meaning, and the task tree are
 
 A row carries the common fields above plus exactly the kind-specific fields of its task kind:
 
-| Task kind   | Field         | Type           | Contract                                                                                                                                                                                                         |
-| ----------- | ------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent`     | `model`       | string?        | Canonical serialization ([model-string.md, canonical serialization](model-string.md#serialization)) of the dispatch plan's model; set by the owning contract.                                                    |
-| `agent`     | `agent`       | string?        | Agent identity of the dispatch; set by the owning contract.                                                                                                                                                      |
-| `agent`     | `task`        | string?        | Task text of the dispatch; set by the owning contract.                                                                                                                                                           |
-| `agent`     | `sessionPath` | string?        | Session file of the current attempt's child session; set by the owning contract.                                                                                                                                 |
-| `agent`     | `usage`       | usage sum?     | The usage sum of the dispatch ([agent-tool.md, usage](agent-tool.md#usage)); absent until its first assistant message ends, and on a rebuilt row.                                                                |
-| `agent`     | `toolCalls`   | number?        | The number of tool calls of the assistant messages added to `usage` ([agent-tool.md, usage](agent-tool.md#usage)); `0` at `register`; absent on a rebuilt row.                                                   |
-| `agent`     | `context`     | object?        | The context occupancy of the dispatch, `{ used, capacity }`, both numbers ([agent-tool.md, usage](agent-tool.md#usage)); absent before the first measurement.                                                    |
-| `agent`     | `children`    | task registry? | Attached task registry ([nesting](#nesting)).                                                                                                                                                                    |
-| `script`    | `code`        | string         | The script source of the call: the inline `code`, or the plugin script file's content; set by the owning contract ([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery)).                     |
-| `script`    | `toolCalls`   | number         | The number of nested calls the run has started ([script-tool.md, tool log](script-tool.md#tool-log)); `0` at `register`.                                                                                         |
-| `bash`      | `command`     | string         | The command text of the call, unchanged; set by the owning contract.                                                                                                                                             |
-| `extension` | `extension`   | string         | The name of the extension that registered the row ([extension-task-api.md, `register`](extension-task-api.md#register)).                                                                                         |
-| `extension` | `key`         | string?        | The row's job key, when its request gave one ([extension-task-api.md, `register`](extension-task-api.md#register)).                                                                                              |
-| `extension` | `usage`       | usage sum?     | The usage sum of the model completions of the row's extension job, on the job's first row only ([extension-task-api.md, model completion](extension-task-api.md#complete)); absent until the first of them ends. |
-| `extension` | `counts`      | object?        | The counts of the row's extension job ([extension-task-api.md, progress](extension-task-api.md#progress)); absent while the job has none.                                                                        |
+| Task kind   | Field           | Type           | Contract                                                                                                                                                                                                                   |
+| ----------- | --------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent`     | `model`         | string?        | Canonical serialization ([model-string.md, canonical serialization](model-string.md#serialization)) of the dispatch plan's model; set by the owning contract.                                                              |
+| `agent`     | `agent`         | string?        | Agent identity of the dispatch; set by the owning contract.                                                                                                                                                                |
+| `agent`     | `task`          | string?        | Task text of the dispatch; set by the owning contract.                                                                                                                                                                     |
+| `agent`     | `sessionPath`   | string?        | Session file of the current attempt's child session; set by the owning contract.                                                                                                                                           |
+| `agent`     | `usage`         | usage sum?     | The usage sum of the dispatch ([agent-tool.md, usage](agent-tool.md#usage)); absent until its first assistant message ends, and on a rebuilt row.                                                                          |
+| `agent`     | `toolCalls`     | number?        | The number of tool calls of the assistant messages added to `usage` ([agent-tool.md, usage](agent-tool.md#usage)); `0` at `register`; absent on a rebuilt row.                                                             |
+| `agent`     | `context`       | object?        | The context occupancy of the dispatch, `{ used, capacity }`, both numbers ([agent-tool.md, usage](agent-tool.md#usage)); absent before the first measurement.                                                              |
+| `agent`     | `streamedChars` | number         | The characters streamed so far of the assistant message in progress ([agent-tool.md, usage](agent-tool.md#usage)); `0` at `register` and while none streams. Not replaced by `amend`; its change is not a registry change. |
+| `agent`     | `children`      | task registry? | Attached task registry ([nesting](#nesting)).                                                                                                                                                                              |
+| `script`    | `code`          | string         | The script source of the call: the inline `code`, or the plugin script file's content; set by the owning contract ([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery)).                               |
+| `script`    | `toolCalls`     | number         | The number of nested calls the run has started ([script-tool.md, tool log](script-tool.md#tool-log)); `0` at `register`.                                                                                                   |
+| `bash`      | `command`       | string         | The command text of the call, unchanged; set by the owning contract.                                                                                                                                                       |
+| `extension` | `extension`     | string         | The name of the extension that registered the row ([extension-task-api.md, `register`](extension-task-api.md#register)).                                                                                                   |
+| `extension` | `key`           | string?        | The row's job key, when its request gave one ([extension-task-api.md, `register`](extension-task-api.md#register)).                                                                                                        |
+| `extension` | `usage`         | usage sum?     | The usage sum of the model completions of the row's extension job, on the job's first row only ([extension-task-api.md, model completion](extension-task-api.md#complete)); absent until the first of them ends.           |
+| `extension` | `counts`        | object?        | The counts of the row's extension job ([extension-task-api.md, progress](extension-task-api.md#progress)); absent while the job has none.                                                                                  |
 
 The display label of a task row is the first line of `label` with ANSI escape sequences and
 control characters removed. Every surface that shows a task row's label MUST render the display
@@ -228,8 +229,8 @@ reporter reports it nowhere. When that reporter throws, the registry MUST write 
 the process standard error instead, `<text>` the warning's text, and the remaining listeners MUST
 still run.
 
-A surface that renders task rows MUST reflect every registry change and advance the shown
-duration within 1000 ms, and MUST NOT run a refresh timer while no row of its content is
+A surface that renders task rows MUST reflect every registry change, and every change of a
+`streamedChars` it shows, and advance the shown duration within 1000 ms, and MUST NOT run a refresh timer while no row of its content is
 running.
 
 ## 8. Specification gaps {#gaps}
