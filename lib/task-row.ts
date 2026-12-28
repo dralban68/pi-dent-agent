@@ -252,6 +252,7 @@ export class AgentTaskRow extends TaskRow {
 
   /** specs/agent-tool.md#usage */
   trackStream(event: AgentSessionEvent): void {
+    if (this.status !== "running") return;
     if (event.type === "message_start" || event.type === "message_end") {
       if (event.message.role === "assistant") this.streamedChars = 0;
     } else if (event.type === "message_update") {

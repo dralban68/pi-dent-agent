@@ -262,6 +262,7 @@ export class TaskRegistry {
     row.result = outcome.result;
     if (outcome.resultPath !== undefined) row.resultPath = outcome.resultPath;
     row.settledAt = Date.now();
+    if (row instanceof AgentTaskRow) row.streamedChars = 0;
     this.detachChildren(row);
     row.cancel = undefined;
     this.observe((observer) => observer.settled(row));

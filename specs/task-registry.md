@@ -111,13 +111,13 @@ A tag is a key and a value, both strings. A task row holds at most one tag per k
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `register`  | Appends a `running` row with a fresh `taskId`, the `label` given by the owning contract, `startedAt`, empty `progress`, `tags` per [tags](#tags), and `consumed` per [cohorts and completion notification](#cohorts); returns it. MUST precede execution of the invocation.                                      |
 | `insert`    | Appends unchanged a row built by a rebuild ([task-record.md, rebuild](task-record.md#rebuild)); the row counts as registered at insertion.                                                                                                                                                                       |
-| `settle`    | Sets `status` (terminal), `result`, `resultPath?`, and `settledAt`; clears `cancel` and `children`. A no-op on a settled row.                                                                                                                                                                                    |
+| `settle`    | Sets `status` (terminal), `result`, `resultPath?`, and `settledAt`; clears `cancel` and `children`; sets an `agent` row's `streamedChars` to `0`. A no-op on a settled row.                                                                                                                                      |
 | `progress`  | Appends one entry, `at` set to now, to `progress`, dropping the oldest entry beyond the progress cap of [task row](#task-row). A no-op on a settled row.                                                                                                                                                         |
 | `consume`   | Sets `consumed` to `true`.                                                                                                                                                                                                                                                                                       |
 | `cancel`    | Sets `browserKill` when the cancel is a browser kill ([task-browser.md, kill key](task-browser.md#kill-key)), then invokes the row's cancellation handler when `running`; a no-op on a settled row. Settlement remains the owning contract's and asynchronous: `cancelled` unless another outcome commits first. |
 | `cancelAll` | Invokes `cancel` on every running row, not as a browser kill.                                                                                                                                                                                                                                                    |
 | `attach`    | Sets or replaces `children` of a running `agent` row ([nesting](#nesting)); the row's task registry becomes the attaching task registry of the attached one.                                                                                                                                                     |
-| `amend`     | Replaces `label` and kind-specific fields other than `children` of a running row; a no-op on a settled row. `tags` are never replaced ([tags](#tags)).                                                                                                                                                           |
+| `amend`     | Replaces `label` and kind-specific fields other than `children` and `streamedChars` of a running row; a no-op on a settled row. `tags` are never replaced ([tags](#tags)).                                                                                                                                       |
 | `end`       | Stops the task registry from being live; adopts every running and every unconsumed row into the nearest live attaching task registry ([registry end and adoption](#registry-end)); `cancelAll`, reporting the results no one takes over, when none exists.                                                       |
 | `get`       | Returns the row with a given `taskId`, or none.                                                                                                                                                                                                                                                                  |
 | `list`      | Returns every row in registration order.                                                                                                                                                                                                                                                                         |
@@ -229,9 +229,10 @@ reporter reports it nowhere. When that reporter throws, the registry MUST write 
 the process standard error instead, `<text>` the warning's text, and the remaining listeners MUST
 still run.
 
-A surface that renders task rows MUST reflect every registry change, and every change of a
-`streamedChars` it shows, and advance the shown duration within 1000 ms, and MUST NOT run a refresh timer while no row of its content is
-running.
+A surface that renders task rows MUST request a redraw from the current rows within 1000 ms of
+every registry change, and at least every 1000 ms while a row of its content is running, so that
+the shown duration and `streamedChars` advance. One redraw may cover several changes. It MUST NOT
+run a refresh timer while no row of its content is running.
 
 ## 8. Specification gaps {#gaps}
 

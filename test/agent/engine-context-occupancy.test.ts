@@ -351,38 +351,48 @@ test("a failed compaction leaves the row's context as it was", async () => {
   assert.ok(must(agentRow(engine).context).used > 0);
 });
 
-// specs/agent-tool.md#usage
-test("the row counts the thinking, text and arguments of the reply in progress, from 0 for each reply", async () => {
-  const samples: { turns: number; chars: number }[] = [];
-  let timer: ReturnType<typeof setInterval> | undefined;
-  const thinking = "t".repeat(200);
-  const path = `/nonexistent/${"p".repeat(200)}`;
-  const text = "w".repeat(200);
-  try {
-    const { engine } = await dispatch(
-      [
-        () =>
-          fauxAssistantMessage([{ type: "thinking", thinking }, fauxToolCall("read", { path })], {
-            stopReason: "toolUse",
-          }),
-        () => fauxAssistantMessage(text),
-      ],
-      {
-        onEngine: (running) => {
-          timer = setInterval(() => {
-            const row = running.registry.rows[0];
-            if (row instanceof AgentTaskRow)
-              samples.push({ turns: row.usage?.turns ?? 0, chars: row.streamedChars });
-          }, 2);
-        },
+/** Every value `streamedChars` of the engine's first row takes, recorded as it is set. */
+function recordStreamed(engine: DispatchEngine, values: number[]): void {
+  const unsubscribe = engine.registry.subscribe(() => {
+    const row = engine.registry.rows[0];
+    if (!(row instanceof AgentTaskRow)) return;
+    unsubscribe();
+    let current = row.streamedChars;
+    Object.defineProperty(row, "streamedChars", {
+      get: () => current,
+      set: (value: number) => {
+        current = value;
+        values.push(value);
       },
-    );
-    const peak = (turns: number) =>
-      Math.max(0, ...samples.filter((s) => s.turns === turns).map((s) => s.chars));
-    assert.ok(peak(0) > thinking.length, `thinking and arguments both count: ${peak(0)}`);
-    assert.ok(peak(1) > 0 && peak(1) <= text.length, `the second reply starts at 0: ${peak(1)}`);
-    assert.equal(agentRow(engine).streamedChars, 0, "nothing streams after the last reply");
-  } finally {
-    clearInterval(timer);
+    });
+  });
+}
+
+// specs/agent-tool.md#usage
+test("the row counts the thinking, arguments and text of the reply in progress, from 0 for each reply", async () => {
+  const thinking = "t".repeat(200);
+  const args = { path: `/nonexistent/${"p".repeat(200)}` };
+  const text = "é".repeat(150);
+  const values: number[] = [];
+  await dispatch(
+    [
+      () =>
+        fauxAssistantMessage([{ type: "thinking", thinking }, fauxToolCall("read", args)], {
+          stopReason: "toolUse",
+        }),
+      () => fauxAssistantMessage(text),
+    ],
+    { onEngine: (engine) => recordStreamed(engine, values) },
+  );
+  const replies: number[][] = [];
+  for (const value of values) {
+    if (value === 0) replies.push([]);
+    else must(replies.at(-1)).push(value);
   }
+  const [first, second, ...more] = replies.filter((reply) => reply.length > 0);
+  assert.ok(must(first).includes(thinking.length), "the thinking alone, before the arguments");
+  assert.equal(must(first).at(-1), thinking.length + JSON.stringify(args).length);
+  assert.equal(must(second).at(-1), text.length, "the second reply starts from 0");
+  assert.deepEqual(more, []);
+  assert.equal(values.at(-1), 0, "nothing streams after the last reply");
 });

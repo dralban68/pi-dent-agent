@@ -16,6 +16,7 @@ import {
   TASK_WIDGET_ID,
   type TaskWidgetFactory,
 } from "../../lib/task-widget.ts";
+import { identityPaint } from "../../lib/task-row.ts";
 import { at, must } from "../support/must.ts";
 import { zeroUsageSum } from "../../lib/usage.ts";
 
@@ -434,6 +435,42 @@ test("a running agent row shows the estimated tokens of the reply being streamed
   assert.match(at(lines(root), 0), / · 1 turn \+3\.2k · 18k\/1\.0M ctx · go$/);
   row.streamedChars = 0;
   assert.match(at(lines(root), 0), / · 1 turn · 18k\/1\.0M ctx · go$/);
+});
+
+// specs/task-registry.md#registry-changes
+test("the timer redraws a nested row's streamed size, though it is no registry change", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const root = reg();
+  const parent = add(root, "parent");
+  const children = reg();
+  root.attach(parent, children);
+  const nested = add(children, "nested");
+  let factory: TaskWidgetFactory | undefined;
+  let renders = 0;
+  const handle = startTaskWidget(root, { setWidget: (_key, made) => (factory = made) });
+  const component = must(factory)({ requestRender: () => (renders += 1) }, identityPaint);
+  await flush();
+  assert.match(at(component.render(200), 1), / · 0 turns · nested$/);
+  const before = renders;
+  nested.streamedChars = 400;
+  assert.match(at(component.render(200), 1), / · 0 turns · nested$/, "cached until the timer");
+  t.mock.timers.tick(1000);
+  assert.equal(renders, before + 1);
+  assert.match(at(component.render(200), 1), / · 0 turns \+100 · nested$/);
+  handle.stop();
+});
+
+// specs/task-registry.md#operations
+test("settling an agent row clears its streamed size, and a late delta adds nothing", () => {
+  const { root, row } = runningAgent();
+  row.streamedChars = 5;
+  root.settle(row, done);
+  assert.equal(row.streamedChars, 0);
+  row.trackStream({
+    type: "message_update",
+    assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "late" },
+  } as never);
+  assert.equal(row.streamedChars, 0);
 });
 
 test("the live figures precede the model detail, uncolored, on a running agent row alone", () => {

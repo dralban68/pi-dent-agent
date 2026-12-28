@@ -1047,8 +1047,8 @@ none. They are no field of a usage sum.
   ([task-record.md, rebuild](task-record.md#rebuild)).
 - While an assistant message of the child session streams, the tool MUST add the length, in UTF-16
   code units, of each text, thinking and tool-call argument delta to the row's `streamedChars`
-  ([task-registry.md, task row](task-registry.md#task-row)), and MUST set it to `0` when an
-  assistant message starts and when one ends. Output the provider does not stream is not counted.
+  ([task-registry.md, task row](task-registry.md#task-row)) while the row is `running`, and MUST
+  set it to `0` when an assistant message starts and when one ends. Output the provider does not stream is not counted.
 - A successful compaction in the child session MUST also set the row's `context`, to `used` `0`
   and the `capacity` the row already carries, or `0` when it carries none. A compaction counts
   when its end event carries a result, is not aborted, and has an empty or absent error message; a
