@@ -10,8 +10,9 @@ running a tool. Models mix the host's lowercase names (`read`) with capitalised 
 
 - The main session and every child session, a `Fleet` query's included, MUST apply this section to
   each assistant message at its end, before the host looks up the tools of its calls.
-- The request tools of a message are the tools active when the host prepared the model request it
-  answers. A change of the active tools while the message streams MUST NOT affect its repair.
+- The request tools of a message are the tools declared by the system messages of the model request
+  it answers. A later change of the active tools, while the host routes the request to a model or
+  while the message streams, MUST NOT affect its repair.
 - For each tool call whose name equals no request tool's name, when exactly one
   [repair target](#targets)'s name equals it after both are converted by ECMAScript `toLowerCase`,
   pi-dent MUST replace the call's name with that target's name. The call then runs as a call of
@@ -38,7 +39,7 @@ The repair targets of a message are its request tools, except that:
 - The host draws a call's live card, and reports the call while the message streams, under the name
   the model wrote. The card keeps that name and its renderer after the repair; a session opened
   again from its file shows the replaced name.
-- An extension that changes the active tools in a `context` handler that runs before pi-dent's
-  changes the request tools pi-dent sees, though not those the host runs.
+- An extension that changes the tool declarations in a `context_with_system` handler changes the
+  request tools, when it runs before pi-dent's, though not the tools the host runs.
 - A tool name inside a `Script` or `codemode` program is not repaired.
 - A name that differs in more than letter case (`load_skill`, `Skill `) is not repaired.

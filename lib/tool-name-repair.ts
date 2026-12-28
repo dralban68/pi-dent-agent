@@ -1,4 +1,4 @@
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { getCurrentTools, type AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 interface RepairTools {
@@ -31,13 +31,13 @@ function repairToolNames(
 
 /** `cap` gives a child's effective tools (specs/tool-name-repair.md#targets); the main session has none. */
 export function registerToolNameRepair(
-  pi: Pick<ExtensionAPI, "on" | "getActiveTools">,
+  pi: Pick<ExtensionAPI, "on">,
   cap?: () => readonly string[] | undefined,
 ): void {
   let requested: readonly string[] = [];
-  // Why: `context` is the first event after the host fixes the request's tools.
-  pi.on("context", () => {
-    requested = pi.getActiveTools();
+  // Why: the active tools can already differ here; the transcript declares the request's own.
+  pi.on("context_with_system", (event) => {
+    requested = getCurrentTools(event.messages).map((tool) => tool.name);
   });
   pi.on("message_end", (event) => {
     if (event.message?.role !== "assistant") return;

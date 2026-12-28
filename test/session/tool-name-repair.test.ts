@@ -333,6 +333,55 @@ test("tools changed while the message streams do not affect repair, and call fie
   }
 });
 
+// specs/tool-name-repair.md#repair
+test("a router that deactivates a tool of its request does not redirect an exact call of it", async () => {
+  const box = sandbox();
+  try {
+    let routed = 0;
+    const session = await openSession(
+      box,
+      (pi) => {
+        registerEcho(pi, ["Dup", "dup", "Solo"]);
+        pi.registerVirtualModel({
+          provider: "router",
+          id: "r",
+          name: "r",
+          route: () => {
+            routed += 1;
+            pi.setActiveTools(["Dup"]);
+            return { model, thinkingLevel: "off" };
+          },
+        });
+        registerToolNameRepair(pi);
+      },
+      ["Dup", "dup", "Solo"],
+    );
+    try {
+      await session.setModel(must(session.modelRuntime.getModel("router", "r")));
+      let seen: readonly unknown[] = [];
+      faux.setResponses(
+        callsThenDone(
+          [
+            ["dup", {}],
+            ["solo", {}],
+          ],
+          (messages) => (seen = messages),
+        ),
+      );
+      await session.prompt("go");
+      assert.ok(routed > 0, "the request went through the router");
+      assert.deepEqual(
+        outcomes(seen).map(({ text }) => text),
+        ["ran dup", "ran Solo"],
+      );
+    } finally {
+      session.dispose();
+    }
+  } finally {
+    box.restore();
+  }
+});
+
 // specs/tool-name-repair.md#targets
 test("neither the built-in bash nor a tool outside the cap is a repair target", async () => {
   const box = sandbox();
