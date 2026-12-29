@@ -58,6 +58,9 @@ interface StubPi {
   sent: Sent[];
   statuses: StatusCall[];
   notifications: NotificationCall[];
+  commands: Map<string, (args: string, ctx: ExtensionContext) => Promise<void>>;
+  /** Every value the feed's widget was set to (specs/schedule-tool.md#schedule-feed). */
+  feed: (string[] | undefined)[];
   /** The custom entries of the session file. */
   entries: unknown[];
   /** When set, the host `sendMessage` API throws it (specs/schedule-tool.md#insertion). */
@@ -73,6 +76,8 @@ function makeStubPi(): StubPi {
     sent: [],
     statuses: [],
     notifications: [],
+    commands: new Map(),
+    feed: [],
     entries: [],
     sendFailure: undefined,
   };
@@ -81,7 +86,10 @@ function makeStubPi(): StubPi {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
     },
     registerTool: (tool: { name: string }) => stub.tools.push(tool),
-    registerCommand: () => {},
+    registerCommand: (
+      name: string,
+      command: { handler: (args: string, ctx: ExtensionContext) => Promise<void> },
+    ) => stub.commands.set(name, command.handler),
     registerMessageRenderer: () => {},
     registerEntryRenderer: () => {},
     registerShortcut: () => {},
@@ -140,7 +148,9 @@ function makeCtx(project: string, stub: StubPi): ExtensionContext {
       notify: (message: string, level: string | undefined) =>
         stub.notifications.push({ message, level }),
       setStatus: (key: string, text: string | undefined) => stub.statuses.push({ key, text }),
-      setWidget: () => {},
+      setWidget: (key: string, lines: string[] | undefined) => {
+        if (key === "pi-dent-schedules") stub.feed.push(lines);
+      },
       custom: async () => {},
       select: async () => undefined,
       confirm: async () => false,
@@ -314,6 +324,49 @@ test("create saves through pi.appendEntry, and a later start of the session load
     );
   } finally {
     await sessionShutdown(reopened, reopenedCtx, "quit");
+    restore();
+  }
+});
+
+test("the feed is set in RPC mode with PI_DENT_FEEDS alone, and /schedules acts on the session", async () => {
+  const { project, restore } = makeProject();
+  const before = process.env.PI_DENT_FEEDS;
+  try {
+    for (const [mode, feeds] of [
+      ["rpc", "1"],
+      ["rpc", undefined],
+      ["tui", "1"],
+    ] as const) {
+      if (feeds === undefined) delete process.env.PI_DENT_FEEDS;
+      else process.env.PI_DENT_FEEDS = feeds;
+      const stub = makeStubPi();
+      const ctx = { ...makeCtx(project, stub), mode } as ExtensionContext;
+      await factory(stub.pi);
+      await sessionStart(stub, ctx, "startup");
+      const created = await call(stub, ctx, {
+        action: "create",
+        message: "later",
+        delaySeconds: 60,
+      });
+      const scheduleId = must(/^Schedule ([0-9a-f]{8}) /.exec(created)?.[1]);
+      await must(stub.commands.get("schedules"))(`cancel ${scheduleId}`, ctx);
+      assert.deepEqual(stub.notifications.at(-1), {
+        message: `Schedule ${scheduleId} cancelled.`,
+        level: "info",
+      });
+      await sessionShutdown(stub, ctx, "quit");
+      const what = `${mode} ${feeds}`;
+      if (mode === "rpc" && feeds === "1") {
+        assert.equal(stub.feed.length, 2, what);
+        assert.match(must(must(stub.feed[0])[0]), /^\{"piDent":"schedules\/1","schedules":\[\{/);
+        assert.equal(stub.feed[1], undefined);
+      } else {
+        assert.deepEqual(stub.feed, [], what);
+      }
+    }
+  } finally {
+    if (before === undefined) delete process.env.PI_DENT_FEEDS;
+    else process.env.PI_DENT_FEEDS = before;
     restore();
   }
 });

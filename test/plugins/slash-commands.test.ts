@@ -228,9 +228,14 @@ test("registers one command per commands/*.md, named <namespace>:<command>, non-
       "dent-ui",
       "fleet",
       "recap",
+      "schedules",
       "tasks",
     ]);
     assert.equal(must(stub.commands.get("recap")).description, "Recap the current session");
+    assert.equal(
+      must(stub.commands.get("schedules")).description,
+      "List, resume or cancel this session's schedules",
+    );
     assert.ok(stub.entryRenderers.includes("pi-dent-recap"));
     assert.equal(must(stub.commands.get("alpha:greet")).description, "Say hi");
     assert.equal(

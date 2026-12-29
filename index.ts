@@ -77,6 +77,7 @@ import {
   type LedgerScope,
 } from "./lib/task-ledger-wiring.ts";
 import { SCHEDULE_TOOL_NAME, makeScheduleTool, scheduleRuntime } from "./lib/schedule-tool.ts";
+import { runSchedulesCommand } from "./lib/schedule-command.ts";
 import { hostScheduleWindow } from "./lib/schedule-window.ts";
 import {
   type SessionKind,
@@ -858,6 +859,10 @@ export default function (pi: ExtensionAPI) {
         error: (message) => ctx.ui.notify(message, "error"),
       });
     },
+  });
+  pi.registerCommand("schedules", {
+    description: "List, resume or cancel this session's schedules",
+    handler: async (args, ctx) => runSchedulesCommand(args, schedules, ctx),
   });
   pi.registerCommand("fleet", {
     description: "List sibling sessions and query one",
