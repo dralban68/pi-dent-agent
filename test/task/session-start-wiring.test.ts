@@ -35,7 +35,7 @@ interface Notification {
 }
 
 interface SentMessage {
-  message: { customType?: string; content: string; display?: boolean };
+  message: { customType?: string; content: string; display?: boolean; details?: unknown };
   options: unknown;
 }
 
@@ -274,6 +274,69 @@ test("a session this boot window owns rebuilds its records and notifies the inte
       false,
       "the registration was accepted",
     );
+  } finally {
+    await sessionShutdown(stub, ctx, "quit");
+    restore();
+  }
+});
+
+test("the widget drops an interrupted row once a run that answers its notice settles", async () => {
+  const { project, restore } = makeProject();
+  const stub = makeStubPi();
+  const base = makeCtx(project, []);
+  let shown = false;
+  const ui = {
+    ...base.ui,
+    setWidget: (key: string, content: unknown) => {
+      if (key === "pi-dent-tasks") shown = content !== undefined;
+    },
+  };
+  const ctx = { ...base, mode: "tui", ui } as unknown as ExtensionContext;
+  const fire = async (name: string, event: unknown): Promise<void> => {
+    for (const handler of stub.handlers.get(name) ?? []) await handler(event, ctx);
+  };
+  const loop = (stopReason: string): Promise<void> =>
+    fire("agent_end", { messages: [{ role: "assistant", content: [], stopReason }] });
+  const settle = (aborted: boolean): Promise<void> => fire("agent_settled", { aborted });
+  try {
+    const record = writeRunningRecord(project);
+    const before = readFileSync(record, "utf8");
+    await factory(stub.pi);
+    await sessionStart(stub, ctx);
+    assert.equal(shown, true, "the rebuilt row is shown");
+
+    await loop("stop");
+    await settle(false);
+    assert.equal(shown, true, "a run that settled before the notice entered");
+
+    const { message } = at(interruptedNotifications(stub), 0);
+    // Another extension can rewrite the content; the token still names the notice.
+    const content = [{ type: "text", text: message.content }];
+    await fire("message_end", { message: { ...message, role: "custom", content } });
+
+    for (const reason of ["error", "aborted", "length"]) {
+      await loop(reason);
+      await settle(false);
+      assert.equal(shown, true, reason);
+    }
+    await loop("stop");
+    await settle(true);
+    assert.equal(shown, true, "an aborted run");
+    await loop("stop");
+    await loop("error");
+    await settle(false);
+    assert.equal(shown, true, "a retry that failed");
+
+    await loop("length");
+    await loop("stop");
+    assert.equal(shown, true, "the host can still retry");
+    await settle(false);
+    assert.equal(shown, false, "the answered row leaves the widget");
+    assert.equal(readFileSync(record, "utf8"), before, "the task record is unchanged");
+
+    await sessionStart(stub, ctx);
+    assert.equal(shown, true, "the next start shows it again");
+    assert.equal(interruptedNotifications(stub).length, 2, "and announces it again");
   } finally {
     await sessionShutdown(stub, ctx, "quit");
     restore();

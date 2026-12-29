@@ -200,10 +200,15 @@ label ([task row](#task-row)); the completion and interrupted notifications use 
   `sendMessage` call shape as the completion notification. It MUST list only the rows the current
   rebuild inserted, never a row an earlier rebuild inserted into the same task registry. The
   interrupted notification MUST NOT consume the rows.
+- The host message of an interrupted notification MUST carry `details` `{ token }`, `token` a number
+  unique among the interrupted notifications of its task registry; the message is recognised by its
+  `customType` and that token, never by its text.
 - An interrupted notification is answered when, after its message entered the main session's
-  conversation, an agent run of that session ends whose last assistant message has a `stopReason`
-  other than `error` and `aborted`. A run that ends otherwise, or without an assistant message,
-  leaves it unanswered, and a later run can answer it. A notification the host did not accept is
+  conversation, an agent run of that session settles, the host's own retries and compaction
+  included, that was not aborted and whose last assistant message has a `stopReason` other than
+  `error`, `aborted` and `length`. A run that settles otherwise, or without an assistant message,
+  leaves it unanswered, and a later run can answer it. All notifications one settlement answers are
+  one registry change. A notification the host did not accept is
   never answered. Answering MUST change no field of the rows it lists and no task record: they stay
   listed by `Task` `list` and resumable, and a rebuild in a later boot window inserts and notifies
   them again.
@@ -225,7 +230,7 @@ label ([task row](#task-row)); the completion and interrupted notifications use 
 
 A registry change is any `register`, `insert`, `settle`, `progress`, `amend`, `attach`, a `consume` that
 changes `consumed`, the consumption of the rows a completion notification lists
-([cohorts and completion notification](#cohorts)), the answering of an interrupted notification
+([cohorts and completion notification](#cohorts)), the answering of interrupted notifications by one settlement
 ([cohorts and completion notification](#cohorts)), or adoption, and any registry change in an
 attached `children` task registry, recursively. Each listener MUST
 be called synchronously once per registry change, after the change is applied. A throwing

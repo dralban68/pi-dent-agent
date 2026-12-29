@@ -91,7 +91,8 @@ export interface HostSession {
   contextWindow(): number | undefined;
   // specs/agent-tool.md#compaction
   compaction(): CompactionSettings | undefined;
-  notify(message: string): void;
+  /** `token` goes with the message as `details.token` (specs/task-registry.md#cohorts). */
+  notify(message: string, token?: number): void;
   /**
    * Warn without starting a model turn: the main session's UI (stderr without a
    * UI), or a displayed message in a child (specs/agent-tool.md#tools). Absent

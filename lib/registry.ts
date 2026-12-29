@@ -122,7 +122,10 @@ export class TaskRegistry {
   /** Whether the failed interrupted notification was already reported (specs/task-registry.md#cohorts). */
   private interruptedReported = false;
   /** Accepted interrupted notifications not answered yet (specs/task-registry.md#cohorts). */
-  private unanswered: Array<{ message: string; rows: TaskRow[]; entered: boolean }> = [];
+  private unanswered: Array<{ token: number; rows: TaskRow[]; entered: boolean }> = [];
+  private nextNoticeToken = 0;
+  /** `stopReason` of the last assistant message of the latest agent loop (specs/task-registry.md#cohorts). */
+  private lastStopReason: string | undefined;
   /** Rows whose interrupted notification is answered (specs/task-registry.md#cohorts). */
   private readonly answered = new WeakSet<TaskRow>();
   private readonly listeners = new Set<() => void>();
@@ -299,12 +302,13 @@ export class TaskRegistry {
   /** Send `message` into the session's conversation; the failure when no host accepted it (specs/task-registry.md#cohorts). */
   private send(
     message: string | undefined,
+    token?: number,
   ): { delivered: true } | { delivered: false; error: unknown } {
     if (message === undefined) return { delivered: false, error: "no message to send" };
     const host = this.hostProvider();
     if (!host) return { delivered: false, error: "no live session for the notification" };
     try {
-      host.notify(message);
+      host.notify(message, token);
       return { delivered: true };
     } catch (error) {
       return { delivered: false, error };
@@ -489,9 +493,10 @@ export class TaskRegistry {
       "Interrupted tasks (resume with Agent resume=<taskId>):",
       ...interrupted.map((row) => this.listLine(row)),
     ].join("\n");
-    const delivery = this.send(message);
+    const token = this.nextNoticeToken++;
+    const delivery = this.send(message, token);
     if (delivery.delivered) {
-      this.unanswered.push({ message, rows: interrupted, entered: false });
+      this.unanswered.push({ token, rows: interrupted, entered: false });
     } else if (!this.interruptedReported) {
       this.interruptedReported = true;
       this.reportNotDelivered(delivery.error);
@@ -499,14 +504,22 @@ export class TaskRegistry {
     return inserted;
   }
 
-  /** A task notification entered the session's conversation (specs/task-registry.md#cohorts). */
-  notificationEntered(message: string): void {
-    for (const notice of this.unanswered) if (notice.message === message) notice.entered = true;
+  /** The notification sent with `token` entered the session's conversation (specs/task-registry.md#cohorts). */
+  notificationEntered(token: number): void {
+    for (const notice of this.unanswered) if (notice.token === token) notice.entered = true;
   }
 
-  /** An agent run ended with this last `stopReason`; answers the notifications that entered (specs/task-registry.md#cohorts). */
-  runEnded(stopReason: string | undefined): void {
-    if (stopReason === undefined || stopReason === "error" || stopReason === "aborted") return;
+  /** An agent loop ended; the host can still retry it (specs/task-registry.md#cohorts). */
+  loopEnded(stopReason: string | undefined): void {
+    this.lastStopReason = stopReason;
+  }
+
+  /** The agent run settled, retries included; answers the notifications that entered (specs/task-registry.md#cohorts). */
+  runSettled(aborted: boolean): void {
+    const stopReason = this.lastStopReason;
+    this.lastStopReason = undefined;
+    if (aborted || stopReason === undefined) return;
+    if (stopReason === "error" || stopReason === "aborted" || stopReason === "length") return;
     const entered = this.unanswered.filter((notice) => notice.entered);
     if (entered.length === 0) return;
     this.unanswered = this.unanswered.filter((notice) => !notice.entered);

@@ -499,10 +499,9 @@ test("the live figures precede the model detail, uncolored, on a running agent r
   );
 });
 
-/** A registry whose host records the messages it accepts, holding one rebuilt interrupted row. */
-function interruptedRegistry(notify?: (message: string) => void) {
-  const sent: string[] = [];
-  const host = { notify: notify ?? ((message: string) => void sent.push(message)) };
+/** A registry whose host hands each notification's token to `accept`, holding one rebuilt interrupted row. */
+function interruptedRegistry(accept: (token: number) => void) {
+  const host = { notify: (_message: string, token: number) => accept(token) };
   const registry = new TaskRegistry(() => host as never);
   const row = new AgentTaskRow({
     taskId: "abcd0002",
@@ -514,21 +513,27 @@ function interruptedRegistry(notify?: (message: string) => void) {
   row.status = "interrupted";
   row.settledAt = 2;
   registry.rebuild([row]);
-  return { registry, row, sent };
+  return { registry, row };
 }
 
 test("an answered interrupted notification takes its row off the widget only", () => {
-  const { registry, row, sent } = interruptedRegistry();
-  registry.runEnded("stop");
-  assert.equal(lines(registry).length, 1, "a run that ends before the message entered");
-  registry.notificationEntered("another message");
-  registry.runEnded("stop");
-  assert.equal(lines(registry).length, 1, "another message is not the notification");
-  registry.notificationEntered(at(sent, 0));
-  assert.equal(lines(registry).length, 1, "the run has not ended yet");
+  let token = -1;
+  const { registry, row } = interruptedRegistry((sent) => (token = sent));
+  const run = () => {
+    registry.loopEnded("stop");
+    registry.runSettled(false);
+  };
+  run();
+  assert.equal(lines(registry).length, 1, "a run that settles before the message entered");
+  registry.notificationEntered(token + 1);
+  run();
+  assert.equal(lines(registry).length, 1, "another token is not the notification's");
+  registry.notificationEntered(token);
+  registry.loopEnded("stop");
+  assert.equal(lines(registry).length, 1, "the run has not settled yet");
   let changes = 0;
   registry.subscribe(() => changes++);
-  registry.runEnded("stop");
+  registry.runSettled(false);
   assert.deepEqual(lines(registry), []);
   assert.equal(changes, 1, "the widget is told once");
   assert.equal(registry.get(row.taskId), row, "the row stays listed");
@@ -536,24 +541,14 @@ test("an answered interrupted notification takes its row off the widget only", (
   assert.equal(row.status, "interrupted");
 });
 
-test("a failed, aborted or empty run leaves the notification for a later run to answer", () => {
-  const { registry, sent } = interruptedRegistry();
-  registry.notificationEntered(at(sent, 0));
-  for (const reason of ["error", "aborted", undefined]) {
-    registry.runEnded(reason);
-    assert.equal(lines(registry).length, 1, String(reason));
-  }
-  registry.runEnded("stop");
-  assert.deepEqual(lines(registry), []);
-});
-
 test("an interrupted notification the host refused is never answered", () => {
-  let refused = "";
-  const { registry } = interruptedRegistry((message) => {
-    refused = message;
+  let refused = -1;
+  const { registry } = interruptedRegistry((token) => {
+    refused = token;
     throw new Error("refused");
   });
   registry.notificationEntered(refused);
-  registry.runEnded("stop");
+  registry.loopEnded("stop");
+  registry.runSettled(false);
   assert.equal(lines(registry).length, 1);
 });

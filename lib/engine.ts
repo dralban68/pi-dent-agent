@@ -489,9 +489,14 @@ export function hostFromContext(
       return compaction;
     },
     // specs/task-registry.md#cohorts
-    notify: (message) => {
+    notify: (message, token) => {
       pi.sendMessage(
-        { customType: "pi-dent-tasks", content: message, display: true },
+        {
+          customType: "pi-dent-tasks",
+          content: message,
+          display: true,
+          ...(token === undefined ? {} : { details: { token } }),
+        },
         { deliverAs: "followUp", triggerTurn: true },
       );
     },
@@ -509,7 +514,7 @@ function sendNotification(session: AgentSession, token: number, message: string)
   );
 }
 
-function notificationToken(details: unknown): number {
+export function notificationToken(details: unknown): number {
   if (typeof details !== "object" || details === null || !("token" in details)) return -1;
   return typeof details.token === "number" ? details.token : -1;
 }

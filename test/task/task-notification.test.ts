@@ -65,6 +65,7 @@ test("an interrupted notification is sent with the same shape and consumes nothi
     customType: "pi-dent-tasks",
     content: `Interrupted tasks (resume with Agent resume=<taskId>):\n${registry.listLine(stuck)}`,
     display: true,
+    details: { token: 0 },
   });
   assert.deepEqual(only.options, { deliverAs: "followUp", triggerTurn: true });
   assert.equal(stuck.consumed, false);
