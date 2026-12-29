@@ -315,8 +315,8 @@ test("a session with no ID does not run the steps that need one", async () => {
   }
 });
 
-test("failing steps are reported in table order", async () => {
-  // specs/package.md#session-shutdown: "restoring the built-in footer" precedes "closing the
+test("failing steps are reported in table order, the schedules' before anything awaited", async () => {
+  // specs/package.md#session-shutdown: "ending the session's schedules" comes first, and "restoring the built-in footer" precedes "closing the
   // session's agent directory".
   const { project, restore } = makeProject();
   try {
@@ -328,15 +328,30 @@ test("failing steps are reported in table order", async () => {
       footerThrows: true,
     });
     await fire(handlers, "session_start", { reason: "startup" }, ctx);
+    // The schedules' step reads the UI of the context the session started with.
+    Object.defineProperty(ctx, "hasUI", {
+      get: () => {
+        throw new Error("context gone");
+      },
+    });
     const endCtx = makeCtx(project, notifications, {
       sessionId: "order-session",
       sessionFileThrows: true,
       footerThrows: true,
     });
-    await fire(handlers, "session_shutdown", { reason: "quit" }, endCtx);
+    const schedulesFailed =
+      "pi-dent: session shutdown: ending the session's schedules failed: context gone";
+    const ended = fire(handlers, "session_shutdown", { reason: "quit" }, endCtx);
+    assert.deepEqual(
+      shutdownReports(notifications).map((call) => call.message),
+      [schedulesFailed],
+      "the schedules end before the handler first waits",
+    );
+    await ended;
     assert.deepEqual(
       shutdownReports(notifications).map((call) => call.message),
       [
+        schedulesFailed,
         "pi-dent: session shutdown: restoring the built-in footer failed: footer gone",
         "pi-dent: session shutdown: closing the session's agent directory failed: session file gone",
       ],

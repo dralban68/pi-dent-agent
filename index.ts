@@ -712,13 +712,16 @@ export default function (pi: ExtensionAPI) {
     const step = (what: string, run: () => void): void => shutdownStep(what, run, reportShutdown);
     const stepAsync = (what: string, run: () => Promise<void>): Promise<void> =>
       shutdownStepAsync(what, run, reportShutdown);
+    const sid = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
+    if (sid) {
+      step("ending the session's schedules", () =>
+        schedules.sessionShutdown({ sessionId: sid, reason: event.reason }),
+      );
+    }
     step("aborting the session recap", () => recap.abort());
     await stepAsync("disposing plugin MCP servers", () => pluginMcp.dispose());
     // specs/ask-user-question-tool.md#no-answers
-    const questionSessionId = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
-    if (questionSessionId) {
-      step("ending open questions", () => questions.sessionShutdown(questionSessionId));
-    }
+    if (sid) step("ending open questions", () => questions.sessionShutdown(sid));
     step("stopping model guidance", () => guidanceCtl.shutdown());
     step("stopping the fleet feed", () => fleetFeed?.stop());
     step("stopping the task feed", () => taskFeed?.stop());
@@ -753,12 +756,8 @@ export default function (pi: ExtensionAPI) {
     await stepAsync("disposing the plugin UI tool proxy", () => pluginUi.disposeProxy());
     // specs/search-tool.md#coverage
     step("stopping SessionSearch", () => search.stop());
-    const sid = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
     if (sid) {
       window.activeSessions.delete(sid);
-      step("ending the session's schedules", () =>
-        schedules.sessionShutdown({ sessionId: sid, reason: event.reason }),
-      );
       // Refresh the directory's age before the record leaves the store (specs/agent-tool.md#retention-sweep).
       step("closing the session's agent directory", () =>
         closeMainSessionDir(ctx?.sessionManager?.getSessionFile?.(), sid),
