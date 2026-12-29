@@ -17,6 +17,7 @@ import {
   type FiringPlan,
   type PlannedFiring,
 } from "./schedule-firing.ts";
+import { startScheduleFeed, type ScheduleFeed } from "./schedule-feed.ts";
 import { loadSchedules, savedSchedules, type SavedSchedules } from "./schedule-save.ts";
 import { newSchedule, orderedSchedules, scheduleRecord, type Schedule } from "./schedule-state.ts";
 import {
@@ -108,6 +109,8 @@ export interface ScheduleWindow {
   savedEntries?(): readonly unknown[];
   /** Sets the status line, or clears it with `undefined` (specs/schedule-tool.md#schedule-status-line). */
   setStatus(text: string | undefined): void;
+  /** Sets or clears the feed's widget, only while the feed is announced (specs/schedule-tool.md#schedule-feed). */
+  setFeed?(lines: string[] | undefined): void;
   /** Shows a notification to the user (specs/schedule-tool.md#insertion and specs/schedule-tool.md#schedule-status-line), through the host `notify` API. */
   notify?(text: string, level: "info" | "error"): void;
   interactive: boolean;
@@ -129,6 +132,8 @@ interface ScheduleSession {
   window: ScheduleWindow | undefined;
   /** Saves the given schedules as the session's (specs/schedule-tool.md#saved-schedules), while it has a window. */
   save: ((schedules: readonly Schedule[]) => void) | undefined;
+  /** specs/schedule-tool.md#schedule-feed */
+  feed: ScheduleFeed | undefined;
   cancelCheck: (() => void) | undefined;
   /** The `<error>` of the last check failure shown (specs/schedule-tool.md#schedule-status-line), so it is not repeated. */
   checkFailure: string | undefined;
@@ -295,12 +300,15 @@ export function scheduleRuntime(settings: {
       order: 0,
       window: undefined,
       save: undefined,
+      feed: undefined,
       cancelCheck: undefined,
       checkFailure: undefined,
     }));
   }
 
+  /** specs/schedule-tool.md#schedule-feed, which never throws, then specs/schedule-tool.md#schedule-status-line. */
   function updateStatus(session: ScheduleSession): void {
+    session.feed?.sync(session.schedules);
     const window = session.window;
     if (window === undefined || !window.interactive) return;
     window.setStatus(statusText(session.schedules, zone));
@@ -600,7 +608,7 @@ export function scheduleRuntime(settings: {
     for (const schedule of session.schedules) store.ids.add(schedule.scheduleId);
     if (loaded === undefined) {
       notifyUser(session, "pi-dent: saved schedules could not be read; none was loaded");
-    } else if (loaded.length > 0) {
+    } else if (loaded.length > 0 && session.feed === undefined) {
       notifyUser(
         session,
         `pi-dent: ${loaded.length} held schedules from this session; /schedules resume arms them`,
@@ -619,6 +627,11 @@ export function scheduleRuntime(settings: {
     const session = sessionOf(sessionId);
     session.window = window;
     session.save = (schedules) => window.save(savedSchedules(sessionId, schedules));
+    session.feed?.stop();
+    session.feed =
+      window.setFeed === undefined
+        ? undefined
+        : startScheduleFeed((lines) => window.setFeed?.(lines));
     if (!inMemory) load(session, sessionId, window);
     updateStatus(session);
     scheduleCheck(session, 0);
@@ -635,6 +648,8 @@ export function scheduleRuntime(settings: {
         // ast-grep-ignore: no-empty-catch -- teardown: UI gone at session shutdown
       } catch {}
     }
+    session.feed?.stop();
+    session.feed = undefined;
     session.window = undefined;
     session.save = undefined;
     if (options.reason === "reload") {
