@@ -3288,6 +3288,16 @@ terms:
       - date: 2026-11-14
         op: import
         from: specs/thesaurus.md
+  - id: task-scope
+    label: task scope
+    meaning: "The task rows a tool call can reach: those of its own plugin and plugin root for a call that carries host tags, every task row of its task registry for any other call."
+    owner: specs/task-registry.md
+    group: Tasks
+    key: shared
+    status: active
+    history:
+      - date: 2026-12-29
+        op: add
   - id: task-text
     label: task text
     meaning: "The child session's user message, from a dispatch's task"
