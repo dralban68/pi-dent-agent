@@ -314,6 +314,9 @@ absent field left out; `schedules` is empty when none is pending.
   values, the extension MUST load no schedule, MUST NOT use an older entry, and MUST show the
   notification `pi-dent: saved schedules could not be read; none was loaded` at level `error`.
 
+- When the host throws while the entries of the session file are read, the extension MUST load no
+  schedule and MUST show the same notification.
+
 > Note (non-normative): an older entry can hold an occurrence that has fired since.
 
 ### 5.2 Held schedules {#held-schedules}
