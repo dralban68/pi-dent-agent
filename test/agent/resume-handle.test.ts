@@ -10,6 +10,7 @@ import { DispatchEngine, type BootSnapshot, type ToolResult } from "../../lib/en
 import type { AgentDefinition } from "../../lib/catalogs.ts";
 import type { HostSession } from "../../lib/host.ts";
 import { makeAgentTool, type AgentToolParams } from "../../lib/tools.ts";
+import { hostTagsOf, withHostTagCall } from "../../lib/task-tags.ts";
 import { engineDeps } from "../support/engine-deps.ts";
 import { must } from "../support/must.ts";
 
@@ -295,6 +296,50 @@ test("an unresolved resume lists the resumable tasks newest first, one per sessi
       `- ${taskIdOf(dynamic)} · dynamic · a dynamic job`,
     ].join("\n"),
   );
+});
+
+// specs/agent-tool.md#resume: a plugin UI call continues only its own plugin's sessions, in every form.
+test("a plugin UI call resumes only its own plugin's agents", async () => {
+  const { engine, tool } = setup();
+  const asPlugin = (namespace: string, params: object): Promise<ToolResult> => {
+    faux.setResponses([fauxAssistantMessage("done")]);
+    const tags = hostTagsOf({ id: "ui-1", namespace, path: "scripts/a.ts", root: "/p" });
+    return withHostTagCall(
+      "ui-1",
+      tags,
+      (id) =>
+        tool.execute(
+          id,
+          { task: "go", ...params } as never,
+          undefined,
+          undefined,
+          undefined as never,
+        ) as Promise<ToolResult>,
+    );
+  };
+  const own = await asPlugin("demo", { task: "own job" });
+  const other = await asPlugin("other", { task: "secret job" });
+  const stem = basename(sessionPathOf(other), ".jsonl");
+  for (const value of [taskIdOf(other), stem, sessionPathOf(other), "/no/such/file.jsonl"]) {
+    const refused = await asPlugin("demo", { resume: value });
+    assert.equal(
+      textOf(refused),
+      [
+        `Agent error: resume must name an agent task this plugin started, by task ID or absolute session file path; received ${JSON.stringify(value)}.`,
+        "Resumable agent tasks, newest first:",
+        `- ${taskIdOf(own)} · dynamic · own job`,
+      ].join("\n"),
+    );
+    assert.equal(detailsOf(refused).results?.[0]?.failureCode, "invalid-plan");
+  }
+  assert.equal(engine.registry.get(taskIdOf(other))?.status, "completed");
+  const none = await asPlugin("empty", { resume: taskIdOf(own) });
+  assert.match(textOf(none), /\nThis plugin has no resumable agent tasks\.$/);
+
+  const byId = await asPlugin("demo", { resume: taskIdOf(own) });
+  assert.notEqual(byId.isError, true, textOf(byId));
+  const byPath = await asPlugin("demo", { resume: sessionPathOf(own) });
+  assert.notEqual(byPath.isError, true, textOf(byPath));
 });
 
 // specs/agent-tool.md#resume: the list stops at its limit and says how many it left out; a long

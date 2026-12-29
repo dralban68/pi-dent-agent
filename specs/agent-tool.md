@@ -846,6 +846,15 @@ concurrent-`resume` rejection of this section. The resolved row's `sessionPath` 
 session file, continued exactly as the path form. No other value resolves; a relative path is not
 resolved against any directory.
 
+A call that carries host tags continues only a session of its task scope
+([task-registry.md, tags](task-registry.md#tags)): a task ID or session file stem resolves only to a
+row of that scope, and an absolute path MUST be the same file, by real path, as the `sessionPath` of
+an `agent` row of that scope. Any other value is a pre-start rejection with `invalid-plan` and the
+unresolved-`resume` text. For such a call that text begins `resume must name an agent task this
+plugin started, by task ID or absolute session file path; received <value>.` instead, its
+resumable tasks are those of the scope, and the line for none is
+`This plugin has no resumable agent tasks.`
+
 The unresolved-`resume` text is `resume must be an absolute path to an Agent session file or the
 task ID of an agent task of this session; received <value>.`, `<value>` being the received value
 as a JSON string literal, then a line break and the resumable-task list. A resumable task is an

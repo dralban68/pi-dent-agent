@@ -10,6 +10,7 @@ import type { BillingService } from "./billing.ts";
 import { billingReportText } from "./billing-text.ts";
 import { reportSessionModels } from "./session/tool/models.ts";
 import { killTask, type TaskKind, type TaskRegistry, type TaskRow } from "./registry.ts";
+import { inTaskScope } from "./task-tags.ts";
 import { ExtensionTaskRow, formatElapsed, labelText } from "./task-row.ts";
 import type { TaskLedger } from "./task-ledger.ts";
 import {
@@ -496,11 +497,7 @@ function taskKill(registry: TaskRegistry, row: TaskRow): ToolResult {
 }
 
 /** `list` (specs/task-tool.md#list): one ledger read for every row, none without rows. */
-async function taskList(
-  registry: TaskRegistry,
-  ledger: TaskLedger | undefined,
-): Promise<ToolResult> {
-  const rows = registry.list();
+async function taskList(rows: readonly TaskRow[], ledger?: TaskLedger): Promise<ToolResult> {
   if (rows.length === 0) {
     return {
       content: [{ type: "text", text: "(no tasks)" }],
@@ -555,7 +552,7 @@ export function makeTaskTool(view: TaskToolView) {
     promptSnippet: "Inspect, wait for, or cancel a task by taskId",
     parameters: taskParameterSchema,
     async execute(
-      _toolCallId: string,
+      toolCallId: string,
       params: TaskToolParams,
       signal: AbortSignal | undefined,
     ): Promise<ToolResult> {
@@ -569,7 +566,8 @@ export function makeTaskTool(view: TaskToolView) {
         if (params.timeout !== undefined) {
           return taskError("invalid-arguments", TIMEOUT_ONLY_WITH_WAIT);
         }
-        return taskList(registry, view.ledger?.());
+        const rows = registry.list().filter((row) => inTaskScope(toolCallId, row.tags));
+        return taskList(rows, view.ledger?.());
       }
       const taskId = params.taskId;
       if (taskId === undefined) {
@@ -579,7 +577,7 @@ export function makeTaskTool(view: TaskToolView) {
         return taskError("invalid-arguments", TIMEOUT_ONLY_WITH_WAIT);
       }
       const row = registry.get(taskId);
-      if (!row) {
+      if (!row || !inTaskScope(toolCallId, row.tags)) {
         return taskError("task-not-found", `no task "${taskId}" is owned by this session`);
       }
       if (action === "wait") {

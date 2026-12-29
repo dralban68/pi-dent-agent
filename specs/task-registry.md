@@ -90,8 +90,18 @@ A tag is a key and a value, both strings. A task row holds at most one tag per k
   script binding, manifest key, configuration key or extension event MUST NOT set, change or
   remove one.
 - `register` sets the row's `tags`; no operation changes them afterwards: `amend`, `settle` and
-  adoption keep them ([operations](#operations)). A tag has no effect on execution, cancellation,
-  ownership, delivery or cost.
+  adoption keep them ([operations](#operations)). Apart from the task scope below, a tag has no
+  effect on execution, cancellation, ownership, delivery or cost.
+- The task scope of a tool call that carries host tags is the task rows of its task registry whose
+  `dent.plugin` and `dent.root` both equal the call's; that of any other tool call is every task row
+  of its task registry. `Task` ([task-tool.md, operations](task-tool.md#operations)) and the `resume`
+  of `Agent` ([agent-tool.md, continuation](agent-tool.md#resume)) reach only rows of their call's
+  task scope. `dent.script` and `dent.ui` do not take part, so a plugin reaches the tasks of its
+  earlier plugin UI calls.
+
+> Note (non-normative): a task scope keeps plugins from acting on each other's tasks by mistake. It
+> is no protection from hostile code, which runs with the session's own privileges.
+
 - A task row whose task has a parent row takes every tag of that parent row's task row
   ([task-ledger.md, parent row](task-ledger.md#parent-row), rules 1 and 2), whether or not the
   task ledger is usable, so a task nested at any depth under a tagged task carries that task's

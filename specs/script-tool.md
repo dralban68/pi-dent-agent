@@ -460,6 +460,8 @@ call made that way is a nested call.
     the `*`, so the entry `*` matches every name;
   - a tool whose `parameters` is not an object with `type` equal to `"object"` (an unbindable
     tool).
+- A tool of an MCP server hidden from the model is no callable tool, and MUST NOT be bound because
+  the run's plugin source declares that server.
 - The `tools` binding holds an own enumerable property `Script` whose value is a function that
   always rejects with an `Error` whose message is exactly
   `tools.Script is not callable from a script; invoke the Script tool directly`, and whose `code`

@@ -47,12 +47,13 @@ reported:
 | `taskId` provided when `action` is `"list"`.                      | `invalid-arguments` |
 | `taskId` absent when `action` is `"read"`, `"kill"`, or `"wait"`. | `invalid-arguments` |
 | `timeout` provided when `action` is not `"wait"`.                 | `invalid-arguments` |
-| `taskId` naming no task owned by the invoking session.            | `task-not-found`    |
+| `taskId` naming no task in the call's task scope.                 | `task-not-found`    |
 
 ## 2. Operations {#operations}
 
 Every operation is scoped strictly to the task registry of the invoking session
-([task-registry.md, ownership](task-registry.md#ownership)). Every operation except the blocking `wait` of
+([task-registry.md, ownership](task-registry.md#ownership)) and, within it, to the call's task scope
+([task-registry.md, tags](task-registry.md#tags)). Every operation except the blocking `wait` of
 [`wait`](#wait) is non-blocking, except that `list` waits for its task ledger read for at most the
 read deadline ([task-ledger.md, concurrent access](task-ledger.md#concurrent-access)).
 
@@ -106,7 +107,7 @@ Invokes the task row's cancellation handler and MUST `consume` the row, whatever
 
 ### 2.3 `list` {#list}
 
-Returns all task rows owned by the invoking session in registration order.
+Returns all task rows of the call's task scope in registration order.
 
 - One list line per task: `<taskId> · <status> · <elapsed> · <figures> · <label>`, with
   `<figures> · ` left out when `<figures>` is empty, where:

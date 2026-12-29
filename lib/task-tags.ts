@@ -109,3 +109,10 @@ export async function withHostTagCall<T>(
 export function hostTagsOfCall(toolCallId: string | undefined): TaskTags | undefined {
   return toolCallId === undefined ? undefined : hostTagCalls().tags.get(toolCallId);
 }
+
+/** Whether a task row with `tags` is in the task scope of a tool call (specs/task-registry.md#tags). */
+export function inTaskScope(toolCallId: string | undefined, tags: TaskTags): boolean {
+  const call = hostTagsOfCall(toolCallId);
+  if (call === undefined) return true;
+  return [HOST_TAG_PLUGIN, HOST_TAG_ROOT].every((key) => tags[key] === call[key]);
+}

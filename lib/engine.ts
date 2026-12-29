@@ -12,8 +12,9 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { mayResumePath, resolveResumeRow, unresolvedResumeText } from "./agent/resume-rows.ts";
 import { mayBeFile, realPath, statOrUndefined } from "./fs-probe.ts";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import {
   type AgentSession,
@@ -634,74 +635,6 @@ function rowLabel(agent: string, definition: AgentDefinition | undefined, task: 
   return agent === "dynamic" ? summary : `${agent} — ${summary}`;
 }
 
-const TASK_ID = /^[0-9a-f]{8}$/;
-const STEM_TASK_ID = /-([0-9a-f]{8})$/;
-/** specs/agent-tool.md#resume */
-const RESUMABLE_LIST_CAP = 5;
-const RESUMABLE_SUMMARY_MAX = 60;
-
-type ResumableRow = AgentTaskRow & { sessionPath: string };
-
-function isResumableRow(row: unknown): row is ResumableRow {
-  return row instanceof AgentTaskRow && row.sessionPath !== undefined;
-}
-
-function agentRowWithSession(registry: TaskRegistry, taskId: string): ResumableRow | undefined {
-  const row = registry.get(taskId);
-  return isResumableRow(row) ? row : undefined;
-}
-
-/**
- * specs/agent-tool.md#resume
- */
-function resolveResumeRow(registry: TaskRegistry, value: string): ResumableRow | undefined {
-  if (TASK_ID.test(value)) return agentRowWithSession(registry, value);
-  const taskId = STEM_TASK_ID.exec(value)?.[1];
-  if (taskId === undefined) return undefined;
-  const row = agentRowWithSession(registry, taskId);
-  return row !== undefined && basename(row.sessionPath, ".jsonl") === value ? row : undefined;
-}
-
-/** specs/agent-tool.md#resume */
-function unresolvedResumeText(registry: TaskRegistry, value: string): string {
-  const head = `resume must be an absolute path to an Agent session file or the task ID of an agent task of this session; received ${JSON.stringify(value)}.`;
-  // specs/agent-tool.md#resume
-  const rows = registry
-    .list()
-    .map((row, index) => ({ row, index }))
-    .filter(
-      (entry): entry is { row: ResumableRow; index: number } =>
-        isResumableRow(entry.row) &&
-        entry.row.status !== "running" &&
-        mayBeFile(entry.row.sessionPath),
-    )
-    .toSorted((a, b) => b.row.startedAt - a.row.startedAt || b.index - a.index);
-  const seen = new Set<string>();
-  const resumable: ResumableRow[] = [];
-  for (const { row } of rows) {
-    const file = realPath(row.sessionPath);
-    if (seen.has(file)) continue;
-    seen.add(file);
-    resumable.push(row);
-  }
-  if (resumable.length === 0) return `${head}\nThis session has no resumable agent tasks.`;
-  const lines = resumable.slice(0, RESUMABLE_LIST_CAP).map((row) => {
-    const first = (row.task ?? "").split("\n", 1)[0] ?? "";
-    const summary =
-      first === ""
-        ? "task"
-        : first.length > RESUMABLE_SUMMARY_MAX
-          ? `${first.slice(0, RESUMABLE_SUMMARY_MAX)}…`
-          : first;
-    return `- ${row.taskId} · ${row.agent ?? "dynamic"} · ${summary}`;
-  });
-  const left = resumable.length - RESUMABLE_LIST_CAP;
-  if (left > 0) {
-    lines.push(`(${left} more not listed; only the ${RESUMABLE_LIST_CAP} newest are listed)`);
-  }
-  return `${head}\nResumable agent tasks, newest first:\n${lines.join("\n")}`;
-}
-
 export interface EngineDeps {
   /**
    * specs/bash-tool.md#execution-model
@@ -973,16 +906,20 @@ export class DispatchEngine {
     // specs/agent-tool.md#resume
     const consumeResumed: AgentTaskRow[] = [];
     let resumeSource: string | undefined;
+    const resumeScope = { registry, toolCallId: call.toolCallId };
     if (typeof params.resume === "string" && !isAbsolute(params.resume)) {
       // specs/agent-tool.md#resume
-      const resumed = resolveResumeRow(registry, params.resume);
-      if (resumed === undefined) return rejection(unresolvedResumeText(registry, params.resume));
+      const resumed = resolveResumeRow(resumeScope, params.resume);
+      if (resumed === undefined) return rejection(unresolvedResumeText(resumeScope, params.resume));
       resumeSource = resumed.sessionPath;
       ledgerResume = { by: "task", row: resumed.ledger?.ref };
       // specs/agent-tool.md#resume, specs/task-record.md#lifecycle
       if (resumed.status !== "running") consumeResumed.push(resumed);
       params = { ...params, resume: resumeSource };
     } else if (typeof params.resume === "string") {
+      if (!mayResumePath(resumeScope, params.resume)) {
+        return rejection(unresolvedResumeText(resumeScope, params.resume));
+      }
       resumeSource = params.resume;
       ledgerResume = { by: "path" };
     }

@@ -215,6 +215,8 @@ payload cap is 262,144 bytes.
   names no server leaves the call's own rejection unchanged, its `code` as [script-tool.md, calling a tool](script-tool.md#calling-tool) gives. A proxy registration
   timeout carries `code: "mcp-registration-timeout"` and, when the status read named the owning
   server, that `server`. Each such rejection is the run's MCP failure ([ui feed](#ui-feed)).
+- A `Task` call, and the `resume` of an `Agent` call, of a plugin UI call reach only the tasks of the
+  same plugin and root ([task-registry.md, tags](task-registry.md#tags)).
 - A `Fleet` call of a plugin UI call is made as the plugin, not as the session
   ([fleet-tool.md, plugin caller](fleet-tool.md#plugin-caller)).
 - A direct tool whose execution throws, or returns no result, rejects with `code` `tool-error`.
