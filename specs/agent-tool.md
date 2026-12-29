@@ -88,8 +88,8 @@ creates no file.
 The checks the schema cannot express MUST reject the call as a pre-start rejection ([invocation lifecycle](#invocation-lifecycle);
 `failureCode: "invalid-plan"`), checked in this order, the first failure reported:
 
-- `resume` that is not an absolute path and resolves to no row ([continuation (`resume`)](#resume)); the
-  failure text is the unresolved-`resume` text of that section.
+- `resume` that is not an absolute path and resolves to no row, or that names no session of the task
+  scope of a call that carries host tags ([continuation (`resume`)](#resume)); the failure text is the unresolved-`resume` text of that section.
 - both `agent` and `prompt`.
 - `agent` that names no entry in the agent catalog; the failure MUST list the available agent
   names in agent catalog order, joined by `", "` (`(none)` when the agent catalog is empty).
@@ -853,7 +853,10 @@ an `agent` row of that scope. Any other value is a pre-start rejection with `inv
 unresolved-`resume` text. For such a call that text begins `resume must name an agent task this
 plugin started, by task ID or absolute session file path; received <value>.` instead, its
 resumable tasks are those of the scope, and the line for none is
-`This plugin has no resumable agent tasks.`
+`This plugin has no resumable agent tasks.` Such a call opens the session file by the real path that
+placed it in the scope, resolved once, so a symbolic link changed later in the dispatch does not
+change which session continues. A path it gives resolves to the latest registered `agent` row of the
+scope that names the file, and the call continues that row as if given its task ID.
 
 The unresolved-`resume` text is `resume must be an absolute path to an Agent session file or the
 task ID of an agent task of this session; received <value>.`, `<value>` being the received value
@@ -875,7 +878,8 @@ A settled row that a `resume` continues MUST be `consume`d ([task-registry.md, o
 dispatch has passed its pre-start checks ([invocation lifecycle](#invocation-lifecycle)) and not before:
 
 - The row a task ID or a session file stem resolved, when that row is settled.
-- Every `agent` row of the invoking session's own task registry that is settled, whose `consumed`
+- Every `agent` row of the call's task scope ([task-registry.md, tags](task-registry.md#tags)) that is
+  settled, whose `consumed`
   is `false`, and whose `sessionPath` is the same file as the `resume` path: their real paths are
   equal, so symbolic links and `..` segments do not distinguish them, and a path that does not
   exist compares as resolved. Several rows can name one file, and all of them are consumed.

@@ -1,6 +1,14 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -299,9 +307,10 @@ test("an unresolved resume lists the resumable tasks newest first, one per sessi
 });
 
 // specs/agent-tool.md#resume: a plugin UI call continues only its own plugin's sessions, in every form.
-test("a plugin UI call resumes only its own plugin's agents", async () => {
-  const { engine, tool } = setup();
-  const asPlugin = (namespace: string, params: object): Promise<ToolResult> => {
+/** Calls `Agent` as a plugin UI call of the plugin `namespace`. */
+const pluginCaller =
+  (tool: ReturnType<typeof setup>["tool"]) =>
+  (namespace: string, params: object): Promise<ToolResult> => {
     faux.setResponses([fauxAssistantMessage("done")]);
     const tags = hostTagsOf({ id: "ui-1", namespace, path: "scripts/a.ts", root: "/p" });
     return withHostTagCall(
@@ -317,6 +326,10 @@ test("a plugin UI call resumes only its own plugin's agents", async () => {
         ) as Promise<ToolResult>,
     );
   };
+
+test("a plugin UI call resumes only its own plugin's agents", async () => {
+  const { engine, tool } = setup();
+  const asPlugin = pluginCaller(tool);
   const own = await asPlugin("demo", { task: "own job" });
   const other = await asPlugin("other", { task: "secret job" });
   const stem = basename(sessionPathOf(other), ".jsonl");
@@ -332,6 +345,12 @@ test("a plugin UI call resumes only its own plugin's agents", async () => {
     );
     assert.equal(detailsOf(refused).results?.[0]?.failureCode, "invalid-plan");
   }
+  const conflicting = await asPlugin("demo", {
+    resume: sessionPathOf(other),
+    agent: "alpha",
+    prompt: "p",
+  });
+  assert.match(textOf(conflicting), /resume must name an agent task this plugin started/);
   assert.equal(engine.registry.get(taskIdOf(other))?.status, "completed");
   const none = await asPlugin("empty", { resume: taskIdOf(own) });
   assert.match(textOf(none), /\nThis plugin has no resumable agent tasks\.$/);
@@ -340,6 +359,37 @@ test("a plugin UI call resumes only its own plugin's agents", async () => {
   assert.notEqual(byId.isError, true, textOf(byId));
   const byPath = await asPlugin("demo", { resume: sessionPathOf(own) });
   assert.notEqual(byPath.isError, true, textOf(byPath));
+});
+
+test("a plugin UI call's resume consumes only its own plugin's rows of the session file", async () => {
+  const { engine, tool, call } = setup();
+  const asPlugin = pluginCaller(tool);
+  const own = await asPlugin("demo", { task: "own job" });
+  const session = await call({ resume: taskIdOf(own) });
+  const rowOf = (result: ToolResult) => must(engine.registry.get(taskIdOf(result)));
+  // Both rows as a background batch leaves them: settled, their notice still due.
+  for (const result of [own, session]) rowOf(result).consumed = false;
+  const resumed = await asPlugin("demo", { resume: taskIdOf(own) });
+  assert.notEqual(resumed.isError, true, textOf(resumed));
+  assert.equal(rowOf(own).consumed, true);
+  assert.equal(rowOf(session).consumed, false, "the session's own row keeps its notice");
+});
+
+test("a link changed after the scope check does not lead to another plugin's session", async () => {
+  const { tool } = setup();
+  const asPlugin = pluginCaller(tool);
+  const own = await asPlugin("demo", { task: "own job" });
+  const other = await asPlugin("other", { task: "secret job" });
+  const before = readFileSync(sessionPathOf(other), "utf8");
+  const link = join(mkdtempSync(join(home, "link-")), "latest.jsonl");
+  symlinkSync(sessionPathOf(own), link);
+  const pending = asPlugin("demo", { resume: link });
+  rmSync(link);
+  symlinkSync(sessionPathOf(other), link);
+  const resumed = await pending;
+  assert.notEqual(resumed.isError, true, textOf(resumed));
+  assert.equal(realpathSync(sessionPathOf(resumed)), realpathSync(sessionPathOf(own)));
+  assert.equal(readFileSync(sessionPathOf(other), "utf8"), before);
 });
 
 // specs/agent-tool.md#resume: the list stops at its limit and says how many it left out; a long

@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { basename, isAbsolute } from "node:path";
 import { mayBeFile, realPath } from "../fs-probe.ts";
 import { AgentTaskRow, type TaskRegistry } from "../registry.ts";
 import { hostTagsOfCall, inTaskScope } from "../task-tags.ts";
@@ -31,7 +31,7 @@ function agentRowWithSession(scope: ResumeScope, taskId: string): ResumableRow |
 /**
  * specs/agent-tool.md#resume
  */
-export function resolveResumeRow(scope: ResumeScope, value: string): ResumableRow | undefined {
+function resolveResumeRow(scope: ResumeScope, value: string): ResumableRow | undefined {
   if (TASK_ID.test(value)) return agentRowWithSession(scope, value);
   const taskId = STEM_TASK_ID.exec(value)?.[1];
   if (taskId === undefined) return undefined;
@@ -85,16 +85,32 @@ export function unresolvedResumeText(scope: ResumeScope, value: string): string 
   return `${head}\nResumable agent tasks, newest first:\n${lines.join("\n")}`;
 }
 
-/** Whether the call may continue the session file at the absolute `path` (specs/agent-tool.md#resume). */
-export function mayResumePath({ registry, toolCallId }: ResumeScope, path: string): boolean {
-  if (hostTagsOfCall(toolCallId) === undefined) return true;
-  const file = realPath(path);
-  return registry
+/** What a `resume` continues: a session file, and the row naming it (specs/agent-tool.md#resume). */
+interface ResumeTarget {
+  path: string;
+  row?: ResumableRow;
+}
+
+/**
+ * The session file a `resume` value names, undefined when it names none the call may continue
+ * (specs/agent-tool.md#resume). Why: a scoped call gets the real path it was checked by, so a
+ * symbolic link changed during a later wait cannot lead to another plugin's session.
+ */
+export function resumeTarget(scope: ResumeScope, value: string): ResumeTarget | undefined {
+  const scoped = hostTagsOfCall(scope.toolCallId) !== undefined;
+  if (!isAbsolute(value)) {
+    const row = resolveResumeRow(scope, value);
+    if (row === undefined) return undefined;
+    return { path: scoped ? realPath(row.sessionPath) : row.sessionPath, row };
+  }
+  if (!scoped) return { path: value };
+  const path = realPath(value);
+  const row = scope.registry
     .list()
-    .some(
-      (row) =>
-        isResumableRow(row) &&
-        inTaskScope(toolCallId, row.tags) &&
-        realPath(row.sessionPath) === file,
+    .filter(isResumableRow)
+    .findLast(
+      (candidate) =>
+        inTaskScope(scope.toolCallId, candidate.tags) && realPath(candidate.sessionPath) === path,
     );
+  return row === undefined ? undefined : { path, row };
 }

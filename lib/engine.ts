@@ -12,9 +12,9 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { mayResumePath, resolveResumeRow, unresolvedResumeText } from "./agent/resume-rows.ts";
+import { resumeTarget, unresolvedResumeText } from "./agent/resume-rows.ts";
 import { mayBeFile, realPath, statOrUndefined } from "./fs-probe.ts";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import {
   type AgentSession,
@@ -87,6 +87,7 @@ import { rewriteSettledRecord, writeRunningRecord } from "./task-record.ts";
 import type { LedgerResume } from "./task-ledger.ts";
 import { toolCallCount } from "./task-ledger-usage.ts";
 import { addMessage, UsageTally } from "./usage.ts";
+import { inTaskScope } from "./task-tags.ts";
 import type { ContextOccupancy } from "./task-row.ts";
 import {
   childScope,
@@ -907,21 +908,15 @@ export class DispatchEngine {
     const consumeResumed: AgentTaskRow[] = [];
     let resumeSource: string | undefined;
     const resumeScope = { registry, toolCallId: call.toolCallId };
-    if (typeof params.resume === "string" && !isAbsolute(params.resume)) {
-      // specs/agent-tool.md#resume
-      const resumed = resolveResumeRow(resumeScope, params.resume);
-      if (resumed === undefined) return rejection(unresolvedResumeText(resumeScope, params.resume));
-      resumeSource = resumed.sessionPath;
-      ledgerResume = { by: "task", row: resumed.ledger?.ref };
+    if (typeof params.resume === "string") {
+      const target = resumeTarget(resumeScope, params.resume);
+      if (target === undefined) return rejection(unresolvedResumeText(resumeScope, params.resume));
+      const { path, row: resumed } = target;
+      resumeSource = path;
+      ledgerResume = resumed ? { by: "task", row: resumed.ledger?.ref } : { by: "path" };
       // specs/agent-tool.md#resume, specs/task-record.md#lifecycle
-      if (resumed.status !== "running") consumeResumed.push(resumed);
-      params = { ...params, resume: resumeSource };
-    } else if (typeof params.resume === "string") {
-      if (!mayResumePath(resumeScope, params.resume)) {
-        return rejection(unresolvedResumeText(resumeScope, params.resume));
-      }
-      resumeSource = params.resume;
-      ledgerResume = { by: "path" };
+      if (resumed !== undefined && resumed.status !== "running") consumeResumed.push(resumed);
+      params = { ...params, resume: path };
     }
     // specs/agent-tool.md#resume
     const callParams = params;
@@ -1043,6 +1038,7 @@ export class DispatchEngine {
         candidate.status !== "running" &&
         !candidate.consumed &&
         candidate.sessionPath !== undefined &&
+        inTaskScope(call.toolCallId, candidate.tags) &&
         realPath(candidate.sessionPath) === realPath(resumeSource) &&
         !consumeResumed.includes(candidate)
       ) {

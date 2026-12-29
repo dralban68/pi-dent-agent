@@ -125,7 +125,7 @@ Returns all task rows of the call's task scope in registration order.
     every row while the task ledger is unusable ([task-ledger.md, failures](task-ledger.md#failures));
     and `ledger busy` for every row when the read was abandoned at the read deadline
     ([task-ledger.md, concurrent access](task-ledger.md#concurrent-access)).
-- When the session owns no tasks, the result is the single line `(no tasks)`, and no ledger read
+- When the call's task scope is empty, the result is the single line `(no tasks)`, and no ledger read
   is made.
 - `details` MUST carry
   `{ action: "list", ledger, tasks: Array<{ taskId, status, label, resultPath?, durationMs, usage?, total?, descendantMs?, toolCalls? }> }`:
