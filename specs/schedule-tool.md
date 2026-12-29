@@ -234,7 +234,7 @@ at level `error` through the host `notify` API ([config-file.md, diagnostics](co
 before the hand-off succeeded, the extension MUST save the unchanged schedules again. Those
 schedules fire again per [checks](#checks) at the first check at least 60000 ms after the failure. A schedule whose hand-off fails with the
 `<error>` of its last notification MUST NOT show that notification again; a hand-off of that
-schedule that succeeds clears the record.
+schedule that succeeds clears the record. The wait and the record end when the session closes.
 
 > Note (non-normative): each attempt adds up to two entries to the session file, so without the wait
 > a host that keeps refusing the hand-off would grow the file at every check.
@@ -297,8 +297,9 @@ the session's ID and every pending schedule in creation order, fields as in [sch
 absent field left out; `schedules` is empty when none is pending.
 
 - The extension MUST save on each `create` and `cancel`, before each hand-off
-  ([insertion](#insertion)), and when a skip ends a schedule. It MUST NOT save on any other skip or
-  on a change of `queued` or `held` alone.
+  ([insertion](#insertion)), and when a skip ends a schedule. After any other skip it MUST save when
+  the session closes ([lifecycle](#lifecycle)), unless a save followed the skip. It MUST NOT save on
+  a change of `queued` or `held` alone.
 - When a save throws outside a hand-off, the change to the schedules stands and the extension MUST
   show the notification `pi-dent: schedules could not be saved: <error>` at level `error`, `<error>`
   as in [insertion](#insertion).
@@ -309,11 +310,13 @@ absent field left out; `schedules` is empty when none is pending.
   session ID, starts with none.
 - A loaded schedule keeps its saved fields, its creation order included, with `queued` `false` and
   `held` `true`. Its `scheduleId` counts as created in the process.
+- A reload that finds in the memory of the process schedules put there by a version of the extension
+  that did not save them MUST keep them armed and save once at that `session_start`.
 - When that entry's `data` does not have the shape above, with `everySeconds`, `count` and
-  `occurrences` integers, the first two at least 1 and the last at least 0, and distinct `scheduleId`
-  values, the extension MUST load no schedule, MUST NOT use an older entry, and MUST show the
+  `occurrences` integers, the first two at least 1 and the last at least 0, `count` only beside
+  `everySeconds`, `occurrences` less than `count` and `0` without `everySeconds`, and distinct
+  `scheduleId` values, the extension MUST load no schedule, MUST NOT use an older entry, and MUST show the
   notification `pi-dent: saved schedules could not be read; none was loaded` at level `error`.
-
 - When the host throws while the entries of the session file are read, the extension MUST load no
   schedule and MUST show the same notification.
 
@@ -333,8 +336,8 @@ number of due times that passed ([repeating schedules](#repeating-schedules)).
 
 When a load leaves at least one schedule held and the schedule feed is not announced
 ([schedule feed](#schedule-feed)), the extension MUST show the notification
-`pi-dent: <n> held schedules from this session; /schedules resume arms them` at level `info`, `<n>`
-being their number.
+`pi-dent: <n> held schedules from this session; /schedules lists them, /schedules resume arms those overdue by at most 24 h`
+at level `info`, `<n>` being their number.
 
 > Note (non-normative): opening an old session does not by itself start a paid agent run, and of two
 > processes that open one session file only the one told to resume fires.
@@ -421,10 +424,20 @@ one `<schedule>` per pending schedule of the main session in the order of [sched
 ## 9. Specification gaps {#gaps}
 
 - When the host writes an appended entry to the disk is the host's. A schedule whose entry is not
-  written when the process dies is lost or, for a firing, can fire again after a reopen.
+  written when the process dies is lost or, for a firing, can fire again after a reopen. The host
+  writes no session file before the session's first user or assistant message, and none for an
+  in-memory session, and reports neither: a schedule created there is lost when the session closes.
+- When the host's write of an entry fails after part of its line reached the disk, the next entry
+  joins that line and the host skips both at a later start, so an older entry is loaded: a schedule
+  that has fired or was cancelled since can come back, held.
+- When the host replaces a session with the same session file, it reads the file before it closes the
+  outgoing session. A change to the schedules between the two is missing from what the replacement
+  loads: a schedule cancelled or fired then can come back, held.
+- A host abort that leaves the host's queues uncleared, such as the RPC command `abort` without
+  `clear_queue`, leaves a queued occurrence in the host's queue. A check that finds the session idle
+  counts it as discarded, and the host still inserts it with a later run.
 - Nothing detects two processes that have the same session file open. When both resume its schedules
   both fire them, and the last entry written decides what a later start loads.
-
 - Which of a scheduled message and a user prompt submitted at the same instant the session becomes
   idle starts the agent run is the host's.
 - When the host defers a hand-off made while its agent run is settling, a check can find the

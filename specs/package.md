@@ -168,6 +168,7 @@ only when its condition holds, awaiting a step that returns a promise before the
 
 | Step                                    | Runs when                                                                                   |
 | --------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `ending the session's schedules`        | the session has an ID                                                                       |
 | `aborting the session recap`            | always                                                                                      |
 | `disposing plugin MCP servers`          | always                                                                                      |
 | `ending open questions`                 | the session has an ID                                                                       |
@@ -185,11 +186,13 @@ only when its condition holds, awaiting a step that returns a promise before the
 | `cancelling plugin UI calls`            | always                                                                                      |
 | `disposing the plugin UI tool proxy`    | always                                                                                      |
 | `stopping SessionSearch`                | always                                                                                      |
-| `ending the session's schedules`        | the session has an ID                                                                       |
 | `closing the session's agent directory` | the session has an ID                                                                       |
 | `releasing the fleet endpoint`          | the session has an ID and the event's reason is `reload`                                    |
 | `unregistering the fleet endpoint`      | the session has an ID and the event's reason is not `reload`                                |
 | `closing the fleet`                     | the event's reason is `reload` or `quit`, and no other session of the boot window is active |
+
+> Note (non-normative): the schedules end before any step that is awaited, so none fires into a
+> session that is closing.
 
 What each step does is owned by the spec of its subject. A step fails when it throws or its
 promise rejects. pi-dent MUST then report the failure through the host's `notify` with level
