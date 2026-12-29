@@ -224,6 +224,7 @@ test("specs/schedule-tool.md#list: list details carry every field in the order o
       count: 2,
       occurrences: 0,
       queued: false,
+      held: false,
     },
     {
       scheduleId: idOf(repeating),
@@ -233,6 +234,7 @@ test("specs/schedule-tool.md#list: list details carry every field in the order o
       everySeconds: 7,
       occurrences: 0,
       queued: false,
+      held: false,
     },
     {
       scheduleId: idOf(plain),
@@ -241,6 +243,7 @@ test("specs/schedule-tool.md#list: list details carry every field in the order o
       message: "one",
       occurrences: 0,
       queued: false,
+      held: false,
     },
   ]);
   const lines = textOf(call({ action: "list" })).split("\n");

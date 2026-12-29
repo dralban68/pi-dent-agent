@@ -1,7 +1,8 @@
 /**
- * The `Schedule` tool (specs/schedule-tool.md): schedules held in the memory of the
- * process, keyed by session ID (specs/schedule-tool.md#lifecycle), fired into the session that created
- * them (specs/schedule-tool.md#firing), plus the lifecycle calls the extension's handlers make.
+ * The `Schedule` tool (specs/schedule-tool.md): schedules kept in the memory of the
+ * process, keyed by session ID (specs/schedule-tool.md#lifecycle), saved in the session file
+ * (specs/schedule-tool.md#saved-schedules), fired into the session that created them
+ * (specs/schedule-tool.md#firing), plus the lifecycle calls the extension's handlers make.
  */
 
 import { StringEnum } from "@earendil-works/pi-ai";
@@ -9,14 +10,36 @@ import { defineTool } from "@earendil-works/pi-coding-agent";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import type { ToolResult } from "./engine.ts";
+import {
+  gridAfter,
+  planFiring,
+  schedulesAfter,
+  type FiringPlan,
+  type PlannedFiring,
+} from "./schedule-firing.ts";
+import { loadSchedules, savedSchedules, type SavedSchedules } from "./schedule-save.ts";
+import { newSchedule, orderedSchedules, scheduleRecord, type Schedule } from "./schedule-state.ts";
+import {
+  SCHEDULE_CUSTOM_TYPE,
+  createRepeat,
+  listLine,
+  scheduledMessage,
+  statusText,
+  type ScheduledMessage,
+  type ScheduledOccurrence,
+} from "./schedule-text.ts";
 import { MAX_INSTANT, localStamp, parseDateTime } from "./schedule-time.ts";
-import { firstLine, errorMessage, getOrCreate, isPlainObject, shortUuid } from "./util.ts";
+import { errorMessage, getOrCreate, isPlainObject, shortUuid } from "./util.ts";
 
 /**
  * Checks run at most this far apart (specs/schedule-tool.md#checks): half the bound, so the next check is armed
  * before a whole interval can pass while the previous one runs.
  */
 const CHECK_INTERVAL_MS = 500;
+/** The wait after a failed hand-off (specs/schedule-tool.md#insertion). */
+const RETRY_AFTER_MS = 60_000;
+/** Resuming all leaves a schedule overdue by more than this held (specs/schedule-tool.md#held-schedules). */
+const RESUME_ALL_OVERDUE_MS = 86_400_000;
 /** The `setStatus` key of specs/schedule-tool.md#schedule-status-line. */
 export const SCHEDULE_TOOL_NAME = "Schedule";
 
@@ -24,10 +47,6 @@ export const SCHEDULE_UNAVAILABLE_TEXT =
   "Schedule is unavailable: this is an agent session with no user input.";
 
 export const SCHEDULE_STATUS_KEY = "pi-dent-schedule";
-/** The `customType` of a scheduled message (specs/schedule-tool.md#insertion). */
-const SCHEDULE_CUSTOM_TYPE = "pi-dent-schedule";
-/** A preview is cut to this many characters (specs/schedule-tool.md#list). */
-const PREVIEW_LENGTH = 120;
 
 export const SCHEDULE_ACTIONS = ["create", "list", "cancel"] as const;
 
@@ -80,51 +99,22 @@ export const scheduleParameterSchema = Type.Object(
 
 export type ScheduleToolParams = Static<typeof scheduleParameterSchema>;
 
-/** A schedule of specs/schedule-tool.md#schedule. */
-interface Schedule {
-  scheduleId: string;
-  message: string;
-  createdAt: number;
-  dueAt: number;
-  everySeconds: number | undefined;
-  count: number | undefined;
-  occurrences: number;
-  queued: boolean;
-  queuedDueAt: number | undefined;
-  /** Creation order within the session, for ties (specs/schedule-tool.md#schedule). */
-  order: number;
-  /** The `<error>` of the last undelivered hand-off shown (specs/schedule-tool.md#insertion), while pending. */
-  deliveryFailure: string | undefined;
-}
-
 export interface ScheduleWindow {
   /** Hands one scheduled message to the host `sendMessage` API (specs/schedule-tool.md#insertion). */
   send(message: ScheduledMessage): void;
+  /** Appends one entry with the saved schedules to the session file (specs/schedule-tool.md#saved-schedules). */
+  save(data: SavedSchedules): void;
+  /** All entries of the session file, in a user session only (specs/schedule-tool.md#saved-schedules). */
+  savedEntries?(): readonly unknown[];
   /** Sets the status line, or clears it with `undefined` (specs/schedule-tool.md#schedule-status-line). */
   setStatus(text: string | undefined): void;
   /** Shows a notification to the user (specs/schedule-tool.md#insertion and specs/schedule-tool.md#schedule-status-line), through the host `notify` API. */
-  notify?(text: string): void;
+  notify?(text: string, level: "info" | "error"): void;
   interactive: boolean;
   /** Whether an agent run is in progress (specs/schedule-tool.md#firing). */
   isRunning(): boolean;
   /** Whether the session is idle (specs/schedule-tool.md#firing). */
   isIdle(): boolean;
-}
-
-/** One entry of a scheduled message's `details.schedules` (specs/schedule-tool.md#insertion). */
-interface ScheduledOccurrence {
-  scheduleId: string;
-  createdAt: number;
-  dueAt: number;
-  occurrence?: number;
-}
-
-/** A message handed to the host `sendMessage` API (specs/schedule-tool.md#insertion). */
-export interface ScheduledMessage {
-  customType: string;
-  content: string;
-  display: boolean;
-  details: { schedules: ScheduledOccurrence[] };
 }
 
 export interface ScheduleClock {
@@ -137,6 +127,8 @@ interface ScheduleSession {
   /** The creation order of its next schedule (specs/schedule-tool.md#schedule). */
   order: number;
   window: ScheduleWindow | undefined;
+  /** Saves the given schedules as the session's (specs/schedule-tool.md#saved-schedules), while it has a window. */
+  save: ((schedules: readonly Schedule[]) => void) | undefined;
   cancelCheck: (() => void) | undefined;
   /** The `<error>` of the last check failure shown (specs/schedule-tool.md#schedule-status-line), so it is not repeated. */
   checkFailure: string | undefined;
@@ -152,6 +144,12 @@ export interface ScheduleStore {
 type ScheduleStartReason = "startup" | "reload" | "new" | "resume" | "fork";
 type ScheduleShutdownReason = "quit" | "reload" | "new" | "resume" | "fork";
 
+/** What resuming all held schedules did (specs/slash-commands.md#schedules). */
+interface ResumedAll {
+  armed: number;
+  stillHeld: string[];
+}
+
 export interface ScheduleRuntime {
   clock: ScheduleClock;
   store: ScheduleStore;
@@ -165,6 +163,10 @@ export interface ScheduleRuntime {
   sessionShutdown(options: { sessionId: string; reason: ScheduleShutdownReason }): void;
   /** `message_start`: the host inserted a scheduled message, or started someone else's (specs/schedule-tool.md#insertion). */
   messageStarted(options: { sessionId: string; message: unknown }): void;
+  /** Resumes all held schedules (specs/schedule-tool.md#held-schedules). */
+  resumeAll(sessionId: string): ResumedAll;
+  /** Resumes one schedule by its ID (specs/schedule-tool.md#held-schedules). */
+  resume(sessionId: string, scheduleId: string): "resumed" | "not-held" | "absent";
   /** One `Schedule` call of the session (specs/schedule-tool.md#validation, specs/schedule-tool.md#activation, and specs/schedule-tool.md#actions). */
   execute(options: {
     sessionId: string;
@@ -198,30 +200,6 @@ const systemClock: ScheduleClock = {
   },
 };
 
-/** A firing, as specs/schedule-tool.md#repeating-schedules and specs/schedule-tool.md#insertion need it after the schedule has moved on. */
-interface Firing {
-  scheduleId: string;
-  createdAt: number;
-  dueAt: number;
-  message: string;
-  everySeconds: number | undefined;
-  count: number | undefined;
-  occurrence: number | undefined;
-  final: "count" | "late" | undefined;
-}
-
-/** What a firing leaves of its schedule, held back until the hand-off succeeds (specs/schedule-tool.md#insertion). */
-interface FiringPlan {
-  firing: Firing;
-  nextDueAt: number | undefined;
-}
-
-/** A due schedule and its planned firing (specs/schedule-tool.md#insertion). */
-interface PlannedFiring {
-  schedule: Schedule;
-  plan: FiringPlan;
-}
-
 function isPresent(value: unknown): boolean {
   return value !== null && value !== undefined;
 }
@@ -241,10 +219,6 @@ function positiveIntegerOf(value: unknown): number | undefined {
   return Number.isInteger(value) && value >= 1 ? value : undefined;
 }
 
-function orderedSchedules(schedules: readonly Schedule[]): Schedule[] {
-  return schedules.toSorted((left, right) => left.dueAt - right.dueAt || left.order - right.order);
-}
-
 /** The first due time of specs/schedule-tool.md#schedule. */
 function firstDueAt(
   createdAt: number,
@@ -255,80 +229,6 @@ function firstDueAt(
   if (delaySeconds !== undefined) return createdAt + delaySeconds * 1000;
   if (at !== undefined) return Math.max(at, createdAt);
   return everySeconds === undefined ? createdAt : createdAt + everySeconds * 1000;
-}
-
-/** The first due time of the grid later than `now` (specs/schedule-tool.md#repeating-schedules, step 3). */
-function gridAfter(now: number, dueAt: number, step: number): number {
-  return dueAt + step * (Math.floor((now - dueAt) / step) + 1);
-}
-
-function finalMarker(final: Firing["final"]): string {
-  if (final === "count") return ", final: count reached";
-  if (final === "late") return ", final: next due time not representable";
-  return "";
-}
-
-function envelopeRepeat(firing: Firing): string {
-  if (firing.everySeconds === undefined) return "";
-  const occurrence = firing.occurrence ?? 0;
-  return `; occurrence ${occurrence}, every ${firing.everySeconds} s${finalMarker(firing.final)}`;
-}
-
-/** The message envelope of specs/schedule-tool.md#insertion, message verbatim after one line break. */
-function envelope(firing: Firing, zone: string): string {
-  const head = `[Scheduled message ${firing.scheduleId} — set by you at ${localStamp(firing.createdAt, zone)}, due ${localStamp(firing.dueAt, zone)}${envelopeRepeat(firing)}; not from the user]`;
-  return `${head}\n${firing.message}`;
-}
-
-function occurrenceOf(firing: Firing): ScheduledOccurrence {
-  return {
-    scheduleId: firing.scheduleId,
-    createdAt: firing.createdAt,
-    dueAt: firing.dueAt,
-    ...(firing.occurrence === undefined ? {} : { occurrence: firing.occurrence }),
-  };
-}
-
-function scheduledMessage(firings: readonly Firing[], zone: string): ScheduledMessage {
-  return {
-    customType: SCHEDULE_CUSTOM_TYPE,
-    content: firings.map((firing) => envelope(firing, zone)).join("\n\n"),
-    display: true,
-    details: { schedules: firings.map(occurrenceOf) },
-  };
-}
-
-/** `create` repeat clause of specs/schedule-tool.md#create. */
-function createRepeat(schedule: Schedule): string {
-  if (schedule.everySeconds === undefined) return "";
-  const base = `, repeating every ${schedule.everySeconds} s`;
-  return schedule.count === undefined ? base : `${base} for ${schedule.count} occurrences`;
-}
-
-/** `list` repeat clause of specs/schedule-tool.md#list. */
-function listRepeat(schedule: Schedule): string {
-  if (schedule.everySeconds === undefined) return "";
-  const occurrences =
-    schedule.count === undefined
-      ? `${schedule.occurrences} fired`
-      : `${schedule.occurrences} fired of ${schedule.count}`;
-  const queued = schedule.queued ? " · queued" : "";
-  return ` · every ${schedule.everySeconds} s · ${occurrences}${queued}`;
-}
-
-function listLine(schedule: Schedule, zone: string): string {
-  const preview = firstLine(schedule.message, PREVIEW_LENGTH);
-  return `${schedule.scheduleId} · due ${localStamp(schedule.dueAt, zone)}${listRepeat(schedule)} · ${preview}`;
-}
-
-/** The status line of specs/schedule-tool.md#schedule-status-line, or undefined with no pending schedule. */
-function statusText(schedules: readonly Schedule[], zone: string): string | undefined {
-  const pending = orderedSchedules(schedules);
-  const first = pending[0];
-  if (first === undefined) return;
-  const repeating = pending.filter((schedule) => schedule.everySeconds !== undefined).length;
-  const clause = repeating === 0 ? "" : ` (${repeating} repeating)`;
-  return `schedule: ${pending.length} pending${clause} · next ${localStamp(first.dueAt, zone)}`;
 }
 
 function textError(message: string): ToolResult {
@@ -394,6 +294,7 @@ export function scheduleRuntime(settings: {
       schedules: [],
       order: 0,
       window: undefined,
+      save: undefined,
       cancelCheck: undefined,
       checkFailure: undefined,
     }));
@@ -409,12 +310,25 @@ export function scheduleRuntime(settings: {
    * Shows one notification to the user (specs/schedule-tool.md#insertion and specs/schedule-tool.md#schedule-status-line). A host whose `notify` API throws
    * has no channel left: the call or check carries on and no failure is reported (specs/schedule-tool.md#schedule-status-line).
    */
-  function notifyUser(session: ScheduleSession, text: string): void {
+  function notifyUser(
+    session: ScheduleSession,
+    text: string,
+    level: "info" | "error" = "error",
+  ): void {
     try {
-      session.window?.notify?.(text);
+      session.window?.notify?.(text, level);
       // ast-grep-ignore: no-empty-catch -- specs/schedule-tool.md#schedule-status-line
     } catch {
       // specs/schedule-tool.md#schedule-status-line: the report channel itself failed.
+    }
+  }
+
+  /** Saves outside a hand-off: a failure leaves the change in place (specs/schedule-tool.md#saved-schedules). */
+  function save(session: ScheduleSession): void {
+    try {
+      session.save?.(session.schedules);
+    } catch (error) {
+      notifyUser(session, `pi-dent: schedules could not be saved: ${errorMessage(error)}`);
     }
   }
 
@@ -429,10 +343,10 @@ export function scheduleRuntime(settings: {
     if (cancel !== undefined) cancel();
   }
 
-  /** Arms the next check, unless one is armed or nothing is pending (specs/schedule-tool.md#checks). */
+  /** Arms the next check, unless one is armed or no schedule is (specs/schedule-tool.md#checks). */
   function scheduleCheck(session: ScheduleSession, delayMs = CHECK_INTERVAL_MS): void {
-    if (session.cancelCheck !== undefined) return;
-    if (session.window === undefined || session.schedules.length === 0) return;
+    if (session.cancelCheck !== undefined || session.window === undefined) return;
+    if (session.schedules.every((schedule) => schedule.held)) return;
     session.cancelCheck = clock.after(delayMs, () => check(session));
   }
 
@@ -479,18 +393,32 @@ export function scheduleRuntime(settings: {
     const fireable = running || idle;
     const now = clock.now();
     const planned: PlannedFiring[] = [];
+    const pending = session.schedules.length;
     for (const schedule of orderedSchedules(session.schedules)) {
-      if (schedule.dueAt > now) continue;
+      if (schedule.held || schedule.dueAt > now) continue;
       if (schedule.queued && schedule.everySeconds !== undefined) {
         advanceSkipped(session, schedule, now);
         continue;
       }
-      if (!fireable) continue;
+      if (!fireable || (schedule.retryAt !== undefined && schedule.retryAt > now)) continue;
       // Nothing changes on the schedule until the hand-off succeeds (specs/schedule-tool.md#insertion).
       planned.push({ schedule, plan: planFiring(schedule, now) });
     }
-    if (planned.length === 0) return;
+    // specs/schedule-tool.md#saved-schedules: of the skips, only one that ends its schedule saves.
+    if (session.schedules.length < pending) save(session);
+    if (planned.length > 0) handOff(session, window, planned);
+  }
+
+  /** One hand-off, saved before it is made (specs/schedule-tool.md#insertion). */
+  function handOff(
+    session: ScheduleSession,
+    window: ScheduleWindow,
+    planned: readonly PlannedFiring[],
+  ): void {
+    let saved = false;
     try {
+      session.save?.(schedulesAfter(session.schedules, planned));
+      saved = true;
       window.send(
         scheduledMessage(
           planned.map((entry) => entry.plan.firing),
@@ -498,6 +426,7 @@ export function scheduleRuntime(settings: {
         ),
       );
     } catch (error) {
+      if (saved) save(session);
       reportUndelivered(session, planned, errorMessage(error));
       return;
     }
@@ -510,7 +439,9 @@ export function scheduleRuntime(settings: {
     planned: readonly PlannedFiring[],
     failure: string,
   ): void {
+    const retryAt = clock.now() + RETRY_AFTER_MS;
     for (const { schedule } of planned) {
+      schedule.retryAt = retryAt;
       if (schedule.deliveryFailure === failure) continue;
       schedule.deliveryFailure = failure;
       notifyUser(
@@ -524,48 +455,18 @@ export function scheduleRuntime(settings: {
   function advanceSkipped(session: ScheduleSession, schedule: Schedule, now: number): void {
     const every = schedule.everySeconds;
     if (every === undefined) return;
-    const next = gridAfter(now, schedule.dueAt, every * 1000);
-    if (next > MAX_INSTANT) {
+    const next = gridAfter(now, schedule.dueAt, every);
+    if (next === undefined) {
       removeSchedule(session, schedule);
       return;
     }
     schedule.dueAt = next;
   }
 
-  /**
-   * specs/schedule-tool.md#repeating-schedules for a firing, as the envelope and the schedule's next state need it, without
-   * changing the schedule: the hand-off comes first (specs/schedule-tool.md#insertion).
-   */
-  function planFiring(schedule: Schedule, now: number): FiringPlan {
-    const dueAt = schedule.dueAt;
-    const occurrences = schedule.occurrences + 1;
-    const firing: Firing = {
-      scheduleId: schedule.scheduleId,
-      createdAt: schedule.createdAt,
-      dueAt,
-      message: schedule.message,
-      everySeconds: schedule.everySeconds,
-      count: schedule.count,
-      occurrence: undefined,
-      final: undefined,
-    };
-    if (schedule.everySeconds === undefined) return { firing, nextDueAt: undefined };
-    firing.occurrence = occurrences;
-    if (schedule.count !== undefined && occurrences === schedule.count) {
-      firing.final = "count";
-      return { firing, nextDueAt: undefined };
-    }
-    const next = gridAfter(now, dueAt, schedule.everySeconds * 1000);
-    if (next > MAX_INSTANT) {
-      firing.final = "late";
-      return { firing, nextDueAt: undefined };
-    }
-    return { firing, nextDueAt: next };
-  }
-
   /** Applies a firing whose hand-off the host accepted (specs/schedule-tool.md#repeating-schedules and specs/schedule-tool.md#insertion). */
   function commitFiring(session: ScheduleSession, schedule: Schedule, plan: FiringPlan): void {
     schedule.deliveryFailure = undefined;
+    schedule.retryAt = undefined;
     schedule.occurrences += 1;
     if (plan.nextDueAt === undefined) {
       removeSchedule(session, schedule);
@@ -574,6 +475,45 @@ export function scheduleRuntime(settings: {
     schedule.dueAt = plan.nextDueAt;
     schedule.queued = true;
     schedule.queuedDueAt = plan.firing.dueAt;
+  }
+
+  /** specs/schedule-tool.md#schedule-status-line: a failing status call is reported, and neither fails the call nor undoes it. */
+  function refresh(session: ScheduleSession): void {
+    try {
+      updateStatus(session);
+    } catch (error) {
+      notifyUser(
+        session,
+        `pi-dent: schedule status line could not be updated: ${errorMessage(error)}`,
+      );
+    }
+    scheduleCheck(session, 0);
+  }
+
+  function arm(schedule: Schedule, now: number): void {
+    schedule.held = false;
+    schedule.resumedAt = now;
+  }
+
+  function resumeAll(sessionId: string): ResumedAll {
+    const session = sessionOf(sessionId);
+    const now = clock.now();
+    const held = orderedSchedules(session.schedules).filter((schedule) => schedule.held);
+    const armed = held.filter((schedule) => now - schedule.dueAt <= RESUME_ALL_OVERDUE_MS);
+    for (const schedule of armed) arm(schedule, now);
+    refresh(session);
+    const stillHeld = held.filter((schedule) => schedule.held);
+    return { armed: armed.length, stillHeld: stillHeld.map((schedule) => schedule.scheduleId) };
+  }
+
+  function resume(sessionId: string, scheduleId: string): "resumed" | "not-held" | "absent" {
+    const session = sessionOf(sessionId);
+    const schedule = session.schedules.find((candidate) => candidate.scheduleId === scheduleId);
+    if (schedule === undefined) return "absent";
+    if (!schedule.held) return "not-held";
+    arm(schedule, clock.now());
+    refresh(session);
+    return "resumed";
   }
 
   function execute(options: {
@@ -596,21 +536,13 @@ export function scheduleRuntime(settings: {
       }
     }
     const session = sessionOf(options.sessionId);
-    // specs/schedule-tool.md#schedule-status-line: a failing status call is reported, and neither fails the call nor undoes it.
-    const refresh = (): void => {
-      try {
-        updateStatus(session);
-      } catch (error) {
-        notifyUser(
-          session,
-          `pi-dent: schedule status line could not be updated: ${errorMessage(error)}`,
-        );
-      }
-      scheduleCheck(session, 0);
+    const changed = (): void => {
+      save(session);
+      refresh(session);
     };
     if (action === "list") return listAction(session);
-    if (action === "cancel") return cancelAction(session, params, refresh);
-    return createAction({ session, params, clock, store, zone, refresh });
+    if (action === "cancel") return cancelAction(session, params, changed);
+    return createAction({ session, params, clock, store, zone, changed });
   }
 
   function listAction(session: ScheduleSession): ToolResult {
@@ -623,14 +555,9 @@ export function scheduleRuntime(settings: {
       details: {
         action: "list",
         schedules: pending.map((schedule) => ({
-          scheduleId: schedule.scheduleId,
-          createdAt: schedule.createdAt,
-          dueAt: schedule.dueAt,
-          message: schedule.message,
-          ...(schedule.everySeconds === undefined ? {} : { everySeconds: schedule.everySeconds }),
-          ...(schedule.count === undefined ? {} : { count: schedule.count }),
-          occurrences: schedule.occurrences,
+          ...scheduleRecord(schedule),
           queued: schedule.queued,
+          held: schedule.held,
         })),
       },
     };
@@ -639,7 +566,7 @@ export function scheduleRuntime(settings: {
   function cancelAction(
     session: ScheduleSession,
     params: ScheduleToolParams,
-    refresh: () => void,
+    changed: () => void,
   ): ToolResult {
     const raw = textOf(params.scheduleId);
     const scheduleId = raw === undefined ? undefined : raw.trim();
@@ -649,11 +576,37 @@ export function scheduleRuntime(settings: {
     const target = session.schedules.find((schedule) => schedule.scheduleId === scheduleId);
     if (target === undefined) return textError(`no pending schedule "${scheduleId}"`);
     removeSchedule(session, target);
-    refresh();
+    changed();
     return {
       content: [{ type: "text", text: `Schedule ${scheduleId} cancelled.` }],
       details: { action: "cancel", scheduleId },
     };
+  }
+
+  /** The saved schedules of the session, or undefined when they cannot be read (specs/schedule-tool.md#saved-schedules). */
+  function readSaved(sessionId: string, window: ScheduleWindow): Schedule[] | undefined {
+    try {
+      return loadSchedules(window.savedEntries?.() ?? [], sessionId);
+      // ast-grep-ignore: no-catch-return-silently -- specs/schedule-tool.md#saved-schedules: load shows the notification
+    } catch {
+      return;
+    }
+  }
+
+  function load(session: ScheduleSession, sessionId: string, window: ScheduleWindow): void {
+    const loaded = readSaved(sessionId, window);
+    session.schedules = loaded ?? [];
+    session.order = session.schedules.length;
+    for (const schedule of session.schedules) store.ids.add(schedule.scheduleId);
+    if (loaded === undefined) {
+      notifyUser(session, "pi-dent: saved schedules could not be read; none was loaded");
+    } else if (loaded.length > 0) {
+      notifyUser(
+        session,
+        `pi-dent: ${loaded.length} held schedules from this session; /schedules resume arms them`,
+        "info",
+      );
+    }
   }
 
   function sessionStart(options: {
@@ -661,9 +614,12 @@ export function scheduleRuntime(settings: {
     reason: ScheduleStartReason;
     window: ScheduleWindow;
   }): void {
-    const session = sessionOf(options.sessionId);
-    if (options.reason !== "reload") session.schedules = [];
-    session.window = options.window;
+    const { sessionId, window } = options;
+    const inMemory = options.reason === "reload" && store.sessions.has(sessionId);
+    const session = sessionOf(sessionId);
+    session.window = window;
+    session.save = (schedules) => window.save(savedSchedules(sessionId, schedules));
+    if (!inMemory) load(session, sessionId, window);
     updateStatus(session);
     scheduleCheck(session, 0);
   }
@@ -680,6 +636,7 @@ export function scheduleRuntime(settings: {
       } catch {}
     }
     session.window = undefined;
+    session.save = undefined;
     if (options.reason === "reload") {
       for (const schedule of session.schedules) {
         schedule.queued = false;
@@ -703,7 +660,16 @@ export function scheduleRuntime(settings: {
     }
   }
 
-  return { clock, store, sessionStart, sessionShutdown, messageStarted, execute };
+  return {
+    clock,
+    store,
+    sessionStart,
+    sessionShutdown,
+    messageStarted,
+    resumeAll,
+    resume,
+    execute,
+  };
 }
 
 function createAction(options: {
@@ -712,7 +678,7 @@ function createAction(options: {
   clock: ScheduleClock;
   store: ScheduleStore;
   zone: string;
-  refresh: () => void;
+  changed: () => void;
 }): ToolResult {
   const { session, params } = options;
   const message = textOf(params.message);
@@ -748,22 +714,18 @@ function createAction(options: {
   const dueAt = firstDueAt(createdAt, delaySeconds, at, everySeconds);
   if (dueAt > MAX_INSTANT) return textError("due time is not representable");
 
-  const schedule: Schedule = {
+  const schedule = newSchedule({
     scheduleId: newScheduleId(options.store),
     message,
     createdAt,
     dueAt,
     everySeconds,
     count,
-    occurrences: 0,
-    queued: false,
-    queuedDueAt: undefined,
     order: session.order,
-    deliveryFailure: undefined,
-  };
+  });
   session.order += 1;
   session.schedules.push(schedule);
-  options.refresh();
+  options.changed();
   return {
     content: [
       {
@@ -789,12 +751,15 @@ function newScheduleId(store: ScheduleStore): string {
   return id;
 }
 
+/** specs/schedule-tool.md#tool-surface */
+const SCHEDULE_DESCRIPTION =
+  "Insert a message into this same session when it is due: queued as a follow-up when an agent run is in progress, else starting one. A schedule fires once unless `everySeconds` makes it repeat; a repeating schedule ends at its `count` or on `cancel`. Pending schedules are saved with the session; when it is reopened they are held, and do not fire until the user or the host application resumes them. `create` one with `message` and one of `delaySeconds`, `at`, or `everySeconds` (with optional `count`), `list` this session's pending schedules, or `cancel` one by `scheduleId`.";
+
 export function makeScheduleTool(runtime: ScheduleRuntime) {
   return defineTool({
     name: "Schedule",
     label: "Schedule",
-    description:
-      "Insert a message into this same session when it is due: queued as a follow-up when an agent run is in progress, else starting one. A schedule fires once unless `everySeconds` makes it repeat; a repeating schedule ends at its `count` or on `cancel`, and pending schedules end with the session. `create` one with `message` and one of `delaySeconds`, `at`, or `everySeconds` (with optional `count`), `list` this session's pending schedules, or `cancel` one by `scheduleId`.",
+    description: SCHEDULE_DESCRIPTION,
     promptSnippet: "Schedule: insert a message into this session later, once or repeatedly.",
     parameters: scheduleParameterSchema,
     async execute(

@@ -62,7 +62,7 @@ test("specs/schedule-tool.md#lifecycle: a reload neither fires nor changes a pen
   ]);
 });
 
-test("specs/schedule-tool.md#lifecycle: a session end drops its pending schedules without firing", () => {
+test("specs/schedule-tool.md#lifecycle: a session end drops its pending schedules from memory without firing", () => {
   for (const reason of ["quit", "new", "resume", "fork"] as const) {
     const f = fixture();
     f.call({ action: "create", message: reason, delaySeconds: 5 });
@@ -70,14 +70,15 @@ test("specs/schedule-tool.md#lifecycle: a session end drops its pending schedule
     assert.equal(f.clock.armed(), 0, reason);
     f.clock.advance(10_000);
     assert.equal(f.host.sent.length, 0, reason);
-    f.runtime.sessionStart({ sessionId: SESSION, reason: "resume", window: f.host.window });
-    assert.deepEqual(listed(f.call({ action: "list" })), [], reason);
+    assert.equal(f.store.sessions.has(SESSION), false, reason);
+    assert.equal(f.host.saves.length, 1, `${reason}: the session end saves nothing`);
   }
 });
 
-test("specs/schedule-tool.md#lifecycle: a session start that is not a reload has no pending schedule", () => {
+test("specs/schedule-tool.md#lifecycle: a session start that is not a reload takes the session file over memory", () => {
   const f = fixture();
   f.call({ action: "create", message: "x", delaySeconds: 5 });
+  f.host.entries.length = 0;
   f.runtime.sessionStart({ sessionId: SESSION, reason: "resume", window: f.host.window });
   assert.deepEqual(listed(f.call({ action: "list" })), []);
   assert.equal(f.host.status(), undefined);

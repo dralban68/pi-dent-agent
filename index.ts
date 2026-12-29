@@ -76,13 +76,8 @@ import {
   NestedCalls,
   type LedgerScope,
 } from "./lib/task-ledger-wiring.ts";
-import {
-  SCHEDULE_STATUS_KEY,
-  SCHEDULE_TOOL_NAME,
-  makeScheduleTool,
-  scheduleRuntime,
-  type ScheduleWindow,
-} from "./lib/schedule-tool.ts";
+import { SCHEDULE_TOOL_NAME, makeScheduleTool, scheduleRuntime } from "./lib/schedule-tool.ts";
+import { hostScheduleWindow } from "./lib/schedule-window.ts";
 import {
   type SessionKind,
   SESSION_KIND_ENV,
@@ -583,16 +578,7 @@ export default function (pi: ExtensionAPI) {
     // specs/schedule-tool.md#firing and specs/schedule-tool.md#schedule-status-line: wired before any step that may throw,
     // so a reload's pending schedules resume even when a later step fails. The
     // window reads live host state, so it is dropped at session_shutdown.
-    const scheduleWindow: ScheduleWindow = {
-      send: (message) => pi.sendMessage(message, { triggerTurn: true, deliverAs: "followUp" }),
-      setStatus: (text) => ctx.ui.setStatus(SCHEDULE_STATUS_KEY, text),
-      notify: (text) => ctx.ui.notify(text, "error"),
-      get interactive() {
-        return ctx.hasUI && ctx.mode === "tui";
-      },
-      isRunning: () => ctx.signal !== undefined,
-      isIdle: () => ctx.isIdle(),
-    };
+    const scheduleWindow = hostScheduleWindow(pi, ctx);
     schedules.sessionStart({ sessionId, reason: event.reason, window: scheduleWindow });
     openMainSessionDir(ctx.sessionManager.getSessionFile(), sessionId);
     const agentsDir = agentsDirFor(ctx.sessionManager.getSessionFile(), sessionId);

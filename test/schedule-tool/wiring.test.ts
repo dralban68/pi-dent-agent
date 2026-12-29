@@ -58,6 +58,8 @@ interface StubPi {
   sent: Sent[];
   statuses: StatusCall[];
   notifications: NotificationCall[];
+  /** The custom entries of the session file. */
+  entries: unknown[];
   /** When set, the host `sendMessage` API throws it (specs/schedule-tool.md#insertion). */
   sendFailure: string | undefined;
 }
@@ -71,6 +73,7 @@ function makeStubPi(): StubPi {
     sent: [],
     statuses: [],
     notifications: [],
+    entries: [],
     sendFailure: undefined,
   };
   stub.pi = {
@@ -88,6 +91,9 @@ function makeStubPi(): StubPi {
     sendMessage: (message: Sent["message"], options: unknown) => {
       if (stub.sendFailure !== undefined) throw new Error(stub.sendFailure);
       stub.sent.push({ message, options });
+    },
+    appendEntry: (customType: string, data: unknown) => {
+      stub.entries.push({ type: "custom", customType, data: structuredClone(data) });
     },
     sendUserMessage: async () => {},
     events: { on: () => () => {}, emit: () => {} },
@@ -142,7 +148,7 @@ function makeCtx(project: string, stub: StubPi): ExtensionContext {
     },
     sessionManager: {
       getSessionId: () => "schedule-main-session",
-      getEntries: () => [],
+      getEntries: () => [...stub.entries],
       getHeader: () => null,
       getSessionFile: () => join(project, "session.jsonl"),
       getSessionDir: () => project,
@@ -272,6 +278,65 @@ test("create sets the status line, a reload keeps the schedule, a quit clears bo
     assert.equal(listed, "(no pending schedules)");
     await sessionShutdown(fresh, freshCtx, "quit");
   } finally {
+    restore();
+  }
+});
+
+test("create saves through pi.appendEntry, and a later start of the session loads the schedule held", async () => {
+  const { project, restore } = makeProject();
+  const stub = makeStubPi();
+  const ctx = makeCtx(project, stub);
+  const reopened = makeStubPi();
+  const reopenedCtx = makeCtx(project, reopened);
+  try {
+    await factory(stub.pi);
+    await sessionStart(stub, ctx, "startup");
+    await call(stub, ctx, { action: "create", message: "later", delaySeconds: 60 });
+    assert.deepEqual(
+      stub.entries.map((entry) => (entry as { customType: string }).customType),
+      ["pi-dent-schedules"],
+    );
+    await sessionShutdown(stub, ctx, "quit");
+
+    reopened.entries.push(...stub.entries);
+    await factory(reopened.pi);
+    await sessionStart(reopened, reopenedCtx, "startup");
+    assert.match(await call(reopened, reopenedCtx, { action: "list" }), / · held · later$/);
+    assert.equal(lastStatus(reopened), "schedule: 1 pending · 1 held");
+    assert.deepEqual(
+      reopened.notifications.filter((notification) => /schedules/.test(notification.message)),
+      [
+        {
+          message: "pi-dent: 1 held schedules from this session; /schedules resume arms them",
+          level: "info",
+        },
+      ],
+    );
+  } finally {
+    await sessionShutdown(reopened, reopenedCtx, "quit");
+    restore();
+  }
+});
+
+test("an agent session loads no saved schedule", async () => {
+  const { project, restore } = makeProject();
+  const stub = makeStubPi();
+  const ctx = { ...makeCtx(project, stub), hasUI: false, mode: "print" } as ExtensionContext;
+  stub.entries.push({
+    type: "custom",
+    customType: "pi-dent-schedules",
+    data: { version: 2, sessionId: "schedule-main-session" },
+  });
+  try {
+    await factory(stub.pi);
+    await sessionStart(stub, ctx, "startup");
+    assert.deepEqual(
+      stub.notifications.filter((notification) => /saved schedules/.test(notification.message)),
+      [],
+      "the malformed entry was not read",
+    );
+  } finally {
+    await sessionShutdown(stub, ctx, "quit");
     restore();
   }
 });

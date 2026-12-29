@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MAX_INSTANT, localStamp } from "../../lib/schedule-time.ts";
-import type { ScheduledMessage } from "../../lib/schedule-tool.ts";
+import type { ScheduledMessage } from "../../lib/schedule-text.ts";
 import type { ToolResult } from "../../lib/engine.ts";
 import { SESSION, START, ZONE, fixture, inserted, listed, type Fixture } from "./harness.ts";
 import { must } from "../support/must.ts";
@@ -397,13 +397,16 @@ test("specs/schedule-tool.md#insertion: a hand-off the host refuses leaves the s
   const f = fixture();
   const id = idOf(f.call({ action: "create", message: "hello", delaySeconds: 10 }));
   const deliver = f.host.window.send;
+  let refusals = 0;
   f.host.window.send = () => {
+    refusals += 1;
     throw new Error("the host is gone");
   };
   f.clock.advance(10_000);
   assert.equal(f.host.sent.length, 0);
   // A further refusal with the same error shows no second notification.
-  f.clock.advance(1_000);
+  f.clock.advance(60_000);
+  assert.equal(refusals, 2);
   assert.deepEqual(f.host.notices, [
     `pi-dent: schedule ${id} was not delivered: the host is gone; it stays pending`,
   ]);
@@ -414,7 +417,7 @@ test("specs/schedule-tool.md#insertion: a hand-off the host refuses leaves the s
   assert.equal(f.host.status(), statusLine(1, 0, START + 10_000));
   // A later check hands it over, and the one-off schedule ends with that hand-off.
   f.host.window.send = deliver;
-  f.clock.advance(1_000);
+  f.clock.advance(60_000);
   assert.equal(f.host.sent.length, 1);
   assert.equal(only(f.host.sent).content, envelope(id, START, START + 10_000, "hello"));
   assert.deepEqual(listed(f.call({ action: "list" })), []);

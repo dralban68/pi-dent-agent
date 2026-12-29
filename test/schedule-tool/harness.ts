@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { ToolResult } from "../../lib/engine.ts";
+import { SCHEDULES_ENTRY_TYPE, type SavedSchedules } from "../../lib/schedule-save.ts";
+import type { ScheduledMessage } from "../../lib/schedule-text.ts";
 import {
   makeScheduleTool,
   newScheduleStore,
   scheduleRuntime,
   type ScheduleClock,
-  type ScheduledMessage,
   type ScheduleRuntime,
   type ScheduleStore,
   type ScheduleToolParams,
@@ -71,21 +72,43 @@ export interface Flags {
   interactive: boolean;
 }
 
-/** An injected session window: it records hand-offs, status lines, and notifications. */
+/** The entry the host appends for one save (specs/schedule-tool.md#saved-schedules). */
+export function savedEntry(data: unknown): unknown {
+  return { type: "custom", customType: SCHEDULES_ENTRY_TYPE, data };
+}
+
+/**
+ * An injected session window: it records hand-offs, saves, status lines, and notifications.
+ * `entries` stands for the session file: a save appends to it, and a load reads it.
+ */
 export function fakeWindow(flags: Partial<Flags> = {}) {
   const state: Flags = { running: false, idle: true, interactive: true, ...flags };
   const sent: ScheduledMessage[] = [];
   const statuses: (string | undefined)[] = [];
   const notices: string[] = [];
+  const levels: string[] = [];
+  const saves: SavedSchedules[] = [];
+  const entries: unknown[] = [];
+  /** The saves and hand-offs in the order they were made. */
+  const calls: ("save" | "send")[] = [];
   const window: ScheduleWindow = {
     send: (message) => {
+      calls.push("send");
       sent.push(message);
     },
+    save: (data) => {
+      calls.push("save");
+      const written = structuredClone(data);
+      saves.push(written);
+      entries.push(savedEntry(written));
+    },
+    savedEntries: () => entries,
     setStatus: (text) => {
       statuses.push(text);
     },
-    notify: (text) => {
+    notify: (text, level) => {
       notices.push(text);
+      levels.push(level);
     },
     get interactive() {
       return state.interactive;
@@ -94,7 +117,7 @@ export function fakeWindow(flags: Partial<Flags> = {}) {
     isIdle: () => state.idle,
   };
   const status = (): string | undefined => statuses.at(-1);
-  return { window, state, sent, statuses, notices, status };
+  return { window, state, sent, statuses, notices, levels, saves, entries, calls, status };
 }
 
 export function fixture(flags: Partial<Flags> = {}, start = START) {
@@ -112,6 +135,12 @@ export function fixture(flags: Partial<Flags> = {}, start = START) {
 }
 
 export type Fixture = ReturnType<typeof fixture>;
+
+/** Closes the session and opens it again from its session file. */
+export function reopen(f: Fixture): void {
+  f.runtime.sessionShutdown({ sessionId: SESSION, reason: "quit" });
+  f.runtime.sessionStart({ sessionId: SESSION, reason: "resume", window: f.host.window });
+}
 
 /** The agent message the host builds from a hand-off, for `message_start`. */
 export function inserted(message: ScheduledMessage) {
