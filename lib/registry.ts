@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import type { HostSession } from "./host.ts";
 import { deleteRecord } from "./task-record.ts";
 import {
@@ -123,7 +124,6 @@ export class TaskRegistry {
   private interruptedReported = false;
   /** Accepted interrupted notifications not answered yet (specs/task-registry.md#cohorts). */
   private unanswered: Array<{ token: number; rows: TaskRow[]; entered: boolean }> = [];
-  private nextNoticeToken = 0;
   /** `stopReason` of the last assistant message of the latest agent loop (specs/task-registry.md#cohorts). */
   private lastStopReason: string | undefined;
   /** Rows whose interrupted notification is answered (specs/task-registry.md#cohorts). */
@@ -493,7 +493,8 @@ export class TaskRegistry {
       "Interrupted tasks (resume with Agent resume=<taskId>):",
       ...interrupted.map((row) => this.listLine(row)),
     ].join("\n");
-    const token = this.nextNoticeToken++;
+    // Why: the host can deliver a notification queued before a reload, so no registry may reuse a token.
+    const token = randomInt(2 ** 48 - 1);
     const delivery = this.send(message, token);
     if (delivery.delivered) {
       this.unanswered.push({ token, rows: interrupted, entered: false });

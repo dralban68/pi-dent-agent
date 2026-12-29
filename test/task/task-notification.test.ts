@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hostFromContext, hostFromSessionBox } from "../../lib/engine.ts";
 import { AgentTaskRow, TaskRegistry } from "../../lib/registry.ts";
+import { notificationToken } from "../../lib/host.ts";
 import { at } from "../support/must.ts";
 
 /**
@@ -11,7 +12,7 @@ import { at } from "../support/must.ts";
  */
 
 interface SendMessageCall {
-  message: { customType: string; content: string; display: boolean };
+  message: { customType: string; content: string; display: boolean; details?: unknown };
   options: { deliverAs: "followUp"; triggerTurn: boolean };
 }
 
@@ -61,13 +62,18 @@ test("an interrupted notification is sent with the same shape and consumes nothi
   registry.rebuild([stuck]);
   assert.equal(sent.length, 1);
   const only = at(sent, 0);
+  const token = notificationToken(only.message.details);
+  assert.ok(token >= 0, "the message carries a token");
   assert.deepEqual(only.message, {
     customType: "pi-dent-tasks",
     content: `Interrupted tasks (resume with Agent resume=<taskId>):\n${registry.listLine(stuck)}`,
     display: true,
-    details: { token: 0 },
+    details: { token },
   });
   assert.deepEqual(only.options, { deliverAs: "followUp", triggerTurn: true });
+  // A rebuild after a reload has a registry of its own; its notification is told apart.
+  new TaskRegistry(() => host).rebuild([stuck]);
+  assert.notEqual(notificationToken(at(sent, 1).message.details), token);
   assert.equal(stuck.consumed, false);
 });
 

@@ -200,8 +200,9 @@ label ([task row](#task-row)); the completion and interrupted notifications use 
   `sendMessage` call shape as the completion notification. It MUST list only the rows the current
   rebuild inserted, never a row an earlier rebuild inserted into the same task registry. The
   interrupted notification MUST NOT consume the rows.
-- The host message of an interrupted notification MUST carry `details` `{ token }`, `token` a number
-  unique among the interrupted notifications of its task registry; the message is recognised by its
+- The host message of an interrupted notification MUST carry `details` `{ token }`, `token` an integer
+  drawn at random from 0 to 2^48 - 2 inclusive for each notification, so that one sent before a reload
+  does not match a later one; the message is recognised by its
   `customType` and that token, never by its text.
 - An interrupted notification is answered when, after its message entered the main session's
   conversation, an agent run of that session settles, the host's own retries and compaction
