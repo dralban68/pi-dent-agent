@@ -9,7 +9,6 @@ import {
   type BootSnapshot,
   DispatchEngine,
   hostFromContext,
-  notificationToken,
   inheritedExtensions,
   readBootSnapshot,
   agentsDirFor,
@@ -20,6 +19,7 @@ import {
 } from "./lib/engine.ts";
 import { writeMainPromptSections } from "./lib/prompt-sections.ts";
 import type { HostSession } from "./lib/host.ts";
+import { notificationToken } from "./lib/host.ts";
 import {
   extractChangedFiles,
   FleetCoordinator,

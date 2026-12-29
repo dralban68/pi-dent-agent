@@ -40,6 +40,7 @@ import { planPluginMcpSession, pluginMcpExtensionFactory } from "./plugin-mcp.ts
 import { type BootConfig, parseScript } from "./config.ts";
 import { childDisabledTools, withoutDisabled } from "./disabled.ts";
 import {
+  notificationToken,
   type CompactionSettings,
   type HostSession,
   emitWarning,
@@ -512,11 +513,6 @@ function sendNotification(session: AgentSession, token: number, message: string)
     { customType: "pi-dent-tasks", content: message, display: true, details: { token } },
     { deliverAs: "followUp", triggerTurn: true },
   );
-}
-
-export function notificationToken(details: unknown): number {
-  if (typeof details !== "object" || details === null || !("token" in details)) return -1;
-  return typeof details.token === "number" ? details.token : -1;
 }
 
 export function hostFromSessionBox(

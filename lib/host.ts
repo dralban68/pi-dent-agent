@@ -100,3 +100,9 @@ export interface HostSession {
    */
   warn?(message: string): void;
 }
+
+/** `details.token` of a task notification's host message, `-1` when it has none (specs/task-registry.md#cohorts). */
+export function notificationToken(details: unknown): number {
+  if (typeof details !== "object" || details === null || !("token" in details)) return -1;
+  return typeof details.token === "number" ? details.token : -1;
+}
