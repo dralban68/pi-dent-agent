@@ -177,7 +177,9 @@ affect guidance injection's comparison with the latest guidance message. Recap i
 The command acts on the pending schedules of the current session
 ([schedule-tool.md, schedule](schedule-tool.md#schedule)) in the host modes `tui` and `rpc`. In another
 mode, or without a UI, it MUST change nothing and fail with the error
-`/schedules needs the tui or rpc mode.`, which the host reports.
+`/schedules needs the tui or rpc mode.`, which the host reports. While `Schedule` calls fail because
+the session is closing ([schedule-tool.md, activation](schedule-tool.md#activation)), it MUST change
+nothing and fail with the error `/schedules is unavailable: the session is closing.`
 
 | Arguments             | Effect                                                                                                                                                                                                 |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

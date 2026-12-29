@@ -81,6 +81,10 @@ another extension — MUST fail as a tool error (`isError: true`) with the text
 `Schedule is unavailable: this is an agent session with no user input.`, before validation and
 leaving pending schedules unchanged.
 
+Between a session's `session_shutdown` and its next `session_start`, a call for that session MUST
+fail as a tool error with the text `Schedule is unavailable: the session is closing.`, before
+validation, and MUST change nothing.
+
 ## 2. Schedules {#schedules}
 
 ### 2.1 Schedule {#schedule}
@@ -215,8 +219,8 @@ save throws, the hand-off MUST NOT be made and counts as failed with the thrown 
 Firing is the hand-off; a one-off schedule ends with it and is never fired again. Each firing
 occurrence is queued from the hand-off until either the host emits `message_start` for the
 scheduled message carrying it, which inserts it, or a later check finds the session idle without
-that event, which means the host discarded it — for example when the user aborts the run and the
-host clears its queues. While a repeating schedule has a queued occurrence its `queued` is `true`.
+that event, which the extension takes to mean that the host discarded it — for example when the user
+aborts the run and the host clears its queues ([specification gaps](#gaps)). While a repeating schedule has a queued occurrence its `queued` is `true`.
 A discarded occurrence MUST NOT be handed to the host again; a one-off schedule whose occurrence is
 discarded has ended, and a repeating schedule keeps its `dueAt` and `occurrences`.
 
@@ -297,8 +301,9 @@ the session's ID and every pending schedule in creation order, fields as in [sch
 absent field left out; `schedules` is empty when none is pending.
 
 - The extension MUST save on each `create` and `cancel`, before each hand-off
-  ([insertion](#insertion)), and when a skip ends a schedule. After any other skip it MUST save when
-  the session closes ([lifecycle](#lifecycle)), unless a save followed the skip. It MUST NOT save on
+  ([insertion](#insertion)), and when a skip ends a schedule. When the session closes
+  ([lifecycle](#lifecycle)), it MUST save once more if the last save that succeeded does not hold the
+  pending schedules as they are, after any other skip or a save that threw. It MUST NOT save on
   a change of `queued` or `held` alone.
 - When a save throws outside a hand-off, the change to the schedules stands and the extension MUST
   show the notification `pi-dent: schedules could not be saved: <error>` at level `error`, `<error>`
@@ -426,16 +431,20 @@ one `<schedule>` per pending schedule of the main session in the order of [sched
 - When the host writes an appended entry to the disk is the host's. A schedule whose entry is not
   written when the process dies is lost or, for a firing, can fire again after a reopen. The host
   writes no session file before the session's first user or assistant message, and none for an
-  in-memory session, and reports neither: a schedule created there is lost when the session closes.
-- When the host's write of an entry fails after part of its line reached the disk, the next entry
-  joins that line and the host skips both at a later start, so an older entry is loaded: a schedule
+  in-memory session, and reports neither: a schedule is lost when its session closes before that
+  message, or is in-memory.
+- When the host's write of an entry fails after part of its line reached the disk, an entry
+  appended before the file is next opened joins that line, and a later start skips both. An older
+  entry can then be loaded: a schedule
   that has fired or was cancelled since can come back, held.
 - When the host replaces a session with the same session file, it reads the file before it closes the
-  outgoing session. A change to the schedules between the two is missing from what the replacement
-  loads: a schedule cancelled or fired then can come back, held.
+  outgoing session. What is saved after that read, at the close included, is missing from what the
+  replacement loads: a schedule cancelled or fired then can come back, held, and a skipped due time
+  can fire after a resume.
 - A host abort that leaves the host's queues uncleared, such as the RPC command `abort` without
   `clear_queue`, leaves a queued occurrence in the host's queue. A check that finds the session idle
-  counts it as discarded, and the host still inserts it with a later run.
+  counts it as discarded, and the host can still insert it in a later run, even after a newer
+  occurrence.
 - Nothing detects two processes that have the same session file open. When both resume its schedules
   both fire them, and the last entry written decides what a later start loads.
 - Which of a scheduled message and a user prompt submitted at the same instant the session becomes

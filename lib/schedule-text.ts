@@ -2,10 +2,10 @@
 
 import { orderedSchedules, type Schedule } from "./schedule-state.ts";
 import { localStamp } from "./schedule-time.ts";
-import { firstLine } from "./util.ts";
+import { firstLine, isPlainObject } from "./util.ts";
 
 /** The `customType` of a scheduled message (specs/schedule-tool.md#insertion). */
-export const SCHEDULE_CUSTOM_TYPE = "pi-dent-schedule";
+const SCHEDULE_CUSTOM_TYPE = "pi-dent-schedule";
 /** A preview is cut to this many characters (specs/schedule-tool.md#list). */
 const PREVIEW_LENGTH = 120;
 
@@ -77,6 +77,30 @@ export function scheduledMessage(firings: readonly Firing[], zone: string): Sche
     display: true,
     details: { schedules: firings.map(occurrenceOf) },
   };
+}
+
+function millisecondsOf(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return;
+  return value;
+}
+
+/** The schedules a message carries in its `details`, if it is a scheduled message (specs/schedule-tool.md#insertion). */
+export function carriedOccurrences(message: unknown): ScheduledOccurrence[] {
+  if (!isPlainObject(message)) return [];
+  if (message.role !== "custom" || message.customType !== SCHEDULE_CUSTOM_TYPE) return [];
+  if (!isPlainObject(message.details)) return [];
+  const entries = message.details.schedules;
+  if (!Array.isArray(entries)) return [];
+  const found: ScheduledOccurrence[] = [];
+  for (const entry of entries) {
+    if (!isPlainObject(entry)) continue;
+    const { scheduleId } = entry;
+    const createdAt = millisecondsOf(entry.createdAt);
+    const dueAt = millisecondsOf(entry.dueAt);
+    if (typeof scheduleId !== "string" || createdAt === undefined || dueAt === undefined) continue;
+    found.push({ scheduleId, createdAt, dueAt });
+  }
+  return found;
 }
 
 /** `create` repeat clause of specs/schedule-tool.md#create. */

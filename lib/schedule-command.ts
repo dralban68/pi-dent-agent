@@ -4,6 +4,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ScheduleRuntime, ScheduleToolParams } from "./schedule-tool.ts";
 
 const SCHEDULES_MODE_ERROR = "/schedules needs the tui or rpc mode.";
+const SCHEDULES_CLOSING_ERROR = "/schedules is unavailable: the session is closing.";
 const SCHEDULES_USAGE = "Usage: /schedules [resume [<scheduleId>] | cancel <scheduleId>]";
 
 export type SchedulesContext = Pick<ExtensionContext, "hasUI" | "mode"> & {
@@ -72,6 +73,8 @@ export function runSchedulesCommand(
   if (!ctx.hasUI || (ctx.mode !== "tui" && ctx.mode !== "rpc")) {
     throw new Error(SCHEDULES_MODE_ERROR);
   }
-  const { text, level } = schedulesNotice(args, runtime, ctx.sessionManager.getSessionId());
+  const sessionId = ctx.sessionManager.getSessionId();
+  if (runtime.isClosing(sessionId)) throw new Error(SCHEDULES_CLOSING_ERROR);
+  const { text, level } = schedulesNotice(args, runtime, sessionId);
   ctx.ui.notify(text, level);
 }

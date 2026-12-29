@@ -76,15 +76,14 @@ test("specs/schedule-tool.md#schedule-feed: the widget is set only on a changed 
     feedOf(f.widget).schedules.map(({ occurrences, queued }) => ({ occurrences, queued })),
     [{ occurrences: 1, queued: true }],
   );
+  // The insertion comes just before the next firing, which must not hide it.
+  f.clock.advance(9_600);
   f.runtime.messageStarted({ sessionId: SESSION, message: inserted(must(f.host.sent[0])) });
-  assert.equal(f.widget.length, 3, "the insertion is shown at once");
-  assert.equal(must(feedOf(f.widget).schedules[0]).queued, false);
   f.runtime.messageStarted({ sessionId: SESSION, message: { role: "user", content: "hi" } });
-  f.clock.advance(1_000);
-  assert.equal(f.widget.length, 3);
-  f.clock.advance(9_000);
+  f.clock.advance(400);
   assert.equal(f.host.sent.length, 2);
   assert.equal(f.widget.length, 4);
+  assert.equal(must(feedOf(f.widget.slice(0, 3)).schedules[0]).queued, false);
   assert.equal(f.widget.at(-1), undefined);
   f.clock.advance(5_000);
   assert.equal(f.widget.length, 4);

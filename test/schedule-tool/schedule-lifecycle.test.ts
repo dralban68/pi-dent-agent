@@ -121,7 +121,33 @@ test("specs/schedule-tool.md#lifecycle: the process keeps a session's schedules 
   assert.ok(textOf(listedAfter).includes("kept"));
   after.sessionShutdown({ sessionId: "reload-keeper", reason: "quit" });
   const ended = after.execute({ sessionId: "reload-keeper", params: { action: "list" } });
-  assert.deepEqual(listed(ended), []);
+  assert.equal(textOf(ended), "Schedule is unavailable: the session is closing.");
+});
+
+test("specs/schedule-tool.md#activation: between a shutdown and the next start a call fails and changes nothing", () => {
+  for (const reason of ["reload", "quit"] as const) {
+    const f = fixture();
+    const id = idOf(f.call({ action: "create", message: "kept", delaySeconds: 60 }));
+    f.runtime.sessionShutdown({ sessionId: SESSION, reason });
+    for (const params of [
+      { action: "create", message: "late", delaySeconds: 5 },
+      { action: "cancel", scheduleId: id },
+      { action: "list" },
+      { action: "create" },
+    ]) {
+      const result = f.call(params);
+      assert.equal(result.isError, true, reason);
+      assert.equal(textOf(result), "Schedule is unavailable: the session is closing.", reason);
+    }
+    assert.equal(f.host.saves.length, 1, reason);
+    f.runtime.sessionStart({
+      sessionId: SESSION,
+      reason: reason === "reload" ? "reload" : "resume",
+      window: f.host.window,
+    });
+    const after = listed(f.call({ action: "list" })).map(({ scheduleId }) => scheduleId);
+    assert.deepEqual(after, [id], reason);
+  }
 });
 
 test("specs/schedule-tool.md#schedule-status-line: the status line counts pending schedules and names the first due time", () => {

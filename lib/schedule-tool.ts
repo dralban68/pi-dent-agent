@@ -21,13 +21,12 @@ import { startScheduleFeed, type ScheduleFeed } from "./schedule-feed.ts";
 import { armUnsaved, loadSchedules, savedSchedules, type SavedSchedules } from "./schedule-save.ts";
 import { newSchedule, orderedSchedules, scheduleRecord, type Schedule } from "./schedule-state.ts";
 import {
-  SCHEDULE_CUSTOM_TYPE,
+  carriedOccurrences,
   createRepeat,
   listLine,
   scheduledMessage,
   statusText,
   type ScheduledMessage,
-  type ScheduledOccurrence,
 } from "./schedule-text.ts";
 import { MAX_INSTANT, localStamp, parseDateTime } from "./schedule-time.ts";
 import { errorMessage, getOrCreate, isPlainObject, shortUuid } from "./util.ts";
@@ -44,6 +43,8 @@ const RESUME_ALL_OVERDUE_MS = 86_400_000;
 /** The `setStatus` key of specs/schedule-tool.md#schedule-status-line. */
 export const SCHEDULE_TOOL_NAME = "Schedule";
 
+/** specs/schedule-tool.md#activation */
+const SCHEDULE_CLOSING_TEXT = "Schedule is unavailable: the session is closing.";
 export const SCHEDULE_UNAVAILABLE_TEXT =
   "Schedule is unavailable: this is an agent session with no user input.";
 
@@ -132,8 +133,8 @@ interface ScheduleSession {
   window: ScheduleWindow | undefined;
   /** Saves the given schedules as the session's (specs/schedule-tool.md#saved-schedules), while it has a window. */
   save: ((schedules: readonly Schedule[]) => void) | undefined;
-  /** Whether no save followed the last skip (specs/schedule-tool.md#saved-schedules). */
-  skipUnsaved: boolean;
+  /** Whether the last successful save lacks a later change (specs/schedule-tool.md#saved-schedules). */
+  unsaved: boolean;
   /** specs/schedule-tool.md#schedule-feed */
   feed: ScheduleFeed | undefined;
   cancelCheck: (() => void) | undefined;
@@ -170,6 +171,8 @@ export interface ScheduleRuntime {
   sessionShutdown(options: { sessionId: string; reason: ScheduleShutdownReason }): void;
   /** `message_start`: the host inserted a scheduled message, or started someone else's (specs/schedule-tool.md#insertion). */
   messageStarted(options: { sessionId: string; message: unknown }): void;
+  /** Whether the session has shut down and not started again (specs/schedule-tool.md#activation). */
+  isClosing(sessionId: string): boolean;
   /** Resumes all held schedules (specs/schedule-tool.md#held-schedules). */
   resumeAll(sessionId: string): ResumedAll;
   /** Resumes one schedule by its ID (specs/schedule-tool.md#held-schedules). */
@@ -215,11 +218,6 @@ function textOf(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-function millisecondsOf(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value)) return;
-  return value;
-}
-
 /** A positive integer (specs/schedule-tool.md#parameter-schema), or undefined when the value is not one. */
 function positiveIntegerOf(value: unknown): number | undefined {
   if (typeof value !== "number") return;
@@ -240,25 +238,6 @@ function firstDueAt(
 
 function textError(message: string): ToolResult {
   return { content: [{ type: "text", text: message }], details: {}, isError: true };
-}
-
-/** The schedules a message carries in its `details`, if it is a scheduled message (specs/schedule-tool.md#insertion). */
-function carriedOccurrences(message: unknown): ScheduledOccurrence[] {
-  if (!isPlainObject(message)) return [];
-  if (message.role !== "custom" || message.customType !== SCHEDULE_CUSTOM_TYPE) return [];
-  if (!isPlainObject(message.details)) return [];
-  const entries = message.details.schedules;
-  if (!Array.isArray(entries)) return [];
-  const found: ScheduledOccurrence[] = [];
-  for (const entry of entries) {
-    if (!isPlainObject(entry)) continue;
-    const scheduleId = textOf(entry.scheduleId);
-    const createdAt = millisecondsOf(entry.createdAt);
-    const dueAt = millisecondsOf(entry.dueAt);
-    if (scheduleId === undefined || createdAt === undefined || dueAt === undefined) continue;
-    found.push({ scheduleId, createdAt, dueAt });
-  }
-  return found;
 }
 
 const FIELD_ORDER = [
@@ -295,6 +274,7 @@ export function scheduleRuntime(settings: {
   const store = settings.store ?? processStore();
   // Read once where the extension instance reads it (specs/billing.md#billing-text).
   const zone = settings.zone;
+  const closing = new Set<string>();
 
   function sessionOf(sessionId: string): ScheduleSession {
     return getOrCreate(store.sessions, sessionId, () => ({
@@ -302,7 +282,7 @@ export function scheduleRuntime(settings: {
       order: 0,
       window: undefined,
       save: undefined,
-      skipUnsaved: false,
+      unsaved: false,
       feed: undefined,
       cancelCheck: undefined,
       checkFailure: undefined,
@@ -339,6 +319,7 @@ export function scheduleRuntime(settings: {
     try {
       session.save?.(session.schedules);
     } catch (error) {
+      session.unsaved = true;
       notifyUser(session, `pi-dent: schedules could not be saved: ${errorMessage(error)}`);
     }
   }
@@ -472,7 +453,7 @@ export function scheduleRuntime(settings: {
       return;
     }
     schedule.dueAt = next;
-    session.skipUnsaved = true;
+    session.unsaved = true;
   }
 
   /** Applies a firing whose hand-off the host accepted (specs/schedule-tool.md#repeating-schedules and specs/schedule-tool.md#insertion). */
@@ -535,6 +516,7 @@ export function scheduleRuntime(settings: {
   }): ToolResult {
     // specs/schedule-tool.md#activation: an agent session has no user input, so Schedule is unavailable.
     if (options.hasUI === false) return textError(SCHEDULE_UNAVAILABLE_TEXT);
+    if (closing.has(options.sessionId)) return textError(SCHEDULE_CLOSING_TEXT);
     const { params } = options;
     const action = actionOf(params);
     if (action === undefined) {
@@ -609,7 +591,7 @@ export function scheduleRuntime(settings: {
     const loaded = readSaved(sessionId, window);
     session.schedules = loaded ?? [];
     session.order = session.schedules.length;
-    session.skipUnsaved = false;
+    session.unsaved = false;
     for (const schedule of session.schedules) store.ids.add(schedule.scheduleId);
     if (loaded === undefined) {
       notifyUser(session, "pi-dent: saved schedules could not be read; none was loaded");
@@ -628,12 +610,13 @@ export function scheduleRuntime(settings: {
     window: ScheduleWindow;
   }): void {
     const { sessionId, window } = options;
+    closing.delete(sessionId);
     const inMemory = options.reason === "reload" && store.sessions.has(sessionId);
     const session = sessionOf(sessionId);
     session.window = window;
     session.save = (schedules) => {
       window.save(savedSchedules(sessionId, schedules));
-      session.skipUnsaved = false;
+      session.unsaved = false;
     };
     session.feed?.stop();
     session.feed =
@@ -647,10 +630,11 @@ export function scheduleRuntime(settings: {
   }
 
   function sessionShutdown(options: { sessionId: string; reason: ScheduleShutdownReason }): void {
+    closing.add(options.sessionId);
     const session = store.sessions.get(options.sessionId);
     if (session === undefined) return;
     stopCheck(session);
-    if (options.reason !== "reload" && session.skipUnsaved) save(session);
+    if (options.reason !== "reload" && session.unsaved) save(session);
     const window = session.window;
     if (window !== undefined && window.interactive) {
       try {
@@ -692,6 +676,7 @@ export function scheduleRuntime(settings: {
     sessionStart,
     sessionShutdown,
     messageStarted,
+    isClosing: (sessionId) => closing.has(sessionId),
     resumeAll,
     resume,
     execute,

@@ -500,7 +500,20 @@ test("specs/schedule-tool.md#saved-schedules: a save that throws at close is rep
   assert.deepEqual(f.host.notices, ["pi-dent: schedules could not be saved: disk full"]);
   assert.equal(f.host.status(), undefined);
   assert.equal(f.clock.armed(), 0);
-  assert.deepEqual(pending(f), []);
+});
+
+test("specs/schedule-tool.md#saved-schedules: closing the session saves a create or cancel whose save threw", () => {
+  const f = fixture();
+  const gone = create(f, { delaySeconds: 60 });
+  const save = f.host.window.save;
+  f.host.window.save = () => {
+    throw new Error("disk full");
+  };
+  const kept = create(f, { delaySeconds: 90 });
+  f.call({ action: "cancel", scheduleId: gone });
+  f.host.window.save = save;
+  reopen(f);
+  assert.equal(only(f).scheduleId, kept);
 });
 
 test("specs/schedule-tool.md#saved-schedules: a reload keeps a held schedule held", () => {

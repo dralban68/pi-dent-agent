@@ -115,6 +115,18 @@ test("specs/slash-commands.md#schedules: any other arguments show the usage and 
   assert.deepEqual(states(f), { "00000001": true });
 });
 
+test("specs/slash-commands.md#schedules: while the session is closing the command fails and changes nothing", () => {
+  const f = held(START + 60_000);
+  f.runtime.sessionShutdown({ sessionId: SESSION, reason: "reload" });
+  for (const args of ["", "resume", "resume 00000001", "cancel 00000001"]) {
+    assert.throws(() => run(f, args), {
+      message: "/schedules is unavailable: the session is closing.",
+    });
+  }
+  f.runtime.sessionStart({ sessionId: SESSION, reason: "reload", window: f.host.window });
+  assert.deepEqual(states(f), { "00000001": true });
+});
+
 test("specs/slash-commands.md#schedules: without a UI or outside tui and rpc the command fails", () => {
   const f = held(START + 60_000);
   for (const host of [
