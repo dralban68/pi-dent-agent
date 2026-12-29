@@ -6,14 +6,15 @@ lists and cancels its pending schedules. The extension MUST register the tool in
 through the host `registerTool` API with `name` and `label` `"Schedule"`. A schedule is not a
 task: `Schedule` registers no task row ([task.md, task kinds](task.md#task-kinds)), and `Task` neither lists
 nor cancels schedules. A schedule is not a `Fleet` message: it is never written to the local
-session store ([session-store.md](session-store.md)) and has no `messageId`.
+session store ([session-store.md](session-store.md)) and has no `messageId`; it is saved in the
+session file ([saved schedules](#saved-schedules)).
 
 ## 1. Tool surface {#tool-surface}
 
 The tool `description` MUST be exactly:
 
 ```text
-Insert a message into this same session when it is due: queued as a follow-up when an agent run is in progress, else starting one. A schedule fires once unless `everySeconds` makes it repeat; a repeating schedule ends at its `count` or on `cancel`, and pending schedules end with the session. `create` one with `message` and one of `delaySeconds`, `at`, or `everySeconds` (with optional `count`), `list` this session's pending schedules, or `cancel` one by `scheduleId`.
+Insert a message into this same session when it is due: queued as a follow-up when an agent run is in progress, else starting one. A schedule fires once unless `everySeconds` makes it repeat; a repeating schedule ends at its `count` or on `cancel`. Pending schedules are saved with the session; when it is reopened they are held, and do not fire until the user or the host application resumes them. `create` one with `message` and one of `delaySeconds`, `at`, or `everySeconds` (with optional `count`), `list` this session's pending schedules, or `cancel` one by `scheduleId`.
 ```
 
 ### 1.1 Parameter schema {#parameter-schema}
@@ -96,14 +97,14 @@ A schedule is held by the session whose `Schedule` call created it and carries:
 | `count`        | The `count` argument; absent when not given.                                                                                           |
 | `occurrences`  | The number of times the schedule has fired; `0` at `create`.                                                                           |
 | `queued`       | Whether an occurrence of the schedule is queued ([insertion](#insertion)); `false` at `create`.                                        |
+| `held`         | Whether the schedule is held ([held schedules](#held-schedules)); `false` at `create`. A schedule that is not held is armed.           |
 
 The first `dueAt` is `createdAt + delaySeconds × 1000` with `delaySeconds`; the later of the `at`
 instant and `createdAt` with `at`; otherwise `createdAt + everySeconds × 1000`. An `at` earlier
 than the call therefore makes the schedule due at once.
 
 A schedule is pending from `create` until it ends: a one-off schedule ends when it fires, a
-repeating schedule per [repeating schedules](#repeating-schedules), and any schedule on `cancel` ([`cancel`](#cancel)) or when its
-session ends ([lifecycle](#lifecycle)). Pending schedules are ordered by ascending `dueAt`, ties by creation
+repeating schedule per [repeating schedules](#repeating-schedules), and any schedule on `cancel` ([`cancel`](#cancel)). Pending schedules are ordered by ascending `dueAt`, ties by creation
 order.
 
 ### 2.2 Time values {#time-values}
@@ -131,7 +132,7 @@ time `t` with due time `d` MUST, in this order:
 
 Due times thus stay on the grid of the first due time, and every grid due time that passed while
 the schedule could not fire collapses into the one firing or skip. A repeating schedule without
-`count` fires until it is cancelled or the session ends ([lifecycle](#lifecycle)).
+`count` fires until it is cancelled.
 
 ## 3. Actions {#actions}
 
@@ -159,10 +160,11 @@ The call returns the session's pending schedules in the order of [schedule](#sch
 
 `<dueAt>` is a local time stamp; `<repeat>` is empty for a one-off schedule and, for a repeating
 schedule, ` · every <everySeconds> s · <occurrences> fired`, followed by ` of <count>` when it has
-a `count`, followed by ` · queued` when `queued` is `true`; `<preview>` is the first line of
+a `count`, followed by ` · queued` when `queued` is `true`; for any schedule, `<repeat>` ends with
+` · held` when `held` is `true`; `<preview>` is the first line of
 `message`, cut to its first 120 characters with no marker. With no pending schedule the text is
 `(no pending schedules)`. `details` is
-`{ action: "list", schedules: [{ scheduleId, createdAt, dueAt, message, everySeconds?, count?, occurrences, queued }…] }`
+`{ action: "list", schedules: [{ scheduleId, createdAt, dueAt, message, everySeconds?, count?, occurrences, queued, held }…] }`
 in the same order, times in milliseconds since the Unix epoch. `list` MUST NOT change any
 schedule.
 
@@ -180,8 +182,9 @@ is due once the system clock reads at or after its `dueAt`.
 
 ### 4.1 Checks {#checks}
 
-While the session has a pending schedule, the extension MUST check for due schedules at most
-1000 ms apart. At a check, in the order of [schedule](#schedule):
+While the session has an armed schedule, the extension MUST check for due schedules at most
+1000 ms apart. A held schedule neither fires nor is skipped. At a check, in the order of
+[schedule](#schedule), for the armed schedules:
 
 - A due repeating schedule whose `queued` is `true` is skipped: it does not fire and its `dueAt`
   advances per [repeating schedules](#repeating-schedules).
@@ -189,8 +192,9 @@ While the session has a pending schedule, the extension MUST check for due sched
   ([insertion](#insertion)). Otherwise — a compaction outside an agent run, or the moment an agent run starts
   or settles — they wait for a later check.
 
-A due schedule MUST fire within 1000 ms after the first instant at which it is due, is not
-skipped, and an agent run is in progress or the session is idle. A schedule fires at most once
+A due schedule MUST fire within 1000 ms after the first instant at which it is due, is armed, is not
+skipped, is not waiting after a failed hand-off ([insertion](#insertion)), and an agent run is in
+progress or the session is idle. A schedule fires at most once
 per check and MUST NOT fire before it is due.
 
 ### 4.2 Insertion {#insertion}
@@ -202,6 +206,11 @@ host `sendMessage` API with `customType` `"pi-dent-schedule"`, `display: true`, 
 - During an agent run it queues the message as a follow-up: the message is inserted when the run
   would otherwise stop, and the run continues with it.
 - While the session is idle the message is inserted at once and starts an agent run.
+
+Before the hand-off the extension MUST save the schedules as they are after it
+([saved schedules](#saved-schedules)), so that a process that dies at any later point cannot fire
+the same occurrence again after a reopen; an occurrence not yet inserted by then is lost. When that
+save throws, the hand-off MUST NOT be made and counts as failed with the thrown value.
 
 Firing is the hand-off; a one-off schedule ends with it and is never fired again. Each firing
 occurrence is queued from the hand-off until either the host emits `message_start` for the
@@ -221,23 +230,26 @@ pi-dent: schedule <scheduleId> was not delivered: <error>; it stays pending
 ```
 
 at level `error` through the host `notify` API ([config-file.md, diagnostics](config-file.md#diagnostics)).
-`<error>` is the `message` of the thrown value when it is an `Error`, else its text. The next
-check fires those schedules again per [checks](#checks). A schedule whose hand-off fails with the
+`<error>` is the `message` of the thrown value when it is an `Error`, else its text. When the save
+before the hand-off succeeded, the extension MUST save the unchanged schedules again. Those
+schedules fire again per [checks](#checks) at the first check at least 60000 ms after the failure. A schedule whose hand-off fails with the
 `<error>` of its last notification MUST NOT show that notification again; a hand-off of that
 schedule that succeeds clears the record.
 
-> Note (non-normative): checks repeat within [checks](#checks)'s bound, so without that record a host
-> that keeps refusing the hand-off would repeat the notification up to once a second.
+> Note (non-normative): each attempt adds up to two entries to the session file, so without the wait
+> a host that keeps refusing the hand-off would grow the file at every check.
 
 The `content` is one text string: one block per firing schedule in the order of [schedule](#schedule),
 blocks joined by one empty line. Each block is the schedule header
 
 ```text
-[Scheduled message <scheduleId> — set by you at <createdAt>, due <dueAt><repeat>; not from the user]
+[Scheduled message <scheduleId> — set by you at <createdAt>, due <dueAt><overdue><repeat>; not from the user]
 ```
 
 with `<createdAt>` and `<dueAt>` (the due time that fired) as local time stamps, a line break, and
-the schedule's `message` verbatim. `<repeat>` is empty for a one-off schedule and, for a repeating
+the schedule's `message` verbatim. `<overdue>` is `, overdue: the session was closed or the schedule was held`
+when the due time that fired is earlier than the time the schedule was last resumed
+([held schedules](#held-schedules)), else empty. `<repeat>` is empty for a one-off schedule and, for a repeating
 schedule, `; occurrence <occurrences>, every <everySeconds> s` with `occurrences` after this firing,
 followed by one final marker when this firing ends the schedule under [repeating schedules](#repeating-schedules), the first that
 applies:
@@ -250,15 +262,16 @@ applies:
 A `message` starting with `/` is inserted like any other and never executed as a slash command.
 The scheduled message is inserted in the user role; its schedule header text is the only thing
 marking it as the session's own scheduled message rather than the user speaking.
-`details` is `{ schedules: [{ scheduleId, createdAt, dueAt, occurrence? }…] }` in the same order,
-`occurrence` being `occurrences` after this firing for a repeating schedule, times in milliseconds
+`details` is `{ schedules: [{ scheduleId, createdAt, dueAt, occurrence?, overdue? }…] }` in the same order,
+`occurrence` being `occurrences` after this firing for a repeating schedule, `overdue` being `true`
+when `<overdue>` is not empty and absent otherwise, times in milliseconds
 since the Unix epoch.
 
 ## 5. Lifecycle {#lifecycle}
 
-- Pending schedules are held in the memory of the process, keyed by session ID. The extension
-  MUST NOT write a schedule to the session file or any other file; only an inserted scheduled
-  message enters the session file, through the host.
+- While its session is open, a pending schedule is kept in the memory of the process, keyed by
+  session ID, and saved in the session file ([saved schedules](#saved-schedules)). The extension MUST
+  NOT write a schedule to any other file.
 - A reload MUST NOT fire, cancel, or change a pending schedule, except that an occurrence still
   queued at the reload counts as discarded ([insertion](#insertion)). The ending boot window MUST stop
   checking at its `session_shutdown`; the next boot window MUST resume checking the same session's
@@ -266,13 +279,62 @@ since the Unix epoch.
   schedule status line follows [schedule status line](#schedule-status-line): it is cleared at that `session_shutdown` and, when a
   schedule is still pending, set again at that `session_start`.
 - Compaction and navigation within the session's tree MUST NOT change a pending schedule.
-- When the session ends — `session_shutdown` with reason `quit`, `new`, `resume`, or `fork` — its
-  pending schedules MUST end without firing. A session started afterwards, including one resuming
-  the same session file, has no pending schedule.
+- When the session closes — `session_shutdown` with reason `quit`, `new`, `resume`, or `fork` — the
+  process MUST stop checking its schedules and drop them from memory without firing them. They stay
+  saved, and a later start of the same session loads them ([saved schedules](#saved-schedules)).
 - A child session never binds `Schedule` ([agent-tool.md, tools](agent-tool.md#tools)).
 
 > Note (non-normative): a child session ends with its attempt, so a schedule in it would fire into
 > a session no attempt is waiting on.
+
+### 5.1 Saved schedules {#saved-schedules}
+
+To save the schedules of a session, the extension MUST append one host custom entry through
+`appendEntry("pi-dent-schedules", data)`, which the host writes to the session file and keeps out of
+the model context. `data` is
+`{ version: 1, sessionId, schedules: [{ scheduleId, message, createdAt, dueAt, everySeconds?, count?, occurrences }…] }`:
+the session's ID and every pending schedule in creation order, fields as in [schedule](#schedule), an
+absent field left out; `schedules` is empty when none is pending.
+
+- The extension MUST save on each `create` and `cancel`, before each hand-off
+  ([insertion](#insertion)), and when a skip ends a schedule. It MUST NOT save on any other skip or
+  on a change of `queued` or `held` alone.
+- When a save throws outside a hand-off, the change to the schedules stands and the extension MUST
+  show the notification `pi-dent: schedules could not be saved: <error>` at level `error`, `<error>`
+  as in [insertion](#insertion).
+- At a `session_start` of a user session, except a reload that finds the session's schedules in the
+  memory of the process, the extension MUST load the schedules: among all entries of the session
+  file, on any branch, it takes the last `pi-dent-schedules` entry whose `data.sessionId` is the
+  session's ID. Without one the session has no pending schedule, so a fork, which has another
+  session ID, starts with none.
+- A loaded schedule keeps its saved fields, its creation order included, with `queued` `false` and
+  `held` `true`. Its `scheduleId` counts as created in the process.
+- When that entry's `data` does not have the shape above, with `everySeconds`, `count` and
+  `occurrences` integers, the first two at least 1 and the last at least 0, and distinct `scheduleId`
+  values, the extension MUST load no schedule, MUST NOT use an older entry, and MUST show the
+  notification `pi-dent: saved schedules could not be read; none was loaded` at level `error`.
+
+> Note (non-normative): an older entry can hold an occurrence that has fired since.
+
+### 5.2 Held schedules {#held-schedules}
+
+A held schedule stays pending and can be listed and cancelled. It becomes armed only when it is
+resumed, through the `schedules` command ([slash-commands.md, `schedules`](slash-commands.md#schedules)):
+
+- Resuming one schedule by its ID arms it, whatever its `dueAt`.
+- Resuming all held schedules arms each one except those whose `dueAt` is more than 86400000 ms
+  before the time of the command, which stay held.
+
+A resumed schedule that is already due fires at the next check that can fire it, once, whatever the
+number of due times that passed ([repeating schedules](#repeating-schedules)).
+
+When a load leaves at least one schedule held and the schedule feed is not announced
+([schedule feed](#schedule-feed)), the extension MUST show the notification
+`pi-dent: <n> held schedules from this session; /schedules resume arms them` at level `info`, `<n>`
+being their number.
+
+> Note (non-normative): opening an old session does not by itself start a paid agent run, and of two
+> processes that open one session file only the one told to resume fires.
 
 ## 6. Schedule status line {#schedule-status-line}
 
@@ -281,13 +343,15 @@ extension MUST show the schedule status line through the host `setStatus` API un
 `pi-dent-schedule`:
 
 ```text
-schedule: <n> pending<repeating> · next <dueAt>
+schedule: <n> pending<repeating><held><next>
 ```
 
 `<n>` is the number of pending schedules; `<repeating>` is empty when none of them repeats, else
-` (<r> repeating)` with `<r>` the number of pending repeating schedules; `<dueAt>` is the local
-time stamp of the first pending schedule in the order of [schedule](#schedule). The line MUST reflect each
-`create`, `cancel`, firing, skip, and end of a schedule, and the session start after a reload,
+` (<r> repeating)` with `<r>` the number of pending repeating schedules; `<held>` is empty when none
+is held, else ` · <h> held` with `<h>` their number; `<next>` is empty when every one is held, else
+` · next <dueAt>` with the local time stamp of the first armed schedule in the order of
+[schedule](#schedule). The line MUST reflect each
+`create`, `cancel`, resume, firing, skip, and end of a schedule, and the session start after a reload,
 within 1000 ms. With no pending schedule, and at every `session_shutdown` — a reload included —
 the extension MUST clear the key; the next boot window then reflects the line at its
 `session_start` per the rule above.
@@ -318,12 +382,45 @@ When the host `notify` API itself throws while showing a notification of this se
 [insertion](#insertion), the call or check MUST carry on as if the notification had been shown; no failure is
 reported.
 
-## 7. Normative references {#references}
+## 7. Schedule feed {#schedule-feed}
+
+The schedule feed carries the pending schedules to an RPC client that draws them itself. It is
+announced under the conditions of the task feed ([task.md, task feed](task.md#task-feed)). While it is
+announced, the extension MUST set the widget `pi-dent-schedules` through the host widget surface as
+an array of one string: the JSON text of `{ "piDent": "schedules/1", "schedules": [<schedule>…] }`,
+one `<schedule>` per pending schedule of the main session in the order of [schedule](#schedule):
+
+| Field          | Type    | Value                                                      |
+| -------------- | ------- | ---------------------------------------------------------- |
+| `scheduleId`   | string  | The schedule ID.                                           |
+| `message`      | string  | The `message` verbatim.                                    |
+| `createdAt`    | number  | Milliseconds since the Unix epoch.                         |
+| `dueAt`        | number  | The next due time, milliseconds since the Unix epoch.      |
+| `everySeconds` | number? | The interval; absent for a one-off schedule.               |
+| `count`        | number? | The number of occurrences; absent when not given.          |
+| `occurrences`  | number  | The number of times the schedule has fired.                |
+| `queued`       | boolean | The schedule's `queued`.                                   |
+| `state`        | string  | `held` when the schedule's `held` is `true`, else `armed`. |
+
+- The feed MUST be set within 1000 ms after a change to the schedules that changes its text, a load
+  included, and MUST NOT be set again with an unchanged text.
+- With no pending schedule the widget MUST NOT be set, and when the last one ends the widget MUST be
+  cleared; every `session_shutdown` MUST clear it, and the next boot window sets it again.
+- While the feed is not announced, the extension MUST NOT set `pi-dent-schedules`.
+- A feed that fails to set or clear the widget leaves it as it is, and no failure is reported.
+  Firing MUST NOT depend on the feed.
+
+## 8. Normative references {#references}
 
 - [RFC 3339] Date and Time on the Internet: Timestamps, G. Klyne and C. Newman, 2002: Section 5.6
   (the `date-time` and `time-offset` productions) and Section 5.7 (date validity).
 
-## 8. Specification gaps {#gaps}
+## 9. Specification gaps {#gaps}
+
+- When the host writes an appended entry to the disk is the host's. A schedule whose entry is not
+  written when the process dies is lost or, for a firing, can fire again after a reopen.
+- Nothing detects two processes that have the same session file open. When both resume its schedules
+  both fire them, and the last entry written decides what a later start loads.
 
 - Which of a scheduled message and a user prompt submitted at the same instant the session becomes
   idle starts the agent run is the host's.

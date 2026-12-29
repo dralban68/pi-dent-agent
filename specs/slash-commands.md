@@ -16,12 +16,13 @@ Plugin commands are owned by [plugin.md, slash commands](plugin.md#slash-command
 - Notifications use the host `notify` API ([config-file.md, diagnostics](config-file.md#diagnostics)) at the
   stated level.
 
-| Name      | Description                             | Arguments                | Section                      |
-| --------- | --------------------------------------- | ------------------------ | ---------------------------- |
-| `tasks`   | `Open the task browser`                 | `[<verb> <taskId>]`      | 2                            |
-| `fleet`   | `List sibling sessions and query one`   | `[<target> <query>]`     | 3                            |
-| `recap`   | `Recap the current session`             | Ignored                  | 4                            |
-| `dent-ui` | `Run and cancel plugin UI script calls` | `<run \| cancel> <json>` | [plugin-ui.md](plugin-ui.md) |
+| Name        | Description                                       | Arguments                                        | Section                      |
+| ----------- | ------------------------------------------------- | ------------------------------------------------ | ---------------------------- |
+| `tasks`     | `Open the task browser`                           | `[<verb> <taskId>]`                              | 2                            |
+| `fleet`     | `List sibling sessions and query one`             | `[<target> <query>]`                             | 3                            |
+| `recap`     | `Recap the current session`                       | Ignored                                          | 4                            |
+| `dent-ui`   | `Run and cancel plugin UI script calls`           | `<run \| cancel> <json>`                         | [plugin-ui.md](plugin-ui.md) |
+| `schedules` | `List, resume or cancel this session's schedules` | `[resume [<scheduleId>] \| cancel <scheduleId>]` | 5                            |
 
 ## 2. `tasks` {#tasks}
 
@@ -171,6 +172,30 @@ It MUST NOT update a turn record's `goal` ([session-store.md, session records](s
 affect guidance injection's comparison with the latest guidance message. Recap input selection
 ([input and model](#input)) MUST exclude it.
 
-## 5. Specification gaps {#gaps}
+## 5. `schedules` {#schedules}
+
+The command acts on the pending schedules of the current session
+([schedule-tool.md, schedule](schedule-tool.md#schedule)) in the host modes `tui` and `rpc`. In another
+mode, or without a UI, it MUST change nothing and fail with the error
+`/schedules needs the tui or rpc mode.`, which the host reports.
+
+| Arguments             | Effect                                                                                                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| none                  | Show the text of the `Schedule` action `list` ([schedule-tool.md, `list`](schedule-tool.md#list)) as an `info` notification.                                                                           |
+| `resume`              | Resume all held schedules ([schedule-tool.md, held schedules](schedule-tool.md#held-schedules)) and show the `info` notification `<n> schedules resumed.`, `<n>` the number armed.                     |
+| `resume <scheduleId>` | Resume that schedule and show the `info` notification `Schedule <scheduleId> resumed.`; for a pending schedule that is not held, change nothing and show `Schedule <scheduleId> is not held.` instead. |
+| `cancel <scheduleId>` | Cancel that schedule as the `Schedule` action `cancel` does ([schedule-tool.md, `cancel`](schedule-tool.md#cancel)) and show its text as an `info` notification.                                       |
+
+When `resume` leaves schedules held, its notification MUST continue with
+` Still held, overdue by more than 24 h: <ids>; /schedules resume <scheduleId> arms one.`, `<ids>`
+being their IDs in the order of [schedule-tool.md, schedule](schedule-tool.md#schedule), joined by `, `.
+A `<scheduleId>` that names no pending schedule of the session MUST show
+`No pending schedule "<scheduleId>".` as an `error` notification. Any other arguments MUST show
+`Usage: /schedules [resume [<scheduleId>] | cancel <scheduleId>]` as an `error` notification.
+
+The command itself starts no turn: a schedule it arms fires at a later check
+([schedule-tool.md, checks](schedule-tool.md#checks)).
+
+## 6. Specification gaps {#gaps}
 
 - Rendering and key handling of the host `select` and `input` dialogs.
