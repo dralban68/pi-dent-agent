@@ -610,6 +610,45 @@ test("a resume by path links its row to the latest row of that session file", as
   ledger.close();
 });
 
+// specs/agent-tool.md#resume, specs/task-ledger.md#write-rules
+test("a plugin's resume by path links to its own latest row and is refused while that row runs", async () => {
+  let release = (): void => {};
+  const held = new Promise<void>((done) => (release = done));
+  script({
+    OWNED: [
+      () => fauxAssistantMessage("one"),
+      () => fauxAssistantMessage("two"),
+      () => held.then(() => fauxAssistantMessage("three")),
+    ],
+  });
+  const { ledger, path } = openLedger();
+  const main = mainSession(ledger);
+  const { rows } = main.engine.registry;
+  const tags = hostTagsOf({ id: "ui-1", namespace: "demo", path: "scripts/a.ts", root: "/p" });
+  const asPlugin = (params: Record<string, unknown>): Promise<ToolResult> =>
+    withHostTagCall("ui-1", tags, (id) => dispatch(main, params, id));
+
+  await asPlugin({ task: "OWNED" });
+  const own = must(rows[0]);
+  assert.ok(own instanceof AgentTaskRow);
+  const resume = must(own.sessionPath);
+  await dispatch(main, { task: "the session's own", resume });
+  const started = await asPlugin({ task: "again", resume, background: true });
+  assert.match(textOf(started), /started in background/);
+  const running = must(rows[2]);
+  await ledger.flushed();
+  assert.equal(ledgerRowOf(path, running).resumes_id, rowIdOf(path, own));
+
+  const refused = await asPlugin({ task: "too early", resume });
+  assert.match(textOf(refused), /session already has an in-flight dispatch/);
+  assert.deepEqual([running.status, running.consumed], ["running", false]);
+  release();
+  await settled(main.engine.registry, running);
+  assert.equal(running.status, "completed");
+  await ledger.flushed();
+  ledger.close();
+});
+
 /** The tag rows of a ledger row, as `key=value` in key order. */
 function tagRowsOf(path: string, rowId: string): string[] {
   const db = raw(path);
