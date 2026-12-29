@@ -9,7 +9,6 @@ import {
   scheduleRuntime,
   type ScheduleClock,
   type ScheduleRuntime,
-  type ScheduleStore,
   type ScheduleToolParams,
   type ScheduleWindow,
 } from "../../lib/schedule-tool.ts";
@@ -120,18 +119,27 @@ export function fakeWindow(flags: Partial<Flags> = {}) {
   return { window, state, sent, statuses, notices, levels, saves, entries, calls, status };
 }
 
-export function fixture(flags: Partial<Flags> = {}, start = START) {
+/** A fresh process, with a session opened from a session file that holds the given entries. */
+export function fixture(
+  flags: Partial<Flags> = {},
+  start = START,
+  entries: readonly unknown[] = [],
+) {
   const clock = fakeClock(start);
-  const store: ScheduleStore = newScheduleStore();
-  const runtime: ScheduleRuntime = scheduleRuntime({ clock: clock.clock, store, zone: ZONE });
+  const runtime: ScheduleRuntime = scheduleRuntime({
+    clock: clock.clock,
+    store: newScheduleStore(),
+    zone: ZONE,
+  });
   const host = fakeWindow(flags);
+  host.entries.push(...entries);
   runtime.sessionStart({ sessionId: SESSION, reason: "startup", window: host.window });
   const tool = makeScheduleTool(runtime);
   const call = (params: Record<string, unknown>): ToolResult =>
     runtime.execute({ sessionId: SESSION, params: params as ScheduleToolParams });
   const callIn = (sessionId: string, params: Record<string, unknown>): ToolResult =>
     runtime.execute({ sessionId, params: params as ScheduleToolParams });
-  return { clock, store, runtime, host, tool, call, callIn };
+  return { clock, runtime, host, tool, call, callIn };
 }
 
 export type Fixture = ReturnType<typeof fixture>;

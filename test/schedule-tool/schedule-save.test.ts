@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { MAX_INSTANT, localStamp } from "../../lib/schedule-time.ts";
+import { newScheduleStore, scheduleRuntime } from "../../lib/schedule-tool.ts";
 import {
   SESSION,
   START,
   ZONE,
+  fakeClock,
   fakeWindow,
   fixture,
   listed,
@@ -50,13 +54,9 @@ function entryOf(schedules: unknown, fields: Record<string, unknown> = {}): unkn
   return savedEntry({ version: 1, sessionId: SESSION, schedules, ...fields });
 }
 
-/** A session opened from a session file that holds the given entries. */
+/** A fresh process that opened a session file with the given entries. */
 function opened(entries: unknown[], clockOffset = 0): Fixture {
-  const f = fixture({}, START + clockOffset);
-  f.runtime.sessionShutdown({ sessionId: SESSION, reason: "quit" });
-  f.host.entries.push(...entries);
-  f.runtime.sessionStart({ sessionId: SESSION, reason: "resume", window: f.host.window });
-  return f;
+  return fixture({}, START + clockOffset, entries);
 }
 
 test("specs/schedule-tool.md#saved-schedules: create and cancel each save every pending schedule in creation order", () => {
@@ -295,7 +295,7 @@ test("specs/schedule-tool.md#held-schedules: a load that leaves schedules held s
   assert.deepEqual(f.host.notices, []);
   reopen(f);
   assert.deepEqual(f.host.notices, [
-    "pi-dent: 2 held schedules from this session; /schedules resume arms them",
+    "pi-dent: 2 held schedules from this session; /schedules lists them, /schedules resume arms those overdue by at most 24 h",
   ]);
   assert.deepEqual(f.host.levels, ["info"]);
 });
@@ -333,6 +333,10 @@ test("specs/schedule-tool.md#saved-schedules: a malformed last entry loads nothi
     ["count integer", entryOf([saved({ everySeconds: 1, count: 1.5 })])],
     ["occurrences", entryOf([saved({ occurrences: -1 })])],
     ["occurrences integer", entryOf([saved({ occurrences: 0.5 })])],
+    ["count without everySeconds", entryOf([saved({ count: 2 })])],
+    ["occurrences at count", entryOf([saved({ everySeconds: 1, count: 2, occurrences: 2 })])],
+    ["occurrences above count", entryOf([saved({ everySeconds: 1, count: 2, occurrences: 3 })])],
+    ["occurrences without everySeconds", entryOf([saved({ occurrences: 1 })])],
     ["duplicate", entryOf([saved(), saved()])],
   ];
   for (const [what, entry] of malformed) {
@@ -354,9 +358,17 @@ test("specs/schedule-tool.md#saved-schedules: a session file that cannot be list
   assert.deepEqual(f.host.notices, [UNREADABLE]);
 });
 
-test("specs/schedule-tool.md#saved-schedules: a loaded schedule's ID counts as created in the process", () => {
+test("specs/schedule-tool.md#saved-schedules: a loaded schedule's ID counts as created in the process", (t) => {
   const f = opened([entryOf([saved()])]);
-  assert.equal(f.store.ids.has("0a1b2c3d"), true);
+  const uuids = ["0a1b2c3d", "11111111"].map((id) => `${id}-0000-4000-8000-000000000000` as const);
+  t.mock.method(crypto, "randomUUID", () => must(uuids.shift()));
+  syncBuiltinESMExports();
+  try {
+    assert.equal(create(f, { delaySeconds: 60 }), "11111111");
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });
 
 test("specs/schedule-tool.md#saved-schedules: a reload keeps the schedules in memory, and loads only without them", () => {
@@ -369,10 +381,126 @@ test("specs/schedule-tool.md#saved-schedules: a reload keeps the schedules in me
   assert.deepEqual(pending(f), before);
   assert.deepEqual(f.host.notices, []);
 
-  f.store.sessions.clear();
+  // A fresh process has no schedule of the session in memory.
+  const host = fakeWindow();
+  host.entries.push(entryOf([saved({ message: "file" })]));
+  const fresh = scheduleRuntime({ clock: f.clock.clock, store: newScheduleStore(), zone: ZONE });
+  fresh.sessionStart({ sessionId: SESSION, reason: "reload", window: host.window });
+  const loaded = listed(fresh.execute({ sessionId: SESSION, params: { action: "list" } }));
+  assert.deepEqual(
+    loaded.map(({ message, held }) => ({ message, held })),
+    [{ message: "file", held: true }],
+  );
+});
+
+test("specs/schedule-tool.md#saved-schedules: a reload from a version that did not save keeps its schedules armed and saves once", (t) => {
+  // The store as that version leaves it at a reload.
+  const legacy = {
+    sessions: new Map([
+      [
+        SESSION,
+        {
+          schedules: [
+            {
+              scheduleId: "0a1b2c3d",
+              message: "x",
+              createdAt: START,
+              dueAt: START + 5_000,
+              everySeconds: undefined,
+              count: undefined,
+              occurrences: 0,
+              queued: false,
+              queuedDueAt: undefined,
+              order: 0,
+              deliveryFailure: undefined,
+            },
+          ],
+          order: 1,
+          window: undefined,
+          cancelCheck: undefined,
+          checkFailure: undefined,
+        },
+      ],
+    ]),
+    ids: new Set(["0a1b2c3d"]),
+  };
+  const before = globalThis.piDentScheduleStore;
+  t.after(() => {
+    globalThis.piDentScheduleStore = before;
+  });
+  globalThis.piDentScheduleStore = legacy as unknown as typeof before;
+  const clock = fakeClock();
+  const host = fakeWindow();
+  const feed: (string[] | undefined)[] = [];
+  host.window.setFeed = (lines) => {
+    feed.push(lines);
+  };
+  const runtime = scheduleRuntime({ clock: clock.clock, zone: ZONE });
+  const reload = (): void =>
+    runtime.sessionStart({ sessionId: SESSION, reason: "reload", window: host.window });
+  reload();
+  const list = listed(runtime.execute({ sessionId: SESSION, params: { action: "list" } }));
+  assert.equal(must(list[0]).held, false);
+  assert.match(must(must(feed.at(-1))[0]), /"state":"armed"/);
+  const written = { version: 1, sessionId: SESSION, schedules: [saved()] };
+  assert.deepEqual(host.saves, [written]);
+  assert.deepEqual(host.notices, []);
+
+  runtime.sessionShutdown({ sessionId: SESSION, reason: "reload" });
+  reload();
+  assert.deepEqual(host.saves, [written], "a reload from this version does not save");
+  clock.advance(5_000);
+  assert.equal(host.sent.length, 1);
+});
+
+/** A session whose repeating schedule was skipped to START + 30 s after the last save. */
+function skipped(): Fixture {
+  const f = fixture({ running: true, idle: false });
+  create(f, { everySeconds: 10 });
+  f.clock.advance(20_000);
+  assert.equal(only(f).dueAt, START + 30_000);
+  assert.equal(must(must(f.host.saves.at(-1)).schedules[0]).dueAt, START + 20_000);
+  return f;
+}
+
+test("specs/schedule-tool.md#saved-schedules: closing the session saves a skip that no save followed", () => {
+  for (const reason of ["quit", "new", "resume", "fork"] as const) {
+    const f = skipped();
+    const saves = f.host.saves.length;
+    f.runtime.sessionShutdown({ sessionId: SESSION, reason });
+    assert.equal(f.host.saves.length, saves + 1, reason);
+    const [reopened] = pending(fixture({}, START, f.host.entries));
+    assert.equal(must(reopened).dueAt, START + 30_000, reason);
+  }
+
+  const followed = skipped();
+  create(followed, { delaySeconds: 60 });
+  const saves = followed.host.saves.length;
+  followed.runtime.sessionShutdown({ sessionId: SESSION, reason: "quit" });
+  assert.equal(followed.host.saves.length, saves, "a save followed the skip");
+});
+
+test("specs/schedule-tool.md#saved-schedules: a reload does not save a skip, and a later close does", () => {
+  const f = skipped();
+  const saves = f.host.saves.length;
+  f.runtime.sessionShutdown({ sessionId: SESSION, reason: "reload" });
   f.runtime.sessionStart({ sessionId: SESSION, reason: "reload", window: f.host.window });
-  assert.equal(only(f).message, "file");
-  assert.equal(only(f).held, true);
+  assert.equal(f.host.saves.length, saves);
+  f.runtime.sessionShutdown({ sessionId: SESSION, reason: "quit" });
+  assert.equal(f.host.saves.length, saves + 1);
+  assert.equal(must(must(f.host.saves.at(-1)).schedules[0]).dueAt, START + 30_000);
+});
+
+test("specs/schedule-tool.md#saved-schedules: a save that throws at close is reported and the teardown goes on", () => {
+  const f = skipped();
+  f.host.window.save = () => {
+    throw new Error("disk full");
+  };
+  f.runtime.sessionShutdown({ sessionId: SESSION, reason: "quit" });
+  assert.deepEqual(f.host.notices, ["pi-dent: schedules could not be saved: disk full"]);
+  assert.equal(f.host.status(), undefined);
+  assert.equal(f.clock.armed(), 0);
+  assert.deepEqual(pending(f), []);
 });
 
 test("specs/schedule-tool.md#saved-schedules: a reload keeps a held schedule held", () => {

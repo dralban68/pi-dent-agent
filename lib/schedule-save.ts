@@ -24,6 +24,19 @@ export function savedSchedules(sessionId: string, schedules: readonly Schedule[]
   return { version: SAVED_VERSION, sessionId, schedules: schedules.map(scheduleRecord) };
 }
 
+/** Arms the schedules of a version that did not save them, and tells whether there is one (specs/schedule-tool.md#saved-schedules). */
+export function armUnsaved(
+  schedules: readonly (Omit<Schedule, "held"> & { held?: boolean })[],
+): boolean {
+  const unsaved = schedules.filter((schedule) => schedule.held === undefined);
+  for (const schedule of unsaved) {
+    schedule.held = false;
+    schedule.resumedAt = undefined;
+    schedule.retryAt = undefined;
+  }
+  return unsaved.length > 0;
+}
+
 function isInstant(value: unknown): value is number {
   return typeof value === "number" && Math.abs(value) <= MAX_INSTANT;
 }
@@ -43,6 +56,8 @@ function loadedSchedule(value: unknown, order: number): Schedule | undefined {
   if (typeof message !== "string" || !isInstant(createdAt) || !isInstant(dueAt)) return;
   if (!isOptionalPositive(everySeconds) || !isOptionalPositive(count)) return;
   if (!isIntegerFrom(0, occurrences)) return;
+  if (everySeconds === undefined && (count !== undefined || occurrences > 0)) return;
+  if (count !== undefined && occurrences >= count) return;
   return newSchedule({
     scheduleId,
     message,

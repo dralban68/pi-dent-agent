@@ -317,7 +317,8 @@ test("create saves through pi.appendEntry, and a later start of the session load
       reopened.notifications.filter((notification) => /schedules/.test(notification.message)),
       [
         {
-          message: "pi-dent: 1 held schedules from this session; /schedules resume arms them",
+          message:
+            "pi-dent: 1 held schedules from this session; /schedules lists them, /schedules resume arms those overdue by at most 24 h",
           level: "info",
         },
       ],

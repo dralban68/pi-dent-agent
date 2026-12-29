@@ -70,8 +70,11 @@ test("specs/schedule-tool.md#lifecycle: a session end drops its pending schedule
     assert.equal(f.clock.armed(), 0, reason);
     f.clock.advance(10_000);
     assert.equal(f.host.sent.length, 0, reason);
-    assert.equal(f.store.sessions.has(SESSION), false, reason);
     assert.equal(f.host.saves.length, 1, `${reason}: the session end saves nothing`);
+    // A reload keeps what is in memory, and the session file holds nothing.
+    f.host.entries.length = 0;
+    f.runtime.sessionStart({ sessionId: SESSION, reason: "reload", window: f.host.window });
+    assert.deepEqual(listed(f.call({ action: "list" })), [], reason);
   }
 });
 
@@ -117,7 +120,8 @@ test("specs/schedule-tool.md#lifecycle: the process keeps a session's schedules 
   assert.equal(textOf(listedAfter).split("\n").length, 1);
   assert.ok(textOf(listedAfter).includes("kept"));
   after.sessionShutdown({ sessionId: "reload-keeper", reason: "quit" });
-  assert.equal(after.store.sessions.has("reload-keeper"), false);
+  const ended = after.execute({ sessionId: "reload-keeper", params: { action: "list" } });
+  assert.deepEqual(listed(ended), []);
 });
 
 test("specs/schedule-tool.md#schedule-status-line: the status line counts pending schedules and names the first due time", () => {

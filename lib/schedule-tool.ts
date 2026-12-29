@@ -18,7 +18,7 @@ import {
   type PlannedFiring,
 } from "./schedule-firing.ts";
 import { startScheduleFeed, type ScheduleFeed } from "./schedule-feed.ts";
-import { loadSchedules, savedSchedules, type SavedSchedules } from "./schedule-save.ts";
+import { armUnsaved, loadSchedules, savedSchedules, type SavedSchedules } from "./schedule-save.ts";
 import { newSchedule, orderedSchedules, scheduleRecord, type Schedule } from "./schedule-state.ts";
 import {
   SCHEDULE_CUSTOM_TYPE,
@@ -132,6 +132,8 @@ interface ScheduleSession {
   window: ScheduleWindow | undefined;
   /** Saves the given schedules as the session's (specs/schedule-tool.md#saved-schedules), while it has a window. */
   save: ((schedules: readonly Schedule[]) => void) | undefined;
+  /** Whether no save followed the last skip (specs/schedule-tool.md#saved-schedules). */
+  skipUnsaved: boolean;
   /** specs/schedule-tool.md#schedule-feed */
   feed: ScheduleFeed | undefined;
   cancelCheck: (() => void) | undefined;
@@ -300,6 +302,7 @@ export function scheduleRuntime(settings: {
       order: 0,
       window: undefined,
       save: undefined,
+      skipUnsaved: false,
       feed: undefined,
       cancelCheck: undefined,
       checkFailure: undefined,
@@ -469,6 +472,7 @@ export function scheduleRuntime(settings: {
       return;
     }
     schedule.dueAt = next;
+    session.skipUnsaved = true;
   }
 
   /** Applies a firing whose hand-off the host accepted (specs/schedule-tool.md#repeating-schedules and specs/schedule-tool.md#insertion). */
@@ -605,13 +609,14 @@ export function scheduleRuntime(settings: {
     const loaded = readSaved(sessionId, window);
     session.schedules = loaded ?? [];
     session.order = session.schedules.length;
+    session.skipUnsaved = false;
     for (const schedule of session.schedules) store.ids.add(schedule.scheduleId);
     if (loaded === undefined) {
       notifyUser(session, "pi-dent: saved schedules could not be read; none was loaded");
     } else if (loaded.length > 0 && session.feed === undefined) {
       notifyUser(
         session,
-        `pi-dent: ${loaded.length} held schedules from this session; /schedules resume arms them`,
+        `pi-dent: ${loaded.length} held schedules from this session; /schedules lists them, /schedules resume arms those overdue by at most 24 h`,
         "info",
       );
     }
@@ -626,13 +631,17 @@ export function scheduleRuntime(settings: {
     const inMemory = options.reason === "reload" && store.sessions.has(sessionId);
     const session = sessionOf(sessionId);
     session.window = window;
-    session.save = (schedules) => window.save(savedSchedules(sessionId, schedules));
+    session.save = (schedules) => {
+      window.save(savedSchedules(sessionId, schedules));
+      session.skipUnsaved = false;
+    };
     session.feed?.stop();
     session.feed =
       window.setFeed === undefined
         ? undefined
         : startScheduleFeed((lines) => window.setFeed?.(lines));
     if (!inMemory) load(session, sessionId, window);
+    else if (armUnsaved(session.schedules)) save(session);
     updateStatus(session);
     scheduleCheck(session, 0);
   }
@@ -641,6 +650,7 @@ export function scheduleRuntime(settings: {
     const session = store.sessions.get(options.sessionId);
     if (session === undefined) return;
     stopCheck(session);
+    if (options.reason !== "reload" && session.skipUnsaved) save(session);
     const window = session.window;
     if (window !== undefined && window.interactive) {
       try {
