@@ -18,8 +18,11 @@ const childRows = (row: TaskRow): TaskRow[] =>
   row instanceof AgentTaskRow && row.children ? row.children.list() : [];
 
 /** specs/task.md#task-tree-widget */
-const displayed = (row: TaskRow): boolean =>
-  row.status === "running" || (row.status === "interrupted" && !row.consumed);
+const displayed =
+  (registry: TaskRegistry) =>
+  (row: TaskRow): boolean =>
+    row.status === "running" ||
+    (row.status === "interrupted" && !row.consumed && !registry.isAnswered(row));
 
 const running = (row: TaskRow): boolean => row.status === "running";
 
@@ -38,7 +41,7 @@ function walkTaskTree(rows: readonly TaskRow[], keep: (row: TaskRow) => boolean)
 
 /** specs/task.md#task-tree, specs/task.md#task-tree-widget */
 export function collectTaskTree(registry: TaskRegistry): TaskTreeNode[] {
-  return walkTaskTree(registry.list(), displayed);
+  return walkTaskTree(registry.list(), displayed(registry));
 }
 
 /** specs/task.md#task-tree-widget */

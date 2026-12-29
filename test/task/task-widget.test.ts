@@ -498,3 +498,62 @@ test("the live figures precede the model detail, uncolored, on a running agent r
     "an interrupted row keeps its explicit status and shows no live figures",
   );
 });
+
+/** A registry whose host records the messages it accepts, holding one rebuilt interrupted row. */
+function interruptedRegistry(notify?: (message: string) => void) {
+  const sent: string[] = [];
+  const host = { notify: notify ?? ((message: string) => void sent.push(message)) };
+  const registry = new TaskRegistry(() => host as never);
+  const row = new AgentTaskRow({
+    taskId: "abcd0002",
+    cohort: "c",
+    label: "stuck",
+    background: true,
+    startedAt: 1,
+  });
+  row.status = "interrupted";
+  row.settledAt = 2;
+  registry.rebuild([row]);
+  return { registry, row, sent };
+}
+
+test("an answered interrupted notification takes its row off the widget only", () => {
+  const { registry, row, sent } = interruptedRegistry();
+  registry.runEnded("stop");
+  assert.equal(lines(registry).length, 1, "a run that ends before the message entered");
+  registry.notificationEntered("another message");
+  registry.runEnded("stop");
+  assert.equal(lines(registry).length, 1, "another message is not the notification");
+  registry.notificationEntered(at(sent, 0));
+  assert.equal(lines(registry).length, 1, "the run has not ended yet");
+  let changes = 0;
+  registry.subscribe(() => changes++);
+  registry.runEnded("stop");
+  assert.deepEqual(lines(registry), []);
+  assert.equal(changes, 1, "the widget is told once");
+  assert.equal(registry.get(row.taskId), row, "the row stays listed");
+  assert.equal(row.consumed, false);
+  assert.equal(row.status, "interrupted");
+});
+
+test("a failed, aborted or empty run leaves the notification for a later run to answer", () => {
+  const { registry, sent } = interruptedRegistry();
+  registry.notificationEntered(at(sent, 0));
+  for (const reason of ["error", "aborted", undefined]) {
+    registry.runEnded(reason);
+    assert.equal(lines(registry).length, 1, String(reason));
+  }
+  registry.runEnded("stop");
+  assert.deepEqual(lines(registry), []);
+});
+
+test("an interrupted notification the host refused is never answered", () => {
+  let refused = "";
+  const { registry } = interruptedRegistry((message) => {
+    refused = message;
+    throw new Error("refused");
+  });
+  registry.notificationEntered(refused);
+  registry.runEnded("stop");
+  assert.equal(lines(registry).length, 1);
+});

@@ -200,6 +200,13 @@ label ([task row](#task-row)); the completion and interrupted notifications use 
   `sendMessage` call shape as the completion notification. It MUST list only the rows the current
   rebuild inserted, never a row an earlier rebuild inserted into the same task registry. The
   interrupted notification MUST NOT consume the rows.
+- An interrupted notification is answered when, after its message entered the main session's
+  conversation, an agent run of that session ends whose last assistant message has a `stopReason`
+  other than `error` and `aborted`. A run that ends otherwise, or without an assistant message,
+  leaves it unanswered, and a later run can answer it. A notification the host did not accept is
+  never answered. Answering MUST change no field of the rows it lists and no task record: they stay
+  listed by `Task` `list` and resumable, and a rebuild in a later boot window inserts and notifies
+  them again.
 - A `Task` `read` or `kill` follows [task-tool.md, operations](task-tool.md#operations). A browser kill follows
   [task-browser.md, kill key](task-browser.md#kill-key).
 
@@ -218,6 +225,7 @@ label ([task row](#task-row)); the completion and interrupted notifications use 
 
 A registry change is any `register`, `insert`, `settle`, `progress`, `amend`, `attach`, a `consume` that
 changes `consumed`, the consumption of the rows a completion notification lists
+([cohorts and completion notification](#cohorts)), the answering of an interrupted notification
 ([cohorts and completion notification](#cohorts)), or adoption, and any registry change in an
 attached `children` task registry, recursively. Each listener MUST
 be called synchronously once per registry change, after the change is applied. A throwing
@@ -236,8 +244,8 @@ run a refresh timer while no row of its content is running.
 
 ## 8. Specification gaps {#gaps}
 
-- No rule removes an interrupted row that no `Task` `read`, `wait` or `kill` and no `resume` of its
-  session file acts on, so the row can stay in the task tree widget for the session's whole life.
+- No rule removes from the task registry an interrupted row that no `Task` `read`, `wait` or `kill`
+  and no `resume` of its session file acts on: `Task` `list` shows it for the session's whole life.
 - A host send into a child session can fail after it was accepted: the host's message call returns
   before the message is enqueued, so [cohorts and completion notification](#cohorts)'s acceptance rule cannot make the asynchronous
   refusal of that call leave the rows unconsumed.

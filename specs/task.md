@@ -90,7 +90,8 @@ under the key `pi-dent-tasks`, placed above the editor. The task tree widget MUS
 when the session has an interactive terminal UI.
 
 - Content: every member of the task tree whose `status` is `running`, or whose `status` is
-  `interrupted` and whose `consumed` is `false` ([task-registry.md, task row](task-registry.md#task-row)),
+  `interrupted`, whose `consumed` is `false` ([task-registry.md, task row](task-registry.md#task-row))
+  and whose interrupted notification is not answered ([task-registry.md, cohorts](task-registry.md#cohorts)),
   one line per task, depth-first, siblings in registration order.
 - Line format: `<prefix><taskId> · <kind> · <delivery> · <elapsed> · <label>`, with
   `orphan · ` inserted after `<delivery>` for an adopted task row

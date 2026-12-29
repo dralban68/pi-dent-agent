@@ -478,6 +478,9 @@ export default function (pi: ExtensionAPI) {
     // specs/task-ledger.md#session-row-writes: every message end of the main session rewrites its row. The
     // host saves the message only after this event; the row counts it all the same.
     writeSessionRow(ctx, event.message);
+    if (event.message?.role === "custom" && typeof event.message.content === "string") {
+      engine.registry.notificationEntered(event.message.content);
+    }
     if (event.message?.role === "assistant") {
       const sid = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
       if (sid) fleet.recordTurnGoal(sid, messageText(event.message.content, true));
@@ -510,7 +513,10 @@ export default function (pi: ExtensionAPI) {
     }
   });
 
-  pi.on("agent_end", async (_event, ctx) => {
+  pi.on("agent_end", async (event, ctx) => {
+    engine.registry.runEnded(
+      event.messages.findLast((message) => message.role === "assistant")?.stopReason,
+    );
     const sid = ctx?.sessionManager?.getSessionId?.() ?? currentHost?.sessionId();
     if (sid) fleet.recordTurnEnd(sid);
   });

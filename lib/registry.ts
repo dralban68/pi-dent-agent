@@ -121,6 +121,10 @@ export class TaskRegistry {
   private readonly reportedCohorts = new Set<string>();
   /** Whether the failed interrupted notification was already reported (specs/task-registry.md#cohorts). */
   private interruptedReported = false;
+  /** Accepted interrupted notifications not answered yet (specs/task-registry.md#cohorts). */
+  private unanswered: Array<{ message: string; rows: TaskRow[]; entered: boolean }> = [];
+  /** Rows whose interrupted notification is answered (specs/task-registry.md#cohorts). */
+  private readonly answered = new WeakSet<TaskRow>();
   private readonly listeners = new Set<() => void>();
 
   private readonly hostProvider: () => HostSession | null | undefined;
@@ -481,17 +485,38 @@ export class TaskRegistry {
     }
     const interrupted = inserted.filter((row) => row.status === "interrupted");
     if (interrupted.length === 0) return inserted;
-    const delivery = this.send(
-      [
-        "Interrupted tasks (resume with Agent resume=<taskId>):",
-        ...interrupted.map((row) => this.listLine(row)),
-      ].join("\n"),
-    );
-    if (!delivery.delivered && !this.interruptedReported) {
+    const message = [
+      "Interrupted tasks (resume with Agent resume=<taskId>):",
+      ...interrupted.map((row) => this.listLine(row)),
+    ].join("\n");
+    const delivery = this.send(message);
+    if (delivery.delivered) {
+      this.unanswered.push({ message, rows: interrupted, entered: false });
+    } else if (!this.interruptedReported) {
       this.interruptedReported = true;
       this.reportNotDelivered(delivery.error);
     }
     return inserted;
+  }
+
+  /** A task notification entered the session's conversation (specs/task-registry.md#cohorts). */
+  notificationEntered(message: string): void {
+    for (const notice of this.unanswered) if (notice.message === message) notice.entered = true;
+  }
+
+  /** An agent run ended with this last `stopReason`; answers the notifications that entered (specs/task-registry.md#cohorts). */
+  runEnded(stopReason: string | undefined): void {
+    if (stopReason === undefined || stopReason === "error" || stopReason === "aborted") return;
+    const entered = this.unanswered.filter((notice) => notice.entered);
+    if (entered.length === 0) return;
+    this.unanswered = this.unanswered.filter((notice) => !notice.entered);
+    for (const notice of entered) for (const row of notice.rows) this.answered.add(row);
+    this.emit();
+  }
+
+  /** Whether the row's interrupted notification is answered (specs/task-registry.md#cohorts). */
+  isAnswered(row: TaskRow): boolean {
+    return this.answered.has(row);
   }
 
   /** Register a listener for registry changes (specs/task-registry.md#registry-changes); returns the unsubscribe handle. */
