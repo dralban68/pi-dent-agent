@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SESSION, START, fixture, inserted, type Fixture, type Flags } from "./harness.ts";
+import { SESSION, START, fixture, inserted, listed, type Fixture, type Flags } from "./harness.ts";
 import { must } from "../support/must.ts";
 
 /** A session whose feed is announced, with every value its widget was set to. */
@@ -77,9 +77,11 @@ test("specs/schedule-tool.md#schedule-feed: the widget is set only on a changed 
     [{ occurrences: 1, queued: true }],
   );
   f.runtime.messageStarted({ sessionId: SESSION, message: inserted(must(f.host.sent[0])) });
+  assert.equal(f.widget.length, 3, "the insertion is shown at once");
+  assert.equal(must(feedOf(f.widget).schedules[0]).queued, false);
+  f.runtime.messageStarted({ sessionId: SESSION, message: { role: "user", content: "hi" } });
   f.clock.advance(1_000);
   assert.equal(f.widget.length, 3);
-  assert.equal(must(feedOf(f.widget).schedules[0]).queued, false);
   f.clock.advance(9_000);
   assert.equal(f.host.sent.length, 2);
   assert.equal(f.widget.length, 4);
@@ -122,9 +124,13 @@ test("specs/schedule-tool.md#schedule-feed: a widget that fails reports nothing 
   f.host.window.setFeed = () => {
     throw new Error("the client is gone");
   };
-  create(f, { delaySeconds: 10 });
+  f.host.state.running = true;
+  f.host.state.idle = false;
+  create(f, { everySeconds: 10 });
   f.clock.advance(10_000);
   assert.equal(f.host.sent.length, 1);
+  f.runtime.messageStarted({ sessionId: SESSION, message: inserted(must(f.host.sent[0])) });
+  assert.equal(must(listed(f.call({ action: "list" }))[0]).queued, false);
   f.runtime.sessionShutdown({ sessionId: SESSION, reason: "quit" });
   assert.deepEqual(f.host.notices, []);
 });

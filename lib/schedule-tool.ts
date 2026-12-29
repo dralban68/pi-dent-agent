@@ -683,6 +683,7 @@ export function scheduleRuntime(settings: {
         schedule.queuedDueAt = undefined;
       }
     }
+    session.feed?.sync(session.schedules);
   }
 
   return {
