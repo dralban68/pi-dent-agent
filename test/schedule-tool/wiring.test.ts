@@ -318,7 +318,7 @@ test("create saves through pi.appendEntry, and a later start of the session load
       [
         {
           message:
-            "pi-dent: 1 held schedules from this session; /schedules lists them, /schedules resume arms those overdue by at most 24 h",
+            "pi-dent: 1 held schedule from this session; /schedules lists them, /schedules resume arms those overdue by at most 24 h",
           level: "info",
         },
       ],

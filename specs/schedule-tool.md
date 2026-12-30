@@ -342,7 +342,7 @@ number of due times that passed ([repeating schedules](#repeating-schedules)).
 When a load leaves at least one schedule held and the schedule feed is not announced
 ([schedule feed](#schedule-feed)), the extension MUST show the notification
 `pi-dent: <n> held schedules from this session; /schedules lists them, /schedules resume arms those overdue by at most 24 h`
-at level `info`, `<n>` being their number.
+at level `info`, `<n>` being their number, with `schedule` for the first `schedules` when `<n>` is 1.
 
 > Note (non-normative): opening an old session does not by itself start a paid agent run, and of two
 > processes that open one session file only the one told to resume fires.

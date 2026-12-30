@@ -181,12 +181,12 @@ mode, or without a UI, it MUST change nothing and fail with the error
 the session is closing ([schedule-tool.md, activation](schedule-tool.md#activation)), it MUST change
 nothing and fail with the error `/schedules is unavailable: the session is closing.`
 
-| Arguments             | Effect                                                                                                                                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| none                  | Show the text of the `Schedule` action `list` ([schedule-tool.md, `list`](schedule-tool.md#list)) as an `info` notification.                                                                           |
-| `resume`              | Resume all held schedules ([schedule-tool.md, held schedules](schedule-tool.md#held-schedules)) and show the `info` notification `<n> schedules resumed.`, `<n>` the number armed.                     |
-| `resume <scheduleId>` | Resume that schedule and show the `info` notification `Schedule <scheduleId> resumed.`; for a pending schedule that is not held, change nothing and show `Schedule <scheduleId> is not held.` instead. |
-| `cancel <scheduleId>` | Cancel that schedule as the `Schedule` action `cancel` does ([schedule-tool.md, `cancel`](schedule-tool.md#cancel)) and show its text as an `info` notification.                                       |
+| Arguments             | Effect                                                                                                                                                                                                               |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| none                  | Show the text of the `Schedule` action `list` ([schedule-tool.md, `list`](schedule-tool.md#list)) as an `info` notification.                                                                                         |
+| `resume`              | Resume all held schedules ([schedule-tool.md, held schedules](schedule-tool.md#held-schedules)) and show the `info` notification `<n> schedules resumed.`, `<n>` the number armed, or `1 schedule resumed.` for one. |
+| `resume <scheduleId>` | Resume that schedule and show the `info` notification `Schedule <scheduleId> resumed.`; for a pending schedule that is not held, change nothing and show `Schedule <scheduleId> is not held.` instead.               |
+| `cancel <scheduleId>` | Cancel that schedule as the `Schedule` action `cancel` does ([schedule-tool.md, `cancel`](schedule-tool.md#cancel)) and show its text as an `info` notification.                                                     |
 
 When `resume` leaves schedules held, its notification MUST continue with
 ` Still held, overdue by more than 24 h: <ids>; /schedules resume <scheduleId> arms one.`, `<ids>`

@@ -86,7 +86,7 @@ test("specs/slash-commands.md#schedules: resume arms the held schedules and name
   assert.equal(f.host.sent.length, 0, "the command itself starts no turn");
 
   const recent = held(START + 60_000);
-  assert.deepEqual(run(recent, " resume "), ["1 schedules resumed.", "info"]);
+  assert.deepEqual(run(recent, " resume "), ["1 schedule resumed.", "info"]);
   assert.deepEqual(run(recent, "resume"), ["0 schedules resumed.", "info"]);
 });
 

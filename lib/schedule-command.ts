@@ -37,7 +37,7 @@ function callText(
 
 function resumeAll(runtime: ScheduleRuntime, sessionId: string): Notice {
   const { armed, stillHeld } = runtime.resumeAll(sessionId);
-  const resumed = `${armed} schedules resumed.`;
+  const resumed = `${armed} ${armed === 1 ? "schedule" : "schedules"} resumed.`;
   if (stillHeld.length === 0) return info(resumed);
   return info(
     `${resumed} Still held, overdue by more than 24 h: ${stillHeld.join(", ")}; /schedules resume <scheduleId> arms one.`,

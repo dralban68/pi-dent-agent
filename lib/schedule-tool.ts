@@ -598,7 +598,7 @@ export function scheduleRuntime(settings: {
     } else if (loaded.length > 0 && session.feed === undefined) {
       notifyUser(
         session,
-        `pi-dent: ${loaded.length} held schedules from this session; /schedules lists them, /schedules resume arms those overdue by at most 24 h`,
+        `pi-dent: ${loaded.length} held ${loaded.length === 1 ? "schedule" : "schedules"} from this session; /schedules lists them, /schedules resume arms those overdue by at most 24 h`,
         "info",
       );
     }
