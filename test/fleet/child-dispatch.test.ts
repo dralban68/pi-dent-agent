@@ -942,14 +942,12 @@ test("a Fleet turn delivered at registration counts toward no attempt's usage", 
     const gapStarted = deferred<void>();
     const gapTurn = deferred<void>();
     gapGate = gapTurn;
-    let ownCalls = 0;
     const step: FauxResponseStep = async (context) => {
       if (JSON.stringify(context.messages.at(-1)).includes("[Fleet from main-id]")) {
         gapStarted.resolve();
         await gapTurn.promise;
         return fauxAssistantMessage("gap answer");
       }
-      ownCalls += 1;
       return fauxAssistantMessage("resumed answer");
     };
     faux.setResponses(Array.from({ length: 8 }, () => step));

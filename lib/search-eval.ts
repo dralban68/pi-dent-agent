@@ -979,7 +979,6 @@ class FileSource implements Source {
   private readonly newest: boolean;
   private readonly limit: number;
   private inner: SlotListSource | undefined;
-  private failed = false;
   dropped = false;
   readonly stopped = false;
 
