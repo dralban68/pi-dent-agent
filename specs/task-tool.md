@@ -73,7 +73,8 @@ Returns a point-in-time snapshot of `taskId`:
   most 20), each line cut to its first 120 characters (no marker), except on a `bash` row a line
   that is exactly one of the header forms of [bash-tool.md, output capture](bash-tool.md#output-capture), with this
   row's `<resultPath>` and with or without the full-output hint for its task, which is returned
-  whole, and on a `script` row a line that is exactly a
+  uncut, and with the hint exactly when the `Full output:` line below would carry it for this row,
+  and on a `script` row a line that is exactly a
   `--- tool calls` line of [script-tool.md, result contract](script-tool.md#result-contract), with this row's task ID,
   which is returned whole; one `[... <n> lines omitted ...]` line between
   the groups; and a final `Full output: <resultPath>` line, present exactly when no line of the

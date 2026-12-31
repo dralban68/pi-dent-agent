@@ -652,8 +652,9 @@ and the output directory are:
   `output` in the agent directory of the session that ran the task. That session is the addressed
   session; for a tool log ([script-tool.md, tool log](script-tool.md#tool-log)), whose nested calls
   run in the session that called `Script`, its agent directory is the directory that holds the tool
-  log. A member of a session tree is a tool log exactly when its file is named
-  `script-<safeTaskId>.jsonl` for the session ID its header carries.
+  log. The addressed session is a tool log exactly when it is neither the invoking session nor a
+  project member and its file is named `script-<safeTaskId>.jsonl` for the session ID its header
+  carries.
 
 The file is `<safeTaskId>.log` directly in the output directory, `<safeTaskId>` as
 [script-tool.md, timeout and delivery](script-tool.md#timeout-delivery) defines it. The call MUST
@@ -827,6 +828,9 @@ absolute path, times in milliseconds since the Unix epoch, and `path`, `startedA
   reads it by `offset`.
 - A file system on which one read or one open blocks delays an abort of [full output](#full-output)
   until it returns.
+- The checks of [full output](#full-output) cover the file, the output directory, and the agent
+  directory: a process that can replace a directory above them while a call runs can redirect the
+  read, since the host's file API has no open relative to a directory handle.
 - The `details` of a tool result and the bytes of an image are not searchable.
 - A session the call does not reach cannot be searched: a session continued by `resume` from
   outside every reached agent directory, the session that dispatched a child session, a session
