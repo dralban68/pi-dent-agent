@@ -94,7 +94,9 @@ user.
 - For work outside your working folder, `list` sibling sessions with `Fleet` and dispatch it to
   the one whose cwd owns it with `send` (to have it done) or `query` (to ask); when no session
   owns that folder, ask the user.
-- Ask with `query`; the reply arrives on its own, so end the turn rather than wait for it.
+- Ask about files with `query`; the reply arrives on its own, so end the turn rather than wait for
+  it. A new child session answers, which does not see the target's conversation: to ask what the
+  target did or decided, `send` the question to the target itself.
 - Tell with `send`: `followUp` unless the target must change course now, then `steer`.
 - Check a sent message with `status`; never resend one that is still queued.
 - Use `Session` when you need this session's ID, session kind (`user` vs `agent`), its session

@@ -236,6 +236,13 @@ included, or a child session of the invoking session — executed by a dispatch 
   `You are answering a Fleet query from another session in an isolated child session. Inspect the workspace and answer concisely.`;
   its model and thinking resolve from the dispatching-session tier
   ([agent-tool.md, model and thinking](agent-tool.md#model-thinking)).
+- The child session MUST be given nothing of the target's conversation. The tool's description MUST
+  contain this text:
+
+  ```text
+  `query` one: a new child session started in the target's folder, with read-only file tools, answers once, and the reply arrives later as a message here. It does not see the target's conversation, so ask it about files, not about what the target did or decided: `send` reaches the target itself;
+  ```
+
 - Delivered queries run concurrently, without a per-target limit. A query is delivered and run
   at most once; identical queries are independent, each with its own `messageId` and
   `correlationId`.
