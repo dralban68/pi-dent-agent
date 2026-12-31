@@ -72,11 +72,15 @@ Returns a point-in-time snapshot of `taskId`:
   10 and last 10 lines of the text (all lines, with no omission line, when it has at
   most 20), each line cut to its first 120 characters (no marker), except on a `bash` row a line
   that is exactly one of the header forms of [bash-tool.md, output capture](bash-tool.md#output-capture), with this
-  row's `<resultPath>`, which is returned whole, and on a `script` row a line that is exactly a
+  row's `<resultPath>` and with or without the full-output hint for its task, which is returned
+  whole, and on a `script` row a line that is exactly a
   `--- tool calls` line of [script-tool.md, result contract](script-tool.md#result-contract), with this row's task ID,
   which is returned whole; one `[... <n> lines omitted ...]` line between
   the groups; and a final `Full output: <resultPath>` line, present exactly when no line of the
-  preview is such a header line. A read of a rebuilt row previews its `resultPath` file text
+  preview is such a header line, and followed, on a `bash` or `script` row whose `orphan` is
+  `false`, by ` (or <hint>)` with the full-output hint `<hint>` for the task
+  ([search-tool.md, full output](search-tool.md#full-output)).
+  A read of a rebuilt row previews its `resultPath` file text
   by this same rule.
   For a rebuilt row ([task-record.md, rebuild](task-record.md#rebuild)): its text is
   the content of the `resultPath` file when it carries one, and otherwise the single line

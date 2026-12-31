@@ -240,7 +240,9 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
 
 - The foreground body (`content[0].text`) is `stdout`, then `\n--- stderr ---\n<stderr>` when
   `stderr` is non-empty, then `\n--- return ---\n<rendered>` when `exitReason` is `ok`, then
-  `\nFull return value: <outputPath>` when the return json section applies ([result contract](#result-contract), below), then
+  `\nFull return value: <outputPath>` when the return json section applies ([result contract](#result-contract), below),
+  followed by ` (or <hint>)` with the full-output hint `<hint>` for the task
+  ([search-tool.md, full output](search-tool.md#full-output)), then
   `\n--- exited <exitReason>[ code=<exitCode>] in <durationMs>ms ---`, then
   `\n--- killed by the user from the task browser ---` when the run ended as a browser kill
   ([task-registry.md, task row](task-registry.md#task-row)), then
@@ -292,7 +294,7 @@ The plugin script file MUST be read fresh at call time per [plugin.md, plugin ca
   block. No other return value adds it, and the body does not carry the section. When
   `JSON.stringify` throws for a clipped value, the section does not apply: nothing is written, no
   `Full return value` line is added, and the run is unaffected. When the section applies, the body
-  carries the line `Full return value: <outputPath>` after its `\n--- return ---` block: the body's
+  carries the `Full return value` line after its `\n--- return ---` block: the body's
   only path to the full value. `details` has no path field for it. A failure to write `outputPath`
   MUST NOT fail the call, and no field reports it.
 - `exitReason` is one of `running` (initial background return), `ok` (normal completion),

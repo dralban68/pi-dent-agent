@@ -178,6 +178,9 @@ checked in this order, the first failure reported:
     when a shown line is cut and lines are omitted. When `<omitted>` is 1, the form reads
     `[Line 1 of <total> not shown, long lines cut to their last <cut> characters; ...]` with the same
     tail.
+- With the full-output hint for the task ([search-tool.md, full output](search-tool.md#full-output)),
+  the tail of each form reads `Search it with rg or read it, or <hint>.]` in place of
+  `Search it with rg or read it.]`, `<hint>` being the hint.
 - An untruncated excerpt MUST NOT carry a header. The header is part of the body only: neither the
   output file nor a partial result carries it.
 - The captured output MUST be appended to the task row's progress projection as it arrives, in
@@ -283,7 +286,9 @@ checked in this order, the first failure reported:
 - A foreground call MUST NOT move itself to the background.
 - `background: true` returns once the spawn has been attempted, without waiting for the run
   (`isError` unset), with the text
-  `Command started in background (taskId <taskId>).\nOutput: <outputPath>` and `details`
+  `Command started in background (taskId <taskId>).\nOutput: <outputPath>`, followed by ` (or <hint>)`
+  with the full-output hint `<hint>` for the task
+  ([search-tool.md, full output](search-tool.md#full-output)), and `details`
   `{ taskId, outputPath, background: true, exitReason: "running", truncated: false, leftover: false, durationMs: 0 }`.
   A `spawn-failed` background call returns the same and settles its row.
 - When the run ends, or on `spawn-failed`, the row settles in both deliveries with the task

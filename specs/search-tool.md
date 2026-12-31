@@ -3,7 +3,8 @@
 This document specifies the `SessionSearch` tool: the read-only surface through which a session looks
 back into its own session tree and, for a main session, into the other sessions of its project,
 with the actions `find` (search transcript items and return compact hits), `get` (return one
-item's text, paged, with its neighbours), and `sessions` (list sessions). The session-file
+item's text, paged, with its neighbours, or the full output of a task), and `sessions` (list
+sessions). The session-file
 subset, the transcript item, the item kinds, the current lineage, the session tree, the project,
 the session key, the item address, and the transcript order are owned by
 [session-transcript.md](session-transcript.md); the session index, its catch-up, and its failures
@@ -35,28 +36,30 @@ A child session binds `SessionSearch` under the rule of [agent-tool.md, tools](a
 The parameter schema is a JSON object schema with `type: "object"` and
 `additionalProperties: false`, with one required field, `action`; every other field is optional
 in the schema and admits `null` beside the type in the table, and each action accepts only its
-fields below. A field whose value is `null` counts as absent.
+fields below. A field whose value is `null` counts as absent. `get` accepts `query`, `regex`, and
+`caseSensitive` only when `fullOutput` is `true`.
 
-| Field           | Type                                                           | Actions            | Contract                                                                                                                                                                                             |
-| --------------- | -------------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `action`        | `"find" \| "get" \| "sessions"`                                | all                | The operation to perform.                                                                                                                                                                            |
-| `query`         | string? \| null                                                | `find`             | The text to match in an item's text ([matching](#matching)). Absent: every item matches.                                                                                                             |
-| `regex`         | boolean? \| null                                               | `find`             | `true`: `query` is a regular expression. Default `false`: `query` is literal text.                                                                                                                   |
-| `caseSensitive` | boolean? \| null                                               | `find`             | Default `false`: letter case is ignored.                                                                                                                                                             |
-| `kinds`         | item kind[] (min 1)? \| null                                   | `find`             | The item kinds to search ([session-transcript.md, transcript items](session-transcript.md#transcript-items)). Default: every kind.                                                                   |
-| `tool`          | string? \| null                                                | `find`             | A tool name: only `tool_call` and `tool_result` items of that tool match ([candidates](#candidates)).                                                                                                |
-| `isError`       | boolean? \| null                                               | `find`             | Only `tool_result` items match: `true` those that record a tool error, `false` those that do not.                                                                                                    |
-| `since`         | string? \| null                                                | `find`, `sessions` | Lower time bound, inclusive: a date-time or an age ([candidates](#candidates)).                                                                                                                      |
-| `until`         | string? \| null                                                | `find`, `sessions` | Upper time bound, exclusive: a date-time or an age ([candidates](#candidates)).                                                                                                                      |
-| `session`       | string? \| null                                                | `find`, `sessions` | The session to search or list ([reach and session resolution](#reach)). Default `self`, the invoking session.                                                                                        |
-| `scope`         | `"session" \| "tree" \| "project" \| "project-trees"`? \| null | `find`, `sessions` | How far the call reaches ([reach and session resolution](#reach)). Default `session` for `find` and `tree` for `sessions`.                                                                           |
-| `branches`      | boolean? \| null                                               | `find`             | `true`: also search off-lineage items. Default `false`: the current lineage only.                                                                                                                    |
-| `order`         | `"newest" \| "oldest"`? \| null                                | `find`             | Hit order ([result](#result)). Default `newest`.                                                                                                                                                     |
-| `after`         | string? \| null                                                | `find`             | An item address: return only hits that follow that item in the call's order ([result](#result)).                                                                                                     |
-| `limit`         | integer? \| null                                               | all                | `find`: the most hits to return, `1` to `100`, default `20`. `get`: the most characters of text, `1` to `50000`, default `10000`. `sessions`: the most sessions to list, `1` to `200`, default `50`. |
-| `address`       | string? \| null                                                | `get`              | Required for `get`. The item address ([session-transcript.md, item address](session-transcript.md#item-address)).                                                                                    |
-| `offset`        | integer? \| null                                               | `get`              | The index of the first character of text to return, counting from `0`. Default `0`.                                                                                                                  |
-| `context`       | integer? \| null                                               | `get`              | The number of neighbouring items to list on each side, `0` to `20`. Default `0`.                                                                                                                     |
+| Field           | Type                                                           | Actions            | Contract                                                                                                                                                                                                                                                                                 |
+| --------------- | -------------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `action`        | `"find" \| "get" \| "sessions"`                                | all                | The operation to perform.                                                                                                                                                                                                                                                                |
+| `query`         | string? \| null                                                | `find`, `get`      | The text to match in an item's text ([matching](#matching)), or with `fullOutput` in a line of the output file ([full output](#full-output)). Absent: every item matches.                                                                                                                |
+| `regex`         | boolean? \| null                                               | `find`, `get`      | `true`: `query` is a regular expression. Default `false`: `query` is literal text.                                                                                                                                                                                                       |
+| `caseSensitive` | boolean? \| null                                               | `find`, `get`      | Default `false`: letter case is ignored.                                                                                                                                                                                                                                                 |
+| `kinds`         | item kind[] (min 1)? \| null                                   | `find`             | The item kinds to search ([session-transcript.md, transcript items](session-transcript.md#transcript-items)). Default: every kind.                                                                                                                                                       |
+| `tool`          | string? \| null                                                | `find`             | A tool name: only `tool_call` and `tool_result` items of that tool match ([candidates](#candidates)).                                                                                                                                                                                    |
+| `isError`       | boolean? \| null                                               | `find`             | Only `tool_result` items match: `true` those that record a tool error, `false` those that do not.                                                                                                                                                                                        |
+| `since`         | string? \| null                                                | `find`, `sessions` | Lower time bound, inclusive: a date-time or an age ([candidates](#candidates)).                                                                                                                                                                                                          |
+| `until`         | string? \| null                                                | `find`, `sessions` | Upper time bound, exclusive: a date-time or an age ([candidates](#candidates)).                                                                                                                                                                                                          |
+| `session`       | string? \| null                                                | `find`, `sessions` | The session to search or list ([reach and session resolution](#reach)). Default `self`, the invoking session.                                                                                                                                                                            |
+| `scope`         | `"session" \| "tree" \| "project" \| "project-trees"`? \| null | `find`, `sessions` | How far the call reaches ([reach and session resolution](#reach)). Default `session` for `find` and `tree` for `sessions`.                                                                                                                                                               |
+| `branches`      | boolean? \| null                                               | `find`             | `true`: also search off-lineage items. Default `false`: the current lineage only.                                                                                                                                                                                                        |
+| `order`         | `"newest" \| "oldest"`? \| null                                | `find`             | Hit order ([result](#result)). Default `newest`.                                                                                                                                                                                                                                         |
+| `after`         | string? \| null                                                | `find`             | An item address: return only hits that follow that item in the call's order ([result](#result)).                                                                                                                                                                                         |
+| `limit`         | integer? \| null                                               | all                | `find`: the most hits to return, `1` to `100`, default `20`. `get`: the most characters of text, `1` to `50000`, default `10000`; with `fullOutput` and `query`, the most matching lines, `1` to `100`, default `20`. `sessions`: the most sessions to list, `1` to `200`, default `50`. |
+| `address`       | string? \| null                                                | `get`              | Required for `get`. The item address ([session-transcript.md, item address](session-transcript.md#item-address)), or with `fullOutput` also a task ID ([full output](#full-output)).                                                                                                     |
+| `offset`        | integer? \| null                                               | `get`              | The index of the first character of text to return, or with `query` to search from, counting from `0`. Default `0`.                                                                                                                                                                      |
+| `context`       | integer? \| null                                               | `get`              | The number of neighbouring items to list on each side, `0` to `20`. Default `0`.                                                                                                                                                                                                         |
+| `fullOutput`    | boolean? \| null                                               | `get`              | `true`: return the full output of a task instead of an item's text ([full output](#full-output)). Default `false`.                                                                                                                                                                       |
 
 The schema constrains the types of the table, the values of `action`, `scope`, `order`, and the
 elements of `kinds`, the minimum length of `kinds`, and the set of admitted properties, and
@@ -68,34 +71,39 @@ rejects is a schema rejection ([task.md, task kinds](task.md#task-kinds)).
 Execution-time validation MUST reject the call as a tool error (`isError: true`) whose text is
 the error text of the first failing check, in this order:
 
-| #   | Check                                                                                                                                             | Error text                                                                                          |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| 1   | A field other than `action` that the action does not accept is present (first such field in table order of [parameter schema](#parameter-schema)) | `<field> is not valid for action <action>`                                                          |
-| 2   | `find`: `query` is present and is the empty string                                                                                                | `query must be a non-empty string`                                                                  |
-| 3   | `find`: `query` is longer than 1000 characters                                                                                                    | `query must be at most 1000 characters`                                                             |
-| 4   | `find`: `regex` is `true` and `query` is absent                                                                                                   | `regex requires query`                                                                              |
-| 5   | `find`: `regex` is `true` and the pattern of [matching](#matching) is not a valid regular expression                                              | `invalid regular expression: <message>`                                                             |
-| 6   | `find`: `tool` is present and empty after trimming                                                                                                | `tool must be a non-empty string`                                                                   |
-| 7   | `since` is present and neither a date-time nor an age ([candidates](#candidates))                                                                 | `since must be an RFC 3339 date-time with a time-zone offset or an age such as 90s, 15m, 2h, or 7d` |
-| 8   | `until` is present and neither a date-time nor an age                                                                                             | `until must be an RFC 3339 date-time with a time-zone offset or an age such as 90s, 15m, 2h, or 7d` |
-| 9   | `since` and `until` are present and the instant of `since` is not earlier than that of `until`                                                    | `since must be earlier than until`                                                                  |
-| 10  | `sessions`: `scope` is `session` or `project-trees`                                                                                               | `scope must be tree or project for action sessions`                                                 |
-| 11  | `scope` is `project` or `project-trees` and `session` is present and not empty after trimming                                                     | `session is not valid with scope <scope>`                                                           |
-| 12  | `find`: `after` is present and, after trimming, not an item address                                                                               | `after must be an item address such as self:1a2b3c4d or self:1a2b3c4d.0`                            |
-| 13  | `find`: `limit` is present and not an integer from 1 to 100                                                                                       | `limit must be an integer from 1 to 100`                                                            |
-| 14  | `sessions`: `limit` is present and not an integer from 1 to 200                                                                                   | `limit must be an integer from 1 to 200`                                                            |
-| 15  | `get`: `address` is absent or, after trimming, not an item address                                                                                | `address must be an item address such as self:1a2b3c4d or self:1a2b3c4d.0`                          |
-| 16  | `get`: `offset` is present and not a non-negative integer                                                                                         | `offset must be a non-negative integer`                                                             |
-| 17  | `get`: `limit` is present and not an integer from 1 to 50000                                                                                      | `limit must be an integer from 1 to 50000`                                                          |
-| 18  | `get`: `context` is present and not an integer from 0 to 20                                                                                       | `context must be an integer from 0 to 20`                                                           |
+| #   | Check                                                                                                                                             | Error text                                                                                                |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 1   | A field other than `action` that the action does not accept is present (first such field in table order of [parameter schema](#parameter-schema)) | `<field> is not valid for action <action>`                                                                |
+| 2   | `find`, `get`: `query` is present and is the empty string                                                                                         | `query must be a non-empty string`                                                                        |
+| 3   | `find`, `get`: `query` is longer than 1000 characters                                                                                             | `query must be at most 1000 characters`                                                                   |
+| 4   | `find`, `get`: `regex` is `true` and `query` is absent                                                                                            | `regex requires query`                                                                                    |
+| 5   | `find`, `get`: `regex` is `true` and the pattern of [matching](#matching) is not a valid regular expression                                       | `invalid regular expression: <message>`                                                                   |
+| 6   | `find`: `tool` is present and empty after trimming                                                                                                | `tool must be a non-empty string`                                                                         |
+| 7   | `since` is present and neither a date-time nor an age ([candidates](#candidates))                                                                 | `since must be an RFC 3339 date-time with a time-zone offset or an age such as 90s, 15m, 2h, or 7d`       |
+| 8   | `until` is present and neither a date-time nor an age                                                                                             | `until must be an RFC 3339 date-time with a time-zone offset or an age such as 90s, 15m, 2h, or 7d`       |
+| 9   | `since` and `until` are present and the instant of `since` is not earlier than that of `until`                                                    | `since must be earlier than until`                                                                        |
+| 10  | `sessions`: `scope` is `session` or `project-trees`                                                                                               | `scope must be tree or project for action sessions`                                                       |
+| 11  | `scope` is `project` or `project-trees` and `session` is present and not empty after trimming                                                     | `session is not valid with scope <scope>`                                                                 |
+| 12  | `find`: `after` is present and, after trimming, not an item address                                                                               | `after must be an item address such as self:1a2b3c4d or self:1a2b3c4d.0`                                  |
+| 13  | `find`: `limit` is present and not an integer from 1 to 100                                                                                       | `limit must be an integer from 1 to 100`                                                                  |
+| 14  | `sessions`: `limit` is present and not an integer from 1 to 200                                                                                   | `limit must be an integer from 1 to 200`                                                                  |
+| 15  | `get` without `fullOutput` `true`: `address` is absent or, after trimming, not an item address                                                    | `address must be an item address such as self:1a2b3c4d or self:1a2b3c4d.0`                                |
+| 16  | `get` with `fullOutput` `true`: `address` is absent or, after trimming, neither an item address nor a task ID                                     | `address must be an item address such as self:1a2b3c4d or self:1a2b3c4d.0, or a task ID such as 1a2b3c4d` |
+| 17  | `get`: `offset` is present and not a non-negative integer                                                                                         | `offset must be a non-negative integer`                                                                   |
+| 18  | `get` without `query`: `limit` is present and not an integer from 1 to 50000                                                                      | `limit must be an integer from 1 to 50000`                                                                |
+| 19  | `get` with `query`: `limit` is present and not an integer from 1 to 100                                                                           | `limit must be an integer from 1 to 100`                                                                  |
+| 20  | `get`: `context` is present and not an integer from 0 to 20                                                                                       | `context must be an integer from 0 to 20`                                                                 |
+| 21  | `get` with `fullOutput` `true`: `context` is at least 1                                                                                           | `context is not valid with fullOutput`                                                                    |
 
 `<field>`, `<action>`, and `<scope>` are the field name, the action value, and the scope value.
 `<message>` is the message of the error the ECMAScript `RegExp` constructor raises for the
 pattern. An integer is a number for which ECMAScript `Number.isInteger` holds. A string is an
 item address when it matches the `address` production of
-[session-transcript.md, item address](session-transcript.md#item-address). The checks of [reach and session resolution](#reach), [result](#result), and
+[session-transcript.md, item address](session-transcript.md#item-address), and a task ID when it
+has the form of [task-registry.md, task row](task-registry.md#task-row), 8 lowercase hexadecimal
+characters. The checks of [reach and session resolution](#reach), [result](#result), and
 [action `get`](#get), which read the file system, run after these, in the order those sections give. The numbers in the
-error texts of checks 13, 14, 17, and 18 are those of the `limit` and `context` rows of [parameter schema](#parameter-schema).
+error texts of checks 13, 14, 18, 19, and 20 are those of the `limit` and `context` rows of [parameter schema](#parameter-schema).
 
 ### 1.3 Model-facing texts {#model-texts}
 
@@ -105,7 +113,7 @@ registered verbatim, and none cites a specification.
 The `description` is
 
 ```text
-Look back into session transcripts: this session, the agents it dispatched, and the project's earlier sessions. Use it before asking the user, guessing, or redoing work whenever the answer may already be in a transcript: what was decided, tried, run, or returned, in this session or an earlier one. find searches messages, tool calls, and tool results and returns compact hits, each starting with an address; get returns one item's full text by its address; sessions lists sessions. find searches this session only unless scope widens it: scope project reaches the project's earlier sessions, from a main session only.
+Look back into session transcripts: this session, the agents it dispatched, and the project's earlier sessions. Use it before asking the user, guessing, or redoing work whenever the answer may already be in a transcript: what was decided, tried, run, or returned, in this session or an earlier one. find searches messages, tool calls, and tool results and returns compact hits, each starting with an address; get returns one item's full text by its address, or with fullOutput the full output of a Bash or Script call; sessions lists sessions. find searches this session only unless scope widens it: scope project reaches the project's earlier sessions, from a main session only.
 ```
 
 The `promptSnippet` is
@@ -128,26 +136,27 @@ Read session transcripts with `SessionSearch`, never with shell or file tools.
 
 Each property of the parameter schema carries this `description`:
 
-| Field           | `description`                                                                                                                                                                                                                                                                                   |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `action`        | `find: search and return hits with addresses. get: return one item's text by its address. sessions: list sessions.`                                                                                                                                                                             |
-| `query`         | `For find: the text to look for in an item's text, literal unless regex is true: a literal query matches as one phrase, so prefer one distinctive word or value. Omit it to list every item that passes the other filters.`                                                                     |
-| `regex`         | `For find: true makes query an ECMAScript regular expression. Default false.`                                                                                                                                                                                                                   |
-| `caseSensitive` | `For find: true matches letter case exactly. Default false.`                                                                                                                                                                                                                                    |
-| `kinds`         | `For find: the item kinds to search: user, system, assistant, thinking, tool_call, tool_result, injected, summary, error. Default: all.`                                                                                                                                                        |
-| `tool`          | `For find: a tool name; only that tool's calls and results match.`                                                                                                                                                                                                                              |
-| `isError`       | `For find: true matches only tool results that are errors, false only those that are not.`                                                                                                                                                                                                      |
-| `since`         | `Lower time bound, inclusive: an RFC 3339 date-time with a time-zone offset, or an age such as 90s, 15m, 2h, or 7d. For sessions it bounds when the session was last written.`                                                                                                                  |
-| `until`         | `Upper time bound, exclusive: an RFC 3339 date-time with a time-zone offset, or an age such as 90s, 15m, 2h, or 7d. For sessions it bounds when the session was last written.`                                                                                                                  |
-| `session`       | `For find and sessions: the session to search or list: self (default), the task ID of an Agent or Script call of this session, a session key as shown before the colon of a hit address or at the start of a sessions line, or a session file path.`                                            |
-| `scope`         | `How far to reach: session (one session; default for find), tree (it and the agents and scripts beneath it; default for sessions), project (this main session and the other sessions of its project), project-trees (those and all their child sessions). sessions takes tree or project only.` |
-| `branches`      | `For find: true also searches the entries of abandoned branches. Default false.`                                                                                                                                                                                                                |
-| `order`         | `For find: newest (default) or oldest hits first.`                                                                                                                                                                                                                                              |
-| `after`         | `For find: an item address to continue after. Copy it from the "More hits follow" or "SessionSearch stopped" line of the previous result.`                                                                                                                                                      |
-| `limit`         | `find: the most hits to return, 1 to 100, default 20. get: the most characters of text, 1 to 50000, default 10000. sessions: the most sessions to list, 1 to 200, default 50.`                                                                                                                  |
-| `address`       | `Required for get: the address that starts a hit line, such as self:1a2b3c4d or self:1a2b3c4d.0.`                                                                                                                                                                                               |
-| `offset`        | `For get: the index of the first character to return, counting from 0. Copy it from the "cut: continue with offset" line to read on.`                                                                                                                                                           |
-| `context`       | `For get: how many neighbouring items to list before and after, 0 to 20. Default 0.`                                                                                                                                                                                                            |
+| Field           | `description`                                                                                                                                                                                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `action`        | `find: search and return hits with addresses. get: return one item's text by its address, or a task's full output. sessions: list sessions.`                                                                                                                                                     |
+| `query`         | `For find: the text to look for in an item's text, literal unless regex is true: a literal query matches as one phrase, so prefer one distinctive word or value. Omit it to list every item that passes the other filters. For get with fullOutput: list the lines of the output that match it.` |
+| `regex`         | `For find, and get with fullOutput: true makes query an ECMAScript regular expression. Default false.`                                                                                                                                                                                           |
+| `caseSensitive` | `For find, and get with fullOutput: true matches letter case exactly. Default false.`                                                                                                                                                                                                            |
+| `kinds`         | `For find: the item kinds to search: user, system, assistant, thinking, tool_call, tool_result, injected, summary, error. Default: all.`                                                                                                                                                         |
+| `tool`          | `For find: a tool name; only that tool's calls and results match.`                                                                                                                                                                                                                               |
+| `isError`       | `For find: true matches only tool results that are errors, false only those that are not.`                                                                                                                                                                                                       |
+| `since`         | `Lower time bound, inclusive: an RFC 3339 date-time with a time-zone offset, or an age such as 90s, 15m, 2h, or 7d. For sessions it bounds when the session was last written.`                                                                                                                   |
+| `until`         | `Upper time bound, exclusive: an RFC 3339 date-time with a time-zone offset, or an age such as 90s, 15m, 2h, or 7d. For sessions it bounds when the session was last written.`                                                                                                                   |
+| `session`       | `For find and sessions: the session to search or list: self (default), the task ID of an Agent or Script call of this session, a session key as shown before the colon of a hit address or at the start of a sessions line, or a session file path.`                                             |
+| `scope`         | `How far to reach: session (one session; default for find), tree (it and the agents and scripts beneath it; default for sessions), project (this main session and the other sessions of its project), project-trees (those and all their child sessions). sessions takes tree or project only.`  |
+| `branches`      | `For find: true also searches the entries of abandoned branches. Default false.`                                                                                                                                                                                                                 |
+| `order`         | `For find: newest (default) or oldest hits first.`                                                                                                                                                                                                                                               |
+| `after`         | `For find: an item address to continue after. Copy it from the "More hits follow" or "SessionSearch stopped" line of the previous result.`                                                                                                                                                       |
+| `limit`         | `find: the most hits to return, 1 to 100, default 20. get: the most characters of text, 1 to 50000, default 10000; with fullOutput and query, the most matching lines, 1 to 100, default 20. sessions: the most sessions to list, 1 to 200, default 50.`                                         |
+| `address`       | `Required for get: the address that starts a hit line, such as self:1a2b3c4d or self:1a2b3c4d.0. With fullOutput: the address of a tool_result item, or the task ID of a Bash or Script call of this session, such as 1a2b3c4d.`                                                                 |
+| `offset`        | `For get: the index of the first character to return, counting from 0. Copy it from the "cut: continue with offset" line to read on, or from a matching line to read there. With query: search from this character on.`                                                                          |
+| `context`       | `For get: how many neighbouring items to list before and after, 0 to 20. Default 0.`                                                                                                                                                                                                             |
+| `fullOutput`    | `For get: true returns the full output of a Bash or Script call, which its result shows only in part: page it with offset and limit, or list matching lines with query. Not with context. Default false.`                                                                                        |
 
 The schema of an element of `kinds`, and of an alternative inside a property, carries no
 `description`. The numbers in the `limit` and `context` descriptions are those of the `limit` and
@@ -280,7 +289,8 @@ since, and no file it passed over has become readable as a session file.
 ### 2.2 Coverage {#coverage}
 
 `find` and `get` answer from the session index where they can and from the session files where
-they cannot; the result is the same either way.
+they cannot; the result is the same either way. A `get` whose `address` is a task ID
+([full output](#full-output)) reads no session, and nothing of this section applies to it.
 
 - A direct read of a session is a read of its session file by the call itself
   ([session-transcript.md, reading a session file](session-transcript.md#reading)), using no index row.
@@ -346,13 +356,13 @@ they cannot; the result is the same either way.
 
 When the tool-call signal aborts, a call of any action MUST end within 1000 ms as a tool error
 with the text `SessionSearch aborted`, including while the evaluation of one regular expression on one
-item is running. A `find` call whose signal aborts after it has covered its sessions
+item, or on one line of an output file ([full output](#full-output)), is running. A `find` call whose signal aborts after it has covered its sessions
 ([coverage](#coverage)) MUST end so within 100 ms of the abort, or of the end of the SQLite statement
 running at the abort when that is later. Catch-up transactions it has committed stay
 ([session-index.md, catch-up](session-index.md#catch-up)). An aborted call MUST NOT start a background
 catch-up ([coverage](#coverage)); a background catch-up an earlier call started is not affected.
 
-A `find` call whose evaluation of the query fails for a reason other than the pattern, the
+A `find` call, or a `get` call with `query`, whose evaluation of the query fails for a reason other than the pattern, the
 evaluation limit ([evaluation](#evaluation)), the time budget, or an abort MUST end at once as a tool error
 with the text `SessionSearch failed: <message>`, `<message>` being the failure's message.
 
@@ -361,7 +371,7 @@ yielding to the process's event loop. One catch-up transaction and one SQLite st
 excepted: each can run longer, and the yield follows it. At each yield a call MUST check the
 tool-call signal and, for `find` and `get`, the covering deadline; a `find` call MUST also check
 the time budget; a background catch-up MUST check for the end of the boot window. The evaluation
-of the query on one item is not excepted.
+of the query on one item or one line is not excepted.
 
 > Note (non-normative): discovery, covering, the loading and ordering of rows, and evaluation
 > all scale with the sessions searched; without the yield one call freezes the session's user
@@ -589,6 +599,8 @@ the equivalence rule of [evaluation](#evaluation) at any values [test seam](#tes
 
 ## 4. Action `get` {#get}
 
+This section is `get` without `fullOutput` `true`; [full output](#full-output) is `get` with it.
+
 The call MUST be rejected as a tool error, the first failure reported, when the session key of
 the trimmed `address` does not resolve ([reach and session resolution](#reach)), with that section's error; when the address
 resolves to no transcript item of that session, on the current lineage or off it, with the text
@@ -625,6 +637,117 @@ with start position `0`.
 `{ action: "get", address, session, kind, label?, isError?, offLineage, time, length, offset, end, paired?, before: [<hit>…], after: [<hit>…] }`:
 `end` is `<end>`, `paired` the address of step 2 when there is one, and `before` and `after`
 the neighbours as `<hit>` objects of [result](#result) without `at`, empty when `context` is `0`.
+
+### 4.1 Full output {#full-output}
+
+With `fullOutput` `true`, `get` reads the output file of one task
+([script-tool.md, timeout and delivery](script-tool.md#timeout-delivery);
+[bash-tool.md, output capture](bash-tool.md#output-capture)) in place of an item's text. The task
+and the output directory are:
+
+- With a task ID as `address`: that task, and `output` in the invoking session's agent directory
+  ([agent-tool.md, child session](agent-tool.md#child-session)).
+- With an item address: the task of the addressed item
+  ([session-transcript.md, transcript items](session-transcript.md#transcript-items)), and
+  `output` in the agent directory of the session that ran the task. That session is the addressed
+  session; for a tool log ([script-tool.md, tool log](script-tool.md#tool-log)), whose nested calls
+  run in the session that called `Script`, its agent directory is the directory that holds the tool
+  log. A member of a session tree is a tool log exactly when its file is named
+  `script-<safeTaskId>.jsonl` for the session ID its header carries.
+
+The file is `<safeTaskId>.log` directly in the output directory, `<safeTaskId>` as
+[script-tool.md, timeout and delivery](script-tool.md#timeout-delivery) defines it. The call MUST
+derive the path from the agent directory and the task ID alone, and MUST NOT take a path from a
+transcript. The call MUST read only a regular file, and only when neither the file, nor the output
+directory, nor the agent directory is a symbolic link. The checks MUST hold for the file the call
+has opened, not only for its path, and MUST NOT wait for a writer of a file that is not regular.
+
+The call MUST be rejected as a tool error, the first failure reported:
+
+| Failure                                                                                                            | Error text                                                                   |
+| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| The session key of the item address does not resolve, or the address resolves to no transcript item                | That of [action `get`](#get)                                                 |
+| The item is not a `tool_result` item                                                                               | `fullOutput needs a tool_result item: <address> is a <kind> item`            |
+| The item has no task ID, or one that is not a task ID ([validation](#validation))                                  | `<address> records no task, so it has no output file`                        |
+| The agent directory, the output directory, or the file does not exist                                              | `task <taskId> has no output file: none was written, or it was removed`      |
+| The agent directory or the output directory is not a directory, or is a symbolic link                              | `the output file of task <taskId> was refused: <path> is not a directory`    |
+| The file is not a regular file, or is a symbolic link                                                              | `the output file of task <taskId> was refused: <path> is not a regular file` |
+| The file cannot be opened or read, is replaced while the call opens it, or becomes shorter while the call reads it | `cannot read the output file of task <taskId>: <message>`                    |
+| `offset` is greater than the output's length                                                                       | `offset <offset> is past the end of the text (<length> characters)`          |
+
+`<address>` is the trimmed `address`, `<path>` the path that failed, and `<message>` says what
+failed.
+
+The output is the file's first `<bytes>` bytes, `<bytes>` being its size when the call opened it,
+decoded as UTF-8 with each invalid or incomplete sequence decoded as U+FFFD and nothing removed, a
+leading byte order mark included. What a running task writes later is not part of the call. An
+empty file is an empty output, not a failure. `<length>` is the output's length in characters. The
+lines of the output are its parts between `\n` characters; a final `\n` ends the last line and
+starts no further one, and an empty output has none. `<lines>` is their number.
+
+> Note (non-normative): the output of a running task grows between calls, and its characters keep
+> their offsets, so a later call goes on from the `<length>` an earlier one gave. Only a character
+> whose bytes the earlier call saw in part can differ.
+
+Without `query`, and with `<end>` the lesser of `<length>` and `offset + limit`, the text is these
+parts, joined by one line feed:
+
+1. `<address> · full output of task <taskId> · <lines> lines · <bytes> bytes`. It reads `lines`
+   and `bytes` whatever the numbers are.
+2. Parts 3 to 5 of [action `get`](#get), for the output in place of the item's text.
+
+With `query`, the call searches the lines of the output, from the line that holds the character at
+`offset` on, in their order; a line's terminating `\n` belongs to it here. A line matches when
+the regular expression of [matching](#matching) matches its match text, the first 100000 characters
+of the line without its `\n`; the match position is as there. The evaluation limit of
+[evaluation](#evaluation) holds for each line as for an item. The matching has a time budget of
+5000 ms from the start of the first evaluation: the call evaluates no line after it, and ends an
+evaluation still running then. The first line of a call MUST be decided whatever the budget. The
+first `limit` matching lines are shown. `<next>` is, when more lines match, the offset of the first
+matching line not shown; when the budget ended the matching, that of the first line not decided.
+The searched part of the output ends at `<next>`, or at its end when there is no `<next>`. The text
+is these lines, joined by one line feed, each present only under its condition:
+
+| Line                                                                                                                       | Condition                     |
+| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Part 1 above                                                                                                               | always                        |
+| `<shown> matching lines from offset <offset>`                                                                              | `<shown>` is at least 1       |
+| `(no matching lines from offset <offset>)`                                                                                 | `<shown>` is 0                |
+| `line <number> · offset <start> · <characters> chars @<at> · <snippet>` per shown line                                     | `<shown>` is at least 1       |
+| `<s> lines were not matched: the pattern ran over 1000 ms on each. Simplify the pattern.`                                  | `<s>` is at least 1           |
+| `<c> lines were searched only in their first 100000 characters, the first at offset <first>. Read the rest without query.` | `<c>` is at least 1           |
+| `SessionSearch stopped matching after 5000 ms.`                                                                            | the budget ended the matching |
+| `--- cut: continue with offset <next> ---`                                                                                 | there is a `<next>`           |
+| `--- end of text ---`                                                                                                      | there is no `<next>`          |
+
+`<number>` is the line's number in the output, counting from `1`, `<start>` the index of its first
+character in the output, `<characters>` its length without its `\n`, `<at>` the match position,
+and `<snippet>` the snippet of [result](#result) for the line's match text at `<at>`; `(empty)` for
+an empty line. `<s>` counts the lines of the searched part whose evaluation the limit ended, and
+`<c>` those longer than their match text that did not match, `<first>` being the `<start>` of the
+first of these.
+
+A call reads the file in steps and MUST hold no more of it than its result and a bounded window
+need, whatever the size of the file or of one line. `details` is
+`{ action: "get", fullOutput: true, address, taskId, lines, bytes, length, offset }` with, without
+`query`, `end`, and, with `query`,
+`{ matches: [{ line, offset, length, at, snippet }…], unmatched, partlySearched, stopped, next? }`,
+`unmatched` being `<s>`, `partlySearched` `<c>`, and `stopped` `true` exactly when the budget ended
+the matching.
+
+The full-output hint for a task is the text
+
+```text
+use SessionSearch with action: "get", address: "<taskId>", fullOutput: true
+```
+
+A text that names a task's output file adds it where the text's own specification says so, and
+only when `SessionSearch` is among the active tools of the session the text is built in, at the
+moment it is built.
+
+> Note (non-normative): the hint names the task ID, not the item address, because the host gives the
+> entry its ID only after the tool has returned. A session without `SessionSearch` is not sent to a
+> tool it cannot call; the path stays in every text.
 
 ## 5. Action `sessions` {#sessions}
 
@@ -675,9 +798,10 @@ absolute path, times in milliseconds since the Unix epoch, and `path`, `startedA
 
 - The `RangeError` of [test seam](#test-seam) carries no `code` yet ([specs/AGENTS.md](AGENTS.md)).
 - No time budget bounds `sessions`, or a `get` beyond the covering of its one session
-  ([coverage](#coverage)); only the abort of [abort and responsiveness](#abort) ends either early. A
-  `get` answered from the index reads one line; one answered by direct read reads one session
-  file.
+  ([coverage](#coverage)) and the matching of [full output](#full-output); only the abort of
+  [abort and responsiveness](#abort) ends either early. A `get` answered from the index reads one
+  line; one answered by direct read reads one session file; one with `fullOutput` reads the whole
+  output file at each call, to give its size.
 - Two project members with the same session key cannot be told apart by it: an `address` or a
   `session` naming that key is rejected as ambiguous, so the items of both are shown as hits but
   cannot be fetched by `get`; the `session` parameter takes the file's path instead.
@@ -693,7 +817,16 @@ absolute path, times in milliseconds since the Unix epoch, and `path`, `startedA
   hits are those of the equivalence rule.
 - A cut of a snippet, a label, or a `get` text can separate the two halves of a surrogate pair.
 - The files of an agent directory other than session files — result spills, output files, task
-  records — are not searched.
+  records — are not searched by `find`. `get` reads and searches one output file at a time
+  ([full output](#full-output)); nothing searches several.
+- A task ID finds only an output file of the invoking session: not that of a child session's task,
+  nor that of a task row adopted from one
+  ([task-registry.md, registry end and adoption](task-registry.md#registry-end)). The item address
+  of its result finds the first.
+- The part of an output line beyond its first 100000 characters cannot be found by `query`; `get`
+  reads it by `offset`.
+- A file system on which one read or one open blocks delays an abort of [full output](#full-output)
+  until it returns.
 - The `details` of a tool result and the bytes of an image are not searchable.
 - A session the call does not reach cannot be searched: a session continued by `resume` from
   outside every reached agent directory, the session that dispatched a child session, a session

@@ -109,7 +109,9 @@ that is not an array yields no element item.
   `message.toolCallId`, when a string. A `tool_call` item and a `tool_result` item of one session
   file are paired when their tool-call IDs are equal; when several items of a kind carry the same
   tool-call ID, the first in the order of line number, then part, is the paired one.
-- A `tool_result` item records a tool error exactly when `message.isError` is `true`.
+- A `tool_result` item records a tool error exactly when `message.isError` is `true`. Its task ID is
+  `message.details.taskId`, when `message.details` is an object and that is a string; an item of
+  another kind has none.
 - An item's length is the length of its text in characters. Its match text is the first 100000
   characters of its text.
 - The `time` of a session entry, the session header included, is the instant its `timestamp`
