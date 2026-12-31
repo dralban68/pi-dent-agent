@@ -23,7 +23,7 @@ import { isPlainObject } from "./util.ts";
 const LINE_BYTE_LIMIT = 16777216;
 
 /** specs/session-transcript.md#transcript-items */
-const MATCH_TEXT_CHARACTERS = 100000;
+export const MATCH_TEXT_CHARACTERS = 100000;
 
 const HEADER_CHUNK_BYTES = 65536;
 
@@ -406,6 +406,8 @@ export interface TranscriptItem {
   toolCallId: string | undefined;
   /** specs/session-transcript.md#transcript-items */
   isError: boolean;
+  /** specs/session-transcript.md#transcript-items */
+  taskId?: string | undefined;
   /** specs/session-transcript.md#reading */
   line: number;
   /** specs/session-transcript.md#reading */
@@ -423,6 +425,7 @@ interface ItemFields {
   label: string | undefined;
   toolCallId: string | undefined;
   isError: boolean;
+  taskId?: string | undefined;
 }
 
 /** specs/session-transcript.md#transcript-items */
@@ -549,6 +552,7 @@ function messageItems(entry: TranscriptEntryRef, message: unknown): TranscriptIt
         label: labelOf(message.toolName),
         toolCallId: stringOf(message.toolCallId),
         isError: message.isError === true,
+        taskId: isPlainObject(message.details) ? stringOf(message.details.taskId) : undefined,
       }),
     );
   }
@@ -611,12 +615,7 @@ function buildItem(entry: TranscriptEntryRef, fields: ItemFields): TranscriptIte
   const always = fields.kind === "tool_call" || fields.kind === "tool_result";
   if (!always && !/\S/.test(fields.text)) return;
   return {
-    kind: fields.kind,
-    part: fields.part,
-    text: fields.text,
-    label: fields.label,
-    toolCallId: fields.toolCallId,
-    isError: fields.isError,
+    ...fields,
     line: entry.line,
     entryId: entry.entryId,
     time: entry.time,

@@ -9,7 +9,8 @@ import { type SessionKind, sessionKindForMain } from "./session-kind.ts";
 import type { BillingService } from "./billing.ts";
 import { billingReportText } from "./billing-text.ts";
 import { reportSessionModels } from "./session/tool/models.ts";
-import { killTask, type TaskKind, type TaskRegistry, type TaskRow } from "./registry.ts";
+import { killTask, type TaskRegistry, type TaskRow } from "./registry.ts";
+import { previewSpill } from "./task/preview.ts";
 import { inTaskScope } from "./task-tags.ts";
 import { ExtensionTaskRow, formatElapsed, labelText } from "./task-row.ts";
 import type { TaskLedger } from "./task-ledger.ts";
@@ -318,55 +319,8 @@ export interface TaskToolView {
   registry: () => TaskRegistry;
   /** The extension instance's task ledger, for `list` (specs/task-tool.md#list). */
   ledger?: (() => TaskLedger | undefined) | undefined;
-}
-
-/** The header forms of a Bash excerpt, up to its path (specs/bash-tool.md#output-capture). */
-const HEADER_FORMS = [
-  /^\[Lines 1–\d+ of \d+ not shown$/,
-  /^\[Line 1 of \d+ not shown$/,
-  /^\[The output's end is shown \(\d+ lines?, \d+ bytes\), long lines cut to their last 500 characters$/,
-  /^\[Lines 1–\d+ of \d+ not shown, long lines cut to their last 500 characters$/,
-  /^\[Line 1 of \d+ not shown, long lines cut to their last 500 characters$/,
-];
-
-/**
- * Whether `line` is exactly a header line of a `bash` row for `resultPath`
- * (specs/task-tool.md#read); no other row kind and no other path qualifies.
- */
-function isOwnHeaderLine(line: string, resultPath: string): boolean {
-  const tail = `; full output: ${resultPath}. Search it with rg or read it.]`;
-  if (!line.endsWith(tail)) return false;
-  const head = line.slice(0, line.length - tail.length);
-  return HEADER_FORMS.some((form) => form.test(head));
-}
-
-/** Whether `line` is exactly a `--- tool calls` line of a `script` row for `taskId` (specs/script-tool.md#result-contract). */
-function isOwnToolCallsLine(line: string, taskId: string): boolean {
-  const tail = `; read it with SessionSearch, session ${taskId} ---`;
-  return /^--- tool calls: \d+; log: ./.test(line) && line.endsWith(tail);
-}
-
-/**
- * The preview of a settled result that spilled (specs/task-tool.md#read): each line cut
- * to 120 characters, but a `bash` row's own header line and a `script` row's own tool-calls
- * line kept whole, and no `Full output:` line when the preview already carries that header line.
- */
-function previewSpill(text: string, kind: TaskKind, resultPath: string, taskId: string): string {
-  const header = (line: string) => kind === "bash" && isOwnHeaderLine(line, resultPath);
-  const whole = (line: string) =>
-    header(line) || (kind === "script" && isOwnToolCallsLine(line, taskId));
-  const truncate = (line: string) =>
-    line.length > 120 && !whole(line) ? line.slice(0, 120) : line;
-  const lines = text.split("\n");
-  const shown =
-    lines.length <= 20
-      ? lines.map(truncate)
-      : [
-          ...lines.slice(0, 10).map(truncate),
-          `[... ${lines.length - 20} lines omitted ...]`,
-          ...lines.slice(-10).map(truncate),
-        ];
-  return [...shown, ...(shown.some(header) ? [] : [`Full output: ${resultPath}`])].join("\n");
+  /** The session the tool runs in, whose active tools decide the full-output hint (specs/search-tool.md#full-output). */
+  session?: (() => HostSession | undefined) | undefined;
 }
 
 function spillText(row: TaskRow, resultPath: string): { text: string } | { error: string } {
@@ -378,7 +332,8 @@ function spillText(row: TaskRow, resultPath: string): { text: string } | { error
   }
 }
 
-function taskRead(registry: TaskRegistry, row: TaskRow): ToolResult {
+function taskRead(view: TaskToolView, row: TaskRow): ToolResult {
+  const registry = view.registry();
   let text: string;
   if (row.status === "interrupted") {
     // specs/task-tool.md#read
@@ -403,7 +358,7 @@ function taskRead(registry: TaskRegistry, row: TaskRow): ToolResult {
         spill.error,
       );
     }
-    text = previewSpill(spill.text, row.kind, row.resultPath, row.taskId);
+    text = previewSpill(spill.text, row, row.resultPath, view.session?.());
   } else {
     // A rebuilt settled row keeps no result (specs/task-record.md#rebuild).
     text = row.result ?? `(result not retained; resume with Agent resume=${row.taskId})`;
@@ -426,8 +381,8 @@ function taskRead(registry: TaskRegistry, row: TaskRow): ToolResult {
  * the read result of specs/task-tool.md#read — its consuming rule and result-file error included — with
  * `wait` in place of `read` in the details.
  */
-function taskWaitResult(registry: TaskRegistry, row: TaskRow): ToolResult {
-  const read = taskRead(registry, row);
+function taskWaitResult(view: TaskToolView, row: TaskRow): ToolResult {
+  const read = taskRead(view, row);
   if (read.isError) return read;
   return { ...read, details: { ...read.details, action: "wait" } };
 }
@@ -447,7 +402,7 @@ const abortResult = (): ToolResult => textError("Operation aborted");
  * expiry or abort leaves it unconsumed and its completion notification unaffected.
  */
 function taskWait(
-  registry: TaskRegistry,
+  view: TaskToolView,
   row: TaskRow,
   timeout: number,
   signal: AbortSignal | undefined,
@@ -471,13 +426,13 @@ function taskWait(
     // Above 2147483647 there is no deadline: setTimeout would overflow (specs/task-tool.md#parameter-schema).
     const deadline = timeout <= MAX_SETTIMEOUT_DELAY ? setTimeout(onDeadline, timeout) : undefined;
     const onAbort = (): void => finish(abortResult);
-    const unsubscribe = registry.subscribe(() => {
-      if (row.status !== "running") finish(() => taskWaitResult(registry, row));
+    const unsubscribe = view.registry().subscribe(() => {
+      if (row.status !== "running") finish(() => taskWaitResult(view, row));
     });
     signal?.addEventListener("abort", onAbort, { once: true });
     // Why: the subscription is in place before the running check, so a settlement between
     // the check and it cannot be missed.
-    if (row.status !== "running") finish(() => taskWaitResult(registry, row));
+    if (row.status !== "running") finish(() => taskWaitResult(view, row));
     else if (signal?.aborted === true) finish(abortResult);
   });
 }
@@ -581,9 +536,9 @@ export function makeTaskTool(view: TaskToolView) {
         return taskError("task-not-found", `no task "${taskId}" is owned by this session`);
       }
       if (action === "wait") {
-        return taskWait(registry, row, params.timeout ?? WAIT_DEFAULT_TIMEOUT, signal);
+        return taskWait(view, row, params.timeout ?? WAIT_DEFAULT_TIMEOUT, signal);
       }
-      return action === "read" ? taskRead(registry, row) : taskKill(registry, row);
+      return action === "read" ? taskRead(view, row) : taskKill(registry, row);
     },
     // specs/task-tool.md#rendering
     renderResult(result: ToolResult, options, theme) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { getApiProvider, registerFauxProvider } from "@earendil-works/pi-ai/compat";
@@ -352,6 +352,34 @@ test("an agent a script run of a child session dispatches has the script's row a
   assert.match(String(scriptRow.session_path), /\.jsonl$/, "the run's tool log");
   assert.equal(nested.status, "completed");
   ledger.close();
+});
+
+// specs/search-tool.md#full-output
+test("a child session's Bash and Task texts name SessionSearch, which returns the output", async () => {
+  const out = join(tempDir(), "out.json");
+  const code = `import { writeFileSync } from "node:fs";
+const cut = await tools.Bash({ command: "seq 1 300" });
+const full = await tools.SessionSearch({ action: "get", address: cut.details.taskId, fullOutput: true });
+const started = await tools.Bash({ command: "echo hi", background: true });
+const waited = await tools.Task({ action: "wait", taskId: started.details.taskId });
+writeFileSync(${JSON.stringify(out)}, JSON.stringify([cut, full, started, waited].map((one) => [one.details.taskId, one.text])));`;
+  script({
+    HINTED: [
+      () => fauxAssistantMessage([fauxToolCall("Script", { code })], { stopReason: "toolUse" }),
+      () => fauxAssistantMessage("outer done"),
+    ],
+  });
+  const main = mainSession(undefined, ["Agent", "Script", "Bash", "Task", "SessionSearch"]);
+  assert.equal(textOf(await dispatch(main, { task: "HINTED" })), "outer done");
+  const results: [string, string][] = JSON.parse(readFileSync(out, "utf8"));
+  const [cut, full, started, waited] = results.map(([taskId, text]) => ({
+    text,
+    hint: `use SessionSearch with action: "get", address: "${taskId}", fullOutput: true`,
+  }));
+  assert.equal(must(cut).text.includes(`, or ${must(cut).hint}.]`), true, cut?.text);
+  assert.match(must(full).text, /· 300 lines ·/);
+  assert.equal(must(started).text.endsWith(`(or ${must(started).hint})`), true, started?.text);
+  assert.equal(must(waited).text.endsWith(`(or ${must(started).hint})`), true, waited?.text);
 });
 
 test("a Fleet query dispatch's row is the target session's, marked as a query", async () => {

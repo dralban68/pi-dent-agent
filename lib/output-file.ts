@@ -22,6 +22,30 @@ export function outputPathsFor(agentDir: string, taskId: string): { outputPath: 
   return { outputPath: join(agentDir, "output", `${safeName(taskId)}.log`) };
 }
 
+/** The full-output hint for a task (specs/search-tool.md#full-output). */
+export function fullOutputHint(taskId: string): string {
+  return `use SessionSearch with action: "get", address: "${taskId}", fullOutput: true`;
+}
+
+/** The full-output hint for a task, when the session offers `SessionSearch` now (specs/search-tool.md#full-output). */
+export function offeredHint(
+  session: { activeTools(): readonly string[] } | undefined,
+  taskId: string,
+): string | undefined {
+  let tools: readonly string[];
+  try {
+    tools = session?.activeTools() ?? [];
+    // ast-grep-ignore: no-catch-return-silently -- a session the host has ended has no active tools, and the path stays in the text
+  } catch {
+    return;
+  }
+  return tools.includes("SessionSearch") ? fullOutputHint(taskId) : undefined;
+}
+
+export function withHint(path: string, hint: string | undefined): string {
+  return hint === undefined ? path : `${path} (or ${hint})`;
+}
+
 const OUTPUT_LOG_NAME = /^[A-Za-z0-9._-]+\.log$/;
 
 // specs/script-tool.md#timeout-delivery

@@ -1786,6 +1786,7 @@ export class DispatchEngine {
         makeTaskTool({
           registry: () => childEngineOrThrow().registry,
           ledger: () => childLedger?.holder.ledger,
+          session: () => childHost,
         }),
         makePluginTool(this.liveCatalog),
         makeSessionTool({

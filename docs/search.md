@@ -11,9 +11,12 @@ Non-normative. How `SessionSearch` is built, why, and what it costs. The specs d
 | `lib/session-transcript.ts` | Parsing session files: entries, items, lineage, session trees, project members, addresses, order.                                           |
 | `lib/session-index.ts`      | The SQLite index `search-v3.sqlite` in the pi-dent directory (`PI_DENT_SEARCH_DB`): schema, catch-up, reads, prune.                         |
 | `lib/sqlite.ts`             | SQLite plumbing shared with the task ledger: database location, value guards, busy and corrupt error classification, single-number queries. |
-| `lib/search-tool.ts`        | Tool schema, validation, scope and session resolution, discovery and its cache, `get`, `sessions`.                                          |
+| `lib/search-tool.ts`        | Registration, scope and session resolution, discovery and its cache, `get`, `sessions`.                                                     |
 | `lib/search-eval.ts`        | `find`: covering, candidate sources, filters, matching, merge, stop item, hit lines.                                                        |
 | `lib/search-worker.ts`      | Worker thread for `regex: true`, so a catastrophic pattern is terminated instead of blocking the loop.                                      |
+| `lib/output/read.ts`        | Output files: the checked open, and one streamed pass that decodes, counts, cuts a page, and hands lines on.                                |
+| `lib/search/params.ts`      | The tool's schema, parameter descriptions, and validation.                                                                                  |
+| `lib/search/output.ts`      | `get` with `fullOutput`: the file's place, line matching, texts, `details`.                                                                 |
 
 `index.ts` registers the tool for the main session; `lib/engine.ts` offers it to a child when its
 tool cap names it, and runs the index prune after the retention sweep.
@@ -53,6 +56,19 @@ tool cap names it, and runs the index prune after the retention sweep.
 
 Every loop yields to the event loop at least every 40 ms and checks the budget and abort; none
 depends on the clock advancing to end.
+
+## A `get` with `fullOutput`
+
+[search-tool.md, full output](../specs/search-tool.md#full-output). One pass reads the file up to
+its size at open, 256 KiB at a time, through one streaming UTF-8 decoder. The size line needs the
+line count and the page line needs the length, so every page costs a whole pass; nothing is kept
+between calls. What is held is one chunk, the page, and with `query` a window of lines, each cut to
+its match text as it is collected, so one huge line costs no more than a short one. Matching uses
+the evaluator of `find`; after `limit` lines or the 5000 ms it stops, and the pass goes on to count.
+
+The path comes from the agent directory and the task ID only. The directories and the file are
+checked with `lstat`, the file is opened without following a link and without blocking, and the
+checks run again against the open handle, so a file swapped in between is refused.
 
 ## Testing
 

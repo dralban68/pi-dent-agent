@@ -11,7 +11,7 @@ import type { HostSession } from "./host.ts";
 import { isRegistryNotLiveError, type BashTaskRow } from "./registry.ts";
 import type { BashSettings } from "./settings.ts";
 export { readBashSettings, type BashSettings } from "./settings.ts";
-import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
+import { ensureOutputDir, offeredHint, outputPathsFor, withHint } from "./output-file.ts";
 import { renderCardCall } from "./tool-card.ts";
 import {
   codedTextError,
@@ -239,9 +239,11 @@ function headerLine(
   cut: number,
   bytes: number,
   path: string,
+  hint: string | undefined,
 ): string {
   const omitted = total - shown;
-  const tail = `; full output: ${path}. Search it with rg or read it.]`;
+  const search = hint === undefined ? "" : `, or ${hint}`;
+  const tail = `; full output: ${path}. Search it with rg or read it${search}.]`;
   const cutNote = `long lines cut to their last ${LINE_CHARACTERS} characters`;
   if (omitted === 0) {
     const noun = total === 1 ? "line" : "lines";
@@ -305,7 +307,7 @@ export class CapturedOutput {
     return this.complete + (this.current.count === 0 ? 0 : 1);
   }
 
-  excerpt(outputPath?: string): { text: string; truncated: boolean } {
+  excerpt(outputPath?: string, hint?: string): { text: string; truncated: boolean } {
     const total = this.lineCount();
     const candidates = [...this.last, ...(this.current.count === 0 ? [] : [this.current])];
     // Tail (specs/bash-tool.md#output-capture): the last lines, within the line bound and the character budget.
@@ -324,7 +326,7 @@ export class CapturedOutput {
     const truncated = omitted > 0 || cut > 0;
     const header =
       truncated && outputPath !== undefined
-        ? `${headerLine(total, lines.length, cut, this.received, outputPath)}\n`
+        ? `${headerLine(total, lines.length, cut, this.received, outputPath, hint)}\n`
         : "";
     const body = lines
       .map((line) => {
@@ -656,8 +658,9 @@ export function formatBashOutcome(
   timeoutMs: number | undefined,
   command: string,
   browserKill = false,
+  hint?: string,
 ): FormattedBash {
-  const excerpt = output.excerpt(outputPath);
+  const excerpt = output.excerpt(outputPath, hint);
   const parts: string[] = [];
   if (excerpt.text !== "") parts.push(excerpt.text);
   if (isFileRedirected(command)) parts.push(REDIRECT_NOTICE);
@@ -834,6 +837,7 @@ export function makeBashTool(deps: BashToolDeps) {
           timeoutMs,
           params.command,
           row.browserKill,
+          offeredHint(host, row.taskId),
         );
         settleRunRow(registry, row, taskStatusOf(outcome), formatted.body, outputPath);
         return formatted;
@@ -852,7 +856,7 @@ export function makeBashTool(deps: BashToolDeps) {
         content: [
           {
             type: "text",
-            text: `Command started in background (taskId ${row.taskId}).\nOutput: ${outputPath}`,
+            text: `Command started in background (taskId ${row.taskId}).\nOutput: ${withHint(outputPath, offeredHint(host, row.taskId))}`,
           },
         ],
         details: {

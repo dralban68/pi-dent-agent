@@ -247,6 +247,7 @@ export interface Settings {
   address: string | undefined;
   offset: number;
   context: number;
+  fullOutput: boolean;
 }
 
 /** How one session of a call is covered (specs/search-tool.md#coverage). */
@@ -2568,38 +2569,35 @@ async function evaluateWindow(
     if (entry.kind === "evaluate") texts.push(entry.item.matchText);
   }
   if (texts.length === 0) return { kind: "positions", positions: [], stopped: false };
+  return evaluateTexts(call, texts, literal, stop);
+}
+
+/** The positions of `texts`, as `evaluateWindow` reports them (specs/search-tool.md#evaluation). */
+export async function evaluateTexts(
+  call: Call,
+  texts: readonly string[],
+  literal: RegExp | undefined,
+  stop: () => boolean,
+): Promise<EvalWindowOutcome> {
   if (literal !== undefined) {
     const positions: Array<number | undefined> = [];
     for (const text of texts) {
       const started = nowMs();
       const match = literal.exec(text);
-      if (nowMs() - started >= ITEM_LIMIT_MS) {
-        positions.push(undefined);
-        continue;
-      }
-      positions.push(match === null ? -1 : match.index);
+      const late = nowMs() - started >= ITEM_LIMIT_MS;
+      positions.push(late ? undefined : (match?.index ?? -1));
     }
     return { kind: "positions", positions, stopped: false };
   }
   note(call, { phase: "evaluate" });
-  let evaluator = call.evaluator;
-  if (evaluator === undefined) {
-    const query = call.query;
-    if (query === undefined) return { kind: "positions", positions: [], stopped: false };
-    const make = call.makeEvaluator;
-    evaluator =
-      make === undefined
-        ? new RegexEvaluator(query.pattern, query.flags)
-        : make(query.pattern, query.flags);
-    call.evaluator = evaluator;
-  }
-  const outcome = await evaluator.evaluate(texts, stop);
+  const query = call.query;
+  if (query === undefined) return { kind: "positions", positions: [], stopped: false };
+  const { pattern, flags } = query;
+  call.evaluator ??= call.makeEvaluator?.(pattern, flags) ?? new RegexEvaluator(pattern, flags);
+  const outcome = await call.evaluator.evaluate(texts, stop);
   if (outcome.kind === "failed") return outcome;
-  return {
-    kind: "positions",
-    positions: outcome.positions,
-    stopped: outcome.kind === "stopped",
-  };
+  const stopped = outcome.kind === "stopped";
+  return { kind: "positions", positions: outcome.positions, stopped };
 }
 
 /** The query of a `find` call, with the trigrams its narrowing may use (specs/search-tool.md#evaluation). */

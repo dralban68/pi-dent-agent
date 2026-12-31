@@ -16,7 +16,7 @@ import {
   ExtensionRunner,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
-import { effectiveToolCap } from "../../lib/engine.ts";
+import { effectiveToolCap, type ToolResult } from "../../lib/engine.ts";
 import { sessionNotes } from "../../lib/agent/session-notes.ts";
 import { makeSearchTool, searchRuntime } from "../../lib/search-tool.ts";
 import { openSessionIndex } from "../../lib/session-index.ts";
@@ -42,7 +42,12 @@ type Handler = (event?: unknown, ctx?: unknown) => unknown;
 interface StubPi {
   pi: ExtensionAPI;
   handlers: Map<string, Handler[]>;
-  tools: { name: string; label?: string; parameters?: unknown }[];
+  tools: {
+    name: string;
+    label?: string;
+    parameters?: unknown;
+    execute?: (id: string, params: unknown, ...rest: undefined[]) => Promise<ToolResult>;
+  }[];
 }
 
 function makeStubPi(): StubPi {
@@ -182,6 +187,7 @@ test("SessionSearch is registered for the main session with its label and parame
       "address",
       "offset",
       "context",
+      "fullOutput",
     ]) {
       assert.equal(field in properties, true, field);
     }
@@ -301,6 +307,42 @@ test("the index prune runs after the retention sweep", async () => {
     }
     // The prune deletes no file.
     assert.equal(existsSync(db), true);
+  } finally {
+    sandbox.restore();
+  }
+});
+
+// specs/search-tool.md#full-output
+test("the main session's Bash and Task texts name SessionSearch, which returns the output", async () => {
+  const sandbox = makeSandbox();
+  try {
+    const stub = makeStubPi();
+    stub.pi.getActiveTools = () => ["Bash", "Task", "SessionSearch"];
+    await factory(stub.pi);
+    const ctx = makeCtx(sandbox.project, join(sandbox.project, "main.jsonl"));
+    for (const handler of stub.handlers.get("session_start") ?? []) {
+      await handler({ reason: "startup" }, ctx);
+    }
+    const run = async (name: string, params: Record<string, unknown>): Promise<ToolResult> => {
+      const tool = must(stub.tools.find((one) => one.name === name));
+      return must(tool.execute)("c1", params, undefined, undefined, ctx as never);
+    };
+    const textOf = (result: ToolResult): string =>
+      result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+    const cut = await run("Bash", { command: "seq 1 300" });
+    const address = String(cut.details.taskId);
+    const hint = `use SessionSearch with action: "get", address: "${address}", fullOutput: true`;
+    assert.equal(textOf(cut).includes(`, or ${hint}.]`), true, textOf(cut));
+    const full = await run("SessionSearch", { action: "get", address, fullOutput: true });
+    assert.match(textOf(full), /· 300 lines ·/);
+    const started = await run("Bash", { command: "echo hi", background: true });
+    const taskId = String(started.details.taskId);
+    const waited = await run("Task", { action: "wait", taskId });
+    assert.equal(
+      textOf(waited).endsWith(`(or ${hint.replace(address, taskId)})`),
+      true,
+      textOf(waited),
+    );
   } finally {
     sandbox.restore();
   }

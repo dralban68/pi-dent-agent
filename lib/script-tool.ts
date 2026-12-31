@@ -6,7 +6,7 @@ import { defineTool, type ExtensionToolContext } from "@earendil-works/pi-coding
 import type { ToolResult } from "./engine.ts";
 import { isRegistryNotLiveError, type ScriptTaskRow } from "./registry.ts";
 import { hostPackages, scriptImports } from "./bundled.ts";
-import { ensureOutputDir, outputPathsFor } from "./output-file.ts";
+import { ensureOutputDir, offeredHint, outputPathsFor, withHint } from "./output-file.ts";
 import { type LivePluginCatalog, resolvePluginScriptPath } from "./plugins.ts";
 import { runScript, type ScriptRunHandle, type ScriptRunResult } from "./script-runner.ts";
 import { withScriptPluginCall } from "./fleet-plugin.ts";
@@ -201,7 +201,7 @@ function buildBody(opts: {
   browserKill?: boolean | undefined;
   /** The full JSON of a clipped return value; only the output file carries it (specs/script-tool.md#result-contract). */
   returnJson?: string | undefined;
-  /** The output file path, when the body names the full return value (specs/script-tool.md#result-contract). */
+  /** The output file path and its hint, when the body names the full return value (specs/script-tool.md#result-contract). */
   fullValuePath?: string | undefined;
   /** The `--- tool calls` block's line, when the run made nested calls (specs/script-tool.md#result-contract). */
   toolCallsLine?: string | undefined;
@@ -252,6 +252,7 @@ function formatResult(
   outputPath: string,
   toolCalls: { count: number; logPath: string; createdLogPath: string | undefined; taskId: string },
   browserKill = false,
+  hint?: string,
 ): {
   text: string;
   details: Record<string, unknown>;
@@ -298,7 +299,7 @@ function formatResult(
     durationMs: result.durationMs,
     renderJson,
     browserKill,
-    fullValuePath: returnJson === undefined ? undefined : outputPath,
+    fullValuePath: returnJson === undefined ? undefined : withHint(outputPath, hint),
     toolCallsLine,
   });
   const details: Record<string, unknown> = {
@@ -582,7 +583,13 @@ export function makeScriptTool(deps: ScriptToolDeps) {
           flushProgress();
         };
         const settleRun = (result: ScriptRunResult) => {
-          const formatted = formatResult(result, outputPath, toolCallsOf(), row.browserKill);
+          const formatted = formatResult(
+            result,
+            outputPath,
+            toolCallsOf(),
+            row.browserKill,
+            offeredHint(host, row.taskId),
+          );
           emitThrown(formatted.thrown);
           appendOutput(formatted.suffix);
           settleRunRow(registry, row, settleStatus(result.exitReason), formatted.text, outputPath);

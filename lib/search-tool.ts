@@ -4,7 +4,8 @@
  * neighbours, and `sessions` lists sessions. The session tree, the project, the
  * item address, and transcript order are owned by specs/session-transcript.md;
  * the index the tool answers from and its failures by specs/session-index.md; the
- * covering, ordering, matching, and evaluation engine by `lib/search-eval.ts`.
+ * covering, ordering, matching, and evaluation engine by `lib/search-eval.ts`; the
+ * parameters by `lib/search/params.ts`; a `get` with `fullOutput` by `lib/search/output.ts`.
  *
  * Everything host-specific is a parameter — the invoking session's file and agent
  * directory, whether it is a main session, the index path, the clock, and the
@@ -16,12 +17,10 @@
 
 import { statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { StringEnum } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import { Type, type Static, type TSchema } from "typebox";
 import type { ToolResult } from "./engine.ts";
-import { localStamp, parseDateTime } from "./schedule-time.ts";
+import { localStamp } from "./schedule-time.ts";
 import {
   compareParts,
   formatItemAddress,
@@ -45,7 +44,16 @@ import {
   type IndexItemRow,
   type SessionIndex,
 } from "./session-index.ts";
-import { errorMessage, isPlainObject } from "./util.ts";
+import { GET_LIMIT, fullOutput, pageLines } from "./search/output.ts";
+import {
+  SEARCH_ACTIONS,
+  TASK_ID,
+  checkCall,
+  memberOf,
+  searchParameterSchema,
+  type SearchToolParams,
+} from "./search/params.ts";
+import { isPlainObject, safeName } from "./util.ts";
 import {
   abortedResult,
   addressOf,
@@ -81,7 +89,6 @@ import {
   type HitLineParts,
   type LoweredStepLimits,
   type Reached,
-  type SearchAction,
   type SearchHost,
   type SearchProgress,
   type SearchScope,
@@ -101,50 +108,19 @@ const COVERING_MS = 3000;
 /** The `find` time budget from the call's start, in milliseconds (specs/search-tool.md#evaluation). */
 const BUDGET_MS = 5000;
 
-/** The default `get` limit, in characters (specs/search-tool.md#parameter-schema). */
-const GET_LIMIT = 10000;
-
 /** The default `sessions` limit (specs/search-tool.md#parameter-schema). */
 const SESSIONS_LIMIT = 50;
-
-/** The longest admitted `query`, in characters (specs/search-tool.md#validation, check 3). */
-const QUERY_MAX = 1000;
 
 const PREVIEW_CHUNK_BYTES = 262144;
 
 /** The number of a session file's first lines a preview reads (specs/search-tool.md#sessions). */
 const PREVIEW_LINES = 50;
 
-/** An age: one to nine decimal digits and one of `s,m,h,d` (specs/search-tool.md#candidates). */
-const AGE = /^([0-9]{1,9})([smhd])$/;
-
-/** The `action` values (specs/search-tool.md#parameter-schema). */
-const SEARCH_ACTIONS = ["find", "get", "sessions"] as const;
-
-/** The `scope` values (specs/search-tool.md#parameter-schema). */
-const SEARCH_SCOPES = ["session", "tree", "project", "project-trees"] as const;
-
-/** The `order` values (specs/search-tool.md#parameter-schema). */
-const SEARCH_ORDERS = ["newest", "oldest"] as const;
-
-/** The item kinds, in the order of specs/session-transcript.md#transcript-items. */
-const SEARCH_ITEM_KINDS = [
-  "user",
-  "system",
-  "assistant",
-  "thinking",
-  "tool_call",
-  "tool_result",
-  "injected",
-  "summary",
-  "error",
-] as const;
-
 // specs/search-tool.md#model-texts: model-facing texts, verbatim
 
 /** The tool's `description` (specs/search-tool.md#model-texts). */
 const SEARCH_DESCRIPTION =
-  "Look back into session transcripts: this session, the agents it dispatched, and the project's earlier sessions. Use it before asking the user, guessing, or redoing work whenever the answer may already be in a transcript: what was decided, tried, run, or returned, in this session or an earlier one. find searches messages, tool calls, and tool results and returns compact hits, each starting with an address; get returns one item's full text by its address; sessions lists sessions. find searches this session only unless scope widens it: scope project reaches the project's earlier sessions, from a main session only.";
+  "Look back into session transcripts: this session, the agents it dispatched, and the project's earlier sessions. Use it before asking the user, guessing, or redoing work whenever the answer may already be in a transcript: what was decided, tried, run, or returned, in this session or an earlier one. find searches messages, tool calls, and tool results and returns compact hits, each starting with an address; get returns one item's full text by its address, or with fullOutput the full output of a Bash or Script call; sessions lists sessions. find searches this session only unless scope widens it: scope project reaches the project's earlier sessions, from a main session only.";
 
 /** The tool's `promptSnippet` (specs/search-tool.md#model-texts). */
 const SEARCH_PROMPT_SNIPPET =
@@ -156,78 +132,6 @@ const SEARCH_PROMPT_GUIDELINES: readonly string[] = [
   "Before re-running a command or asking again for something this session already produced, and after a summary replaced earlier turns, look it up with a bare `SessionSearch` `find`.",
   "Read session transcripts with `SessionSearch`, never with shell or file tools.",
 ];
-
-/** The `description` of each parameter, verbatim from specs/search-tool.md#model-texts. */
-const SEARCH_PARAMETER_DESCRIPTIONS = {
-  action:
-    "find: search and return hits with addresses. get: return one item's text by its address. sessions: list sessions.",
-  query:
-    "For find: the text to look for in an item's text, literal unless regex is true: a literal query matches as one phrase, so prefer one distinctive word or value. Omit it to list every item that passes the other filters.",
-  regex: "For find: true makes query an ECMAScript regular expression. Default false.",
-  caseSensitive: "For find: true matches letter case exactly. Default false.",
-  kinds:
-    "For find: the item kinds to search: user, system, assistant, thinking, tool_call, tool_result, injected, summary, error. Default: all.",
-  tool: "For find: a tool name; only that tool's calls and results match.",
-  isError:
-    "For find: true matches only tool results that are errors, false only those that are not.",
-  since:
-    "Lower time bound, inclusive: an RFC 3339 date-time with a time-zone offset, or an age such as 90s, 15m, 2h, or 7d. For sessions it bounds when the session was last written.",
-  until:
-    "Upper time bound, exclusive: an RFC 3339 date-time with a time-zone offset, or an age such as 90s, 15m, 2h, or 7d. For sessions it bounds when the session was last written.",
-  session:
-    "For find and sessions: the session to search or list: self (default), the task ID of an Agent or Script call of this session, a session key as shown before the colon of a hit address or at the start of a sessions line, or a session file path.",
-  scope:
-    "How far to reach: session (one session; default for find), tree (it and the agents and scripts beneath it; default for sessions), project (this main session and the other sessions of its project), project-trees (those and all their child sessions). sessions takes tree or project only.",
-  branches: "For find: true also searches the entries of abandoned branches. Default false.",
-  order: "For find: newest (default) or oldest hits first.",
-  after:
-    'For find: an item address to continue after. Copy it from the "More hits follow" or "SessionSearch stopped" line of the previous result.',
-  limit:
-    "find: the most hits to return, 1 to 100, default 20. get: the most characters of text, 1 to 50000, default 10000. sessions: the most sessions to list, 1 to 200, default 50.",
-  address:
-    "Required for get: the address that starts a hit line, such as self:1a2b3c4d or self:1a2b3c4d.0.",
-  offset:
-    'For get: the index of the first character to return, counting from 0. Copy it from the "cut: continue with offset" line to read on.',
-  context: "For get: how many neighbouring items to list before and after, 0 to 20. Default 0.",
-} as const;
-
-const DESCRIPTIONS = SEARCH_PARAMETER_DESCRIPTIONS;
-
-// specs/search-tool.md#parameter-schema: parameter schema
-
-const searchParameterSchema = Type.Object(
-  {
-    action: StringEnum(SEARCH_ACTIONS, { description: DESCRIPTIONS.action }),
-    query: optional(Type.String(), DESCRIPTIONS.query),
-    regex: optional(Type.Boolean(), DESCRIPTIONS.regex),
-    caseSensitive: optional(Type.Boolean(), DESCRIPTIONS.caseSensitive),
-    kinds: optional(Type.Array(StringEnum(SEARCH_ITEM_KINDS), { minItems: 1 }), DESCRIPTIONS.kinds),
-    tool: optional(Type.String(), DESCRIPTIONS.tool),
-    isError: optional(Type.Boolean(), DESCRIPTIONS.isError),
-    since: optional(Type.String(), DESCRIPTIONS.since),
-    until: optional(Type.String(), DESCRIPTIONS.until),
-    session: optional(Type.String(), DESCRIPTIONS.session),
-    scope: optional(StringEnum(SEARCH_SCOPES), DESCRIPTIONS.scope),
-    branches: optional(Type.Boolean(), DESCRIPTIONS.branches),
-    order: optional(StringEnum(SEARCH_ORDERS), DESCRIPTIONS.order),
-    after: optional(Type.String(), DESCRIPTIONS.after),
-    limit: optional(Type.Number(), DESCRIPTIONS.limit),
-    address: optional(Type.String(), DESCRIPTIONS.address),
-    offset: optional(Type.Number(), DESCRIPTIONS.offset),
-    context: optional(Type.Number(), DESCRIPTIONS.context),
-  },
-  { additionalProperties: false },
-);
-
-/**
- * One optional parameter of specs/search-tool.md#parameter-schema: `schema`, `null`, or absent,
- * with the parameter's description of specs/search-tool.md#model-texts.
- */
-function optional<T extends TSchema>(schema: T, description: string) {
-  return Type.Optional(Type.Union([schema, Type.Null()], { description }));
-}
-
-export type SearchToolParams = Static<typeof searchParameterSchema>;
 
 interface SearchInvocation extends SearchHost {
   params: SearchToolParams;
@@ -265,283 +169,6 @@ export interface SearchRuntime {
 export interface SearchToolDeps {
   runtime: SearchRuntime;
   host: (ctx: ExtensionToolContext | undefined) => SearchHost;
-}
-
-// specs/search-tool.md#validation: execution-time validation
-
-/** The parameter fields in the table order of specs/search-tool.md#parameter-schema, `action` excluded. */
-const FIELD_ORDER = [
-  "query",
-  "regex",
-  "caseSensitive",
-  "kinds",
-  "tool",
-  "isError",
-  "since",
-  "until",
-  "session",
-  "scope",
-  "branches",
-  "order",
-  "after",
-  "limit",
-  "address",
-  "offset",
-  "context",
-] as const;
-
-/** The fields each action accepts (specs/search-tool.md#parameter-schema). */
-const ACCEPTED_FIELDS: Readonly<Record<SearchAction, ReadonlySet<string>>> = {
-  find: new Set([
-    "query",
-    "regex",
-    "caseSensitive",
-    "kinds",
-    "tool",
-    "isError",
-    "since",
-    "until",
-    "session",
-    "scope",
-    "branches",
-    "order",
-    "after",
-    "limit",
-  ]),
-  get: new Set(["limit", "address", "offset", "context"]),
-  sessions: new Set(["since", "until", "session", "scope", "limit"]),
-};
-
-/** A field value that counts as present: neither absent nor `null` (specs/search-tool.md#parameter-schema). */
-function present(fields: Record<string, unknown>, name: string): unknown {
-  const value = fields[name];
-  return value === undefined || value === null ? undefined : value;
-}
-
-/** The member of `values` that `value` is, or undefined when it is none of them (specs/search-tool.md#parameter-schema). */
-function memberOf<T extends string>(values: readonly T[], value: unknown): T | undefined {
-  for (const member of values) {
-    if (member === value) return member;
-  }
-  return;
-}
-
-/** The instant a `since` or `until` value names, or undefined when it names none (specs/search-tool.md#candidates). */
-function instantOfValue(text: string, started: number): number | undefined {
-  const trimmed = text.trim();
-  const dateTime = parseDateTime(trimmed);
-  if (dateTime !== undefined) return dateTime;
-  const age = AGE.exec(trimmed);
-  if (age === null) return;
-  const digits = age[1];
-  const unit = age[2];
-  if (digits === undefined || unit === undefined) return;
-  const scale = unit === "s" ? 1 : unit === "m" ? 60 : unit === "h" ? 3600 : 86400;
-  return started - Number(digits) * scale * 1000;
-}
-
-/** The message of the error the pattern raises, or undefined when it is a valid regular expression (specs/search-tool.md#validation, check 5). */
-function regexProblem(pattern: string): string | undefined {
-  try {
-    new RegExp(pattern, "m");
-    return;
-  } catch (error) {
-    return errorMessage(error);
-  }
-}
-
-type Checked = { kind: "error"; message: string } | { kind: "ok"; settings: Settings };
-
-function invalid(message: string): Checked {
-  return { kind: "error", message };
-}
-
-/** The first failing check of specs/search-tool.md#validation, or the settings the call runs with. */
-// oxlint-disable-next-line max-lines-per-function -- accepted size debt: SessionSearch call validation
-function checkCall(
-  action: SearchAction,
-  fields: Record<string, unknown>,
-  started: number,
-): Checked {
-  const accepted = ACCEPTED_FIELDS[action];
-  for (const field of FIELD_ORDER) {
-    if (accepted.has(field)) continue;
-    if (present(fields, field) !== undefined) {
-      return invalid(`${field} is not valid for action ${action}`);
-    }
-  }
-  const settings: Settings = {
-    query: undefined,
-    regex: false,
-    caseSensitive: false,
-    kinds: undefined,
-    tool: undefined,
-    isError: undefined,
-    since: undefined,
-    until: undefined,
-    session: undefined,
-    scope: action === "sessions" ? "tree" : "session",
-    branches: false,
-    order: "newest",
-    after: undefined,
-    limit: undefined,
-    address: undefined,
-    offset: 0,
-    context: 0,
-  };
-  // The checks run in the numbered order of specs/search-tool.md#validation, the first failure reported.
-  if (action === "find") {
-    const rawQuery = present(fields, "query");
-    if (rawQuery !== undefined) {
-      if (typeof rawQuery !== "string" || rawQuery === "") {
-        return invalid("query must be a non-empty string");
-      }
-      if (rawQuery.length > QUERY_MAX) return invalid("query must be at most 1000 characters");
-      settings.query = rawQuery;
-    }
-    settings.regex = present(fields, "regex") === true;
-    if (settings.regex) {
-      const pattern = settings.query;
-      if (pattern === undefined) return invalid("regex requires query");
-      const problem = regexProblem(pattern);
-      if (problem !== undefined) return invalid(`invalid regular expression: ${problem}`);
-    }
-    settings.caseSensitive = present(fields, "caseSensitive") === true;
-    const kinds = present(fields, "kinds");
-    if (Array.isArray(kinds)) {
-      const names: string[] = [];
-      for (const kind of kinds) {
-        if (typeof kind === "string") names.push(kind);
-      }
-      settings.kinds = names;
-    }
-    const rawTool = present(fields, "tool");
-    if (rawTool !== undefined) {
-      if (typeof rawTool !== "string" || rawTool.trim() === "") {
-        return invalid("tool must be a non-empty string");
-      }
-      settings.tool = rawTool.trim();
-    }
-    const rawIsError = present(fields, "isError");
-    if (typeof rawIsError === "boolean") settings.isError = rawIsError;
-    settings.branches = present(fields, "branches") === true;
-    const rawOrder = present(fields, "order");
-    if (rawOrder !== undefined) {
-      const order = memberOf(SEARCH_ORDERS, rawOrder);
-      if (order === undefined) return invalid("order must be newest or oldest");
-      settings.order = order;
-    }
-  }
-
-  // specs/search-tool.md#validation: checks 7 to 9.
-  for (const name of ["since", "until"] as const) {
-    const raw = present(fields, name);
-    if (raw === undefined) continue;
-    const instant = typeof raw === "string" ? instantOfValue(raw, started) : undefined;
-    if (instant === undefined) {
-      return invalid(
-        `${name} must be an RFC 3339 date-time with a time-zone offset or an age such as 90s, 15m, 2h, or 7d`,
-      );
-    }
-    settings[name] = instant;
-  }
-  if (settings.since !== undefined && settings.until !== undefined) {
-    if (settings.since >= settings.until) return invalid("since must be earlier than until");
-  }
-
-  // specs/search-tool.md#validation: checks 10 and 11.
-  if (action === "find" || action === "sessions") {
-    const rawSession = present(fields, "session");
-    if (typeof rawSession === "string" && rawSession.trim() !== "") {
-      settings.session = rawSession.trim();
-    }
-    const rawScope = present(fields, "scope");
-    if (rawScope !== undefined) {
-      const scope = memberOf(SEARCH_SCOPES, rawScope);
-      if (scope === undefined) {
-        return invalid("scope must be one of session, tree, project, or project-trees");
-      }
-      settings.scope = scope;
-    }
-    if (
-      action === "sessions" &&
-      (settings.scope === "session" || settings.scope === "project-trees")
-    ) {
-      return invalid("scope must be tree or project for action sessions");
-    }
-    if (
-      (settings.scope === "project" || settings.scope === "project-trees") &&
-      settings.session !== undefined
-    ) {
-      return invalid(`session is not valid with scope ${settings.scope}`);
-    }
-  }
-
-  // specs/search-tool.md#validation: checks 12 and 13.
-  if (action === "find") {
-    const rawAfter = present(fields, "after");
-    if (rawAfter !== undefined) {
-      if (typeof rawAfter !== "string" || parseItemAddress(rawAfter.trim()) === undefined) {
-        return invalid("after must be an item address such as self:1a2b3c4d or self:1a2b3c4d.0");
-      }
-      settings.after = rawAfter.trim();
-    }
-    const limit = limitOf(fields, 1, 100);
-    if (limit.kind === "error") return invalid(limit.message);
-    settings.limit = limit.limit;
-  }
-  // specs/search-tool.md#validation: check 14.
-  if (action === "sessions") {
-    const limit = limitOf(fields, 1, 200);
-    if (limit.kind === "error") return invalid(limit.message);
-    settings.limit = limit.limit;
-  }
-  // specs/search-tool.md#validation: checks 15 to 18.
-  if (action === "get") {
-    const rawAddress = present(fields, "address");
-    if (typeof rawAddress !== "string" || parseItemAddress(rawAddress.trim()) === undefined) {
-      return invalid("address must be an item address such as self:1a2b3c4d or self:1a2b3c4d.0");
-    }
-    settings.address = rawAddress.trim();
-    const rawOffset = present(fields, "offset");
-    if (rawOffset !== undefined) {
-      if (typeof rawOffset !== "number" || !Number.isInteger(rawOffset) || rawOffset < 0) {
-        return invalid("offset must be a non-negative integer");
-      }
-      settings.offset = rawOffset;
-    }
-    const limit = limitOf(fields, 1, 50000);
-    if (limit.kind === "error") return invalid(limit.message);
-    settings.limit = limit.limit;
-    const rawContext = present(fields, "context");
-    if (rawContext !== undefined) {
-      if (!isIntegerBetween(rawContext, 0, 20)) {
-        return invalid("context must be an integer from 0 to 20");
-      }
-      settings.context = rawContext;
-    }
-  }
-  return { kind: "ok", settings };
-}
-
-/** The `limit` one action admits, or the error text of one outside its bounds (specs/search-tool.md#validation, checks 13, 14, and 17). */
-function limitOf(
-  fields: Record<string, unknown>,
-  low: number,
-  high: number,
-): { kind: "error"; message: string } | { kind: "ok"; limit: number | undefined } {
-  const raw = present(fields, "limit");
-  if (raw === undefined) return { kind: "ok", limit: undefined };
-  if (!isIntegerBetween(raw, low, high)) {
-    return { kind: "error", message: `limit must be an integer from ${low} to ${high}` };
-  }
-  return { kind: "ok", limit: raw };
-}
-
-/** True when `value` is a number for which `Number.isInteger` holds, between the bounds (specs/search-tool.md#validation). */
-function isIntegerBetween(value: unknown, low: number, high: number): value is number {
-  if (typeof value !== "number" || !Number.isInteger(value)) return false;
-  return value >= low && value <= high;
 }
 
 // specs/search-tool.md#reach: reach and session resolution
@@ -1396,11 +1023,7 @@ function getResult(call: Call, addressed: Addressed): ToolResult {
   ];
   if (item.kind === "tool_call") lines.push(`result: ${addressed.paired ?? "(none)"}`);
   if (item.kind === "tool_result") lines.push(`call: ${addressed.paired ?? "(none)"}`);
-  lines.push(`--- text ${offset}..${end} of ${item.length} ---`);
-  if (end > offset) lines.push(item.text.slice(offset, end));
-  lines.push(
-    end === item.length ? "--- end of text ---" : `--- cut: continue with offset ${end} ---`,
-  );
+  lines.push(...pageLines(item.text.slice(offset, end), offset, item.length));
   if (addressed.before.length > 0) {
     lines.push("Before:");
     for (const neighbour of addressed.before) {
@@ -1437,7 +1060,11 @@ function coverLost(cover: Cover): boolean {
   return cover.state === "lost";
 }
 
-async function getAction(call: Call, settings: Settings): Promise<ToolResult> {
+/** The item a `get` call's address names, with its session, or the result that replaces it (specs/search-tool.md#get). */
+async function lookUp(
+  call: Call,
+  settings: Settings,
+): Promise<{ addressed: Addressed; session: Reached } | ToolResult> {
   const addressText = settings.address ?? "";
   const address = parseItemAddress(addressText);
   if (address === undefined) {
@@ -1484,7 +1111,33 @@ async function getAction(call: Call, settings: Settings): Promise<ToolResult> {
     addressed = addressedFromRead(call, cover, address);
   }
   if (addressed === undefined) return textError(`no item ${addressText}`);
+  return { addressed, session };
+}
+
+/** The agent directory of the session that ran the tasks of `session`'s items (specs/search-tool.md#full-output). */
+function taskDirectoryOf(call: Call, session: Reached): string {
+  if (session.key === "self") return call.host.agentDirectory;
+  const id = session.header?.sessionId;
+  const toolLog = id !== undefined && basename(session.path) === `script-${safeName(id)}.jsonl`;
+  return toolLog ? dirname(session.path) : agentsDirOf(session.path);
+}
+
+async function getAction(call: Call, settings: Settings): Promise<ToolResult> {
+  const found = await lookUp(call, settings);
+  if (!("addressed" in found)) return found;
+  const { addressed, session } = found;
   const item = addressed.item;
+  if (settings.fullOutput) {
+    const address = settings.address ?? "";
+    if (item.kind !== "tool_result") {
+      return textError(`fullOutput needs a tool_result item: ${address} is a ${item.kind} item`);
+    }
+    const taskId = item.taskId;
+    if (taskId === undefined || !TASK_ID.test(taskId)) {
+      return textError(`${address} records no task, so it has no output file`);
+    }
+    return fullOutput(call, { address, taskId, agentDirectory: taskDirectoryOf(call, session) });
+  }
   if (settings.offset > item.length) {
     return textError(
       `offset ${settings.offset} is past the end of the text (${item.length} characters)`,
@@ -1688,6 +1341,11 @@ export function searchRuntime(options: SearchRuntimeOptions): SearchRuntime {
       limits,
     };
     note(call, { phase: "start" });
+    const address = checked.settings.address ?? "";
+    if (checked.settings.fullOutput && TASK_ID.test(address)) {
+      const agentDirectory = invocation.agentDirectory;
+      return fullOutput(call, { address, taskId: address, agentDirectory });
+    }
     if (action !== "sessions") {
       const opened = openSessionIndex({
         path: call.indexPath,

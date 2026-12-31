@@ -883,7 +883,11 @@ export default function (pi: ExtensionAPI) {
     },
   });
   registerOwnedTool(
-    makeTaskTool({ registry: () => engine.registry, ledger: () => ledgerHolder.ledger }),
+    makeTaskTool({
+      registry: () => engine.registry,
+      ledger: () => ledgerHolder.ledger,
+      session: () => currentHost,
+    }),
   );
   registerOwnedTool(makePluginTool(liveCatalog));
   registerOwnedTool(
