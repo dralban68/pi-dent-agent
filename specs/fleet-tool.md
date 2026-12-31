@@ -240,7 +240,7 @@ included, or a child session of the invoking session — executed by a dispatch 
   contain this text:
 
   ```text
-  `query` one: a new child session started in the target's folder, with read-only file tools, answers once, and the reply arrives later as a message here. It does not see the target's conversation, so ask it about files, not about what the target did or decided: `send` reaches the target itself;
+  `query` one: a new child session started in the target's folder, with read-only file tools, answers once, and the reply arrives later as a message here (in an agent session, the call waits and returns it). The child does not see the target's conversation, so ask it about files, not about what the target did or decided: `send` reaches the target itself;
   ```
 
 - Delivered queries run concurrently, without a per-target limit. A query is delivered and run

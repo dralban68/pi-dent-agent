@@ -179,7 +179,7 @@ export function makeFleetTool(deps: FleetToolDeps) {
     label: "Fleet",
     renderShell: "self",
     description:
-      "Coordinate with the other sessions on this machine and the agents you spawned: `list` sessions and their recent activity; `send` a message to one, several, or all (`followUp` waits until the target is idle, `steer` enters its running turn); `query` one: a new child session started in the target's folder, with read-only file tools, answers once, and the reply arrives later as a message here. It does not see the target's conversation, so ask it about files, not about what the target did or decided: `send` reaches the target itself; `status` reports delivery of a message you sent.",
+      "Coordinate with the other sessions on this machine and the agents you spawned: `list` sessions and their recent activity; `send` a message to one, several, or all (`followUp` waits until the target is idle, `steer` enters its running turn); `query` one: a new child session started in the target's folder, with read-only file tools, answers once, and the reply arrives later as a message here (in an agent session, the call waits and returns it). The child does not see the target's conversation, so ask it about files, not about what the target did or decided: `send` reaches the target itself; `status` reports delivery of a message you sent.",
     ...fleetPromptTexts(),
     parameters: fleetParameterSchema,
     // oxlint-disable-next-line max-lines-per-function -- accepted size debt: Fleet tool execute
