@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { readdirSync } from "node:fs";
+import { mkdirSync, truncateSync, writeFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   cleanupRoots,
@@ -11,10 +11,12 @@ import {
   hitAddresses,
   largestHold,
   many,
+  ownSessionDir,
   seed,
   testClock,
   userLine,
   writeSession,
+  type Outcome,
 } from "../test/search-tool/support.ts";
 import type { SearchHost } from "../lib/search-tool.ts";
 
@@ -24,7 +26,11 @@ import type { SearchHost } from "../lib/search-tool.ts";
  * measured. The behaviour on the same paths is in test/search-tool/.
  */
 
-after(cleanupRoots);
+const restoreEnv = ownSessionDir();
+after(() => {
+  restoreEnv();
+  cleanupRoots();
+});
 
 // specs/search-tool.md#abort: no 250 ms without yielding.
 test("discovery and a sparse filter scan do not hold the event loop for 250 ms", async (t) => {
@@ -175,4 +181,67 @@ test("a filter no item passes ends unstopped and yields to the event loop", asyn
   });
   t.diagnostic(`largest event-loop hold: ${gap} ms (bound 250 ms)`);
   assert.ok(gap < 250, `the event loop was held for ${gap} ms`);
+});
+
+/** A session with the output `text` of one task, and a `get` of that output aborted after `abortAfter` ms. */
+function output(text: string) {
+  const made = fixture("search-tool-output-");
+  mkdirSync(join(made.agentDir, "output"));
+  const log = join(made.agentDir, "output", "1a2b3c4d.log");
+  writeFileSync(log, text);
+  const h = harness({ db: made.db });
+  const host = { sessionFile: undefined, agentDirectory: made.agentDir, main: true };
+  const measure = async (params: Record<string, unknown>, abortAfter?: number) => {
+    const controller = new AbortController();
+    const target = { action: "get", address: "1a2b3c4d", fullOutput: true };
+    let outcome: Outcome | undefined;
+    let abortedAt: number | undefined;
+    let elapsed = 0;
+    const hold = await largestHold(async () => {
+      const timer =
+        abortAfter === undefined
+          ? undefined
+          : setTimeout(() => {
+              abortedAt = Date.now();
+              controller.abort();
+            }, abortAfter);
+      outcome = await h.call(host, { ...target, ...params }, controller.signal);
+      elapsed = Date.now() - (abortedAt ?? Date.now());
+      clearTimeout(timer);
+    });
+    assert.ok(outcome !== undefined);
+    assert.equal(abortedAt !== undefined, abortAfter !== undefined, "the call ended too early");
+    return { outcome, hold, elapsed };
+  };
+  return { log, measure };
+}
+
+// specs/search-tool.md#abort: a long read of an output file ends within 1000 ms of an abort and yields every 250 ms.
+test("an abort ends the read of a 4 GB output, which holds the event loop only briefly", async (t) => {
+  const made = output("");
+  truncateSync(made.log, 4_000_000_000);
+  for (const params of [{}, { query: "needle" }]) {
+    const { outcome, hold, elapsed } = await made.measure(params, 100);
+    t.diagnostic(
+      `abort observed after ${elapsed} ms (bound 1000 ms), largest hold ${hold} ms (250)`,
+    );
+    assert.equal(outcome.text, "SessionSearch aborted");
+    assert.equal(elapsed < 1000, true, `the abort took ${elapsed} ms`);
+    assert.equal(hold < 250, true, `the event loop was held for ${hold} ms`);
+  }
+});
+
+// specs/search-tool.md#abort and specs/search-tool.md#evaluation: one line that a pattern never decides.
+test("a pattern that backtracks without end costs one output line, not the event loop", async (t) => {
+  const made = output(`${"a".repeat(64)}!\naaa\n`);
+  const params = { query: "^(a+)+$", regex: true };
+  const whole = await made.measure(params);
+  t.diagnostic(`took ${whole.outcome.elapsed} ms, largest hold ${whole.hold} ms (bound 250 ms)`);
+  assert.equal(whole.outcome.details.unmatched, 1);
+  assert.match(whole.outcome.text, /^line 2 · /m);
+  assert.equal(whole.hold < 250, true, `the event loop was held for ${whole.hold} ms`);
+  const aborted = await made.measure(params, 200);
+  t.diagnostic(`abort observed after ${aborted.elapsed} ms (bound 1000 ms)`);
+  assert.equal(aborted.outcome.text, "SessionSearch aborted");
+  assert.equal(aborted.elapsed < 1000, true, `the abort took ${aborted.elapsed} ms`);
 });

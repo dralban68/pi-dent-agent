@@ -159,6 +159,35 @@ test("Task read names SessionSearch on a bash and a script row of this session o
   );
 });
 
+test("a stored Bash header names SessionSearch in a preview only where the Full output line would", async () => {
+  const tools = [...OFFERED];
+  const fixture = session(tools);
+  const search = must(tools.pop());
+  const stored = async (offered: boolean): Promise<TaskRow> => {
+    if (offered) tools.push(search);
+    const result = await callBash(fixture, { command: "seq 1 300", background: true });
+    const row = must(fixture.registry.get(idAndPath(result).taskId));
+    await waitUntil(() => row.status !== "running", 10000, "the command's end");
+    if (offered) tools.pop();
+    assert.equal(must(row.result).includes(hintOf(row.taskId)), offered);
+    return row;
+  };
+  for (const row of [await stored(true), await stored(false)]) {
+    const header = `[Lines 1–250 of 300 not shown; full output: ${must(row.resultPath)}. Search it with rg or read it`;
+    const first = async (): Promise<string> => {
+      const text = await readTask(fixture, row.taskId);
+      assert.equal(text.includes("Full output: "), false, text);
+      return must(text.split("\n")[0]);
+    };
+    assert.equal(await first(), `${header}.]`);
+    tools.push(search);
+    assert.equal(await first(), `${header}, or ${hintOf(row.taskId)}.]`);
+    Object.defineProperty(row, "orphan", { value: true });
+    assert.equal(await first(), `${header}.]`);
+    tools.pop();
+  }
+});
+
 test("a session without SessionSearch, or one that has ended, gets the path alone", async () => {
   const ended = makeFixture({
     host: {

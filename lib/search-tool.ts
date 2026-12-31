@@ -1118,7 +1118,9 @@ async function lookUp(
 function taskDirectoryOf(call: Call, session: Reached): string {
   if (session.key === "self") return call.host.agentDirectory;
   const id = session.header?.sessionId;
-  const toolLog = id !== undefined && basename(session.path) === `script-${safeName(id)}.jsonl`;
+  const belowRoot = session.stems.length > 0;
+  const toolLog =
+    belowRoot && id !== undefined && basename(session.path) === `script-${safeName(id)}.jsonl`;
   return toolLog ? dirname(session.path) : agentsDirOf(session.path);
 }
 
@@ -1341,33 +1343,33 @@ export function searchRuntime(options: SearchRuntimeOptions): SearchRuntime {
       limits,
     };
     note(call, { phase: "start" });
-    const address = checked.settings.address ?? "";
-    if (checked.settings.fullOutput && TASK_ID.test(address)) {
-      const agentDirectory = invocation.agentDirectory;
-      return fullOutput(call, { address, taskId: address, agentDirectory });
-    }
-    if (action !== "sessions") {
-      const opened = openSessionIndex({
-        path: call.indexPath,
-        busyTimeoutMs: call.busyTimeoutMs,
-        probeByIdRows: limits.probeByIdRows,
-      });
-      if (opened.ok) call.index = opened.index;
-      else call.indexUnusable = opened.reason;
-    }
-    const forest = await discoverForest(call, false);
-    call.forest = forest;
-    const register = (continuation: CatchUpContinuation): void => {
-      continuations.add(continuation);
-      const settled = continuation.done.then((outcome) => {
-        continuations.delete(continuation);
-        running.delete(settled);
-        call.index?.close();
-        return outcome;
-      });
-      running.add(settled);
-    };
     try {
+      const address = checked.settings.address ?? "";
+      if (checked.settings.fullOutput && TASK_ID.test(address)) {
+        const agentDirectory = invocation.agentDirectory;
+        return await fullOutput(call, { address, taskId: address, agentDirectory });
+      }
+      if (action !== "sessions") {
+        const opened = openSessionIndex({
+          path: call.indexPath,
+          busyTimeoutMs: call.busyTimeoutMs,
+          probeByIdRows: limits.probeByIdRows,
+        });
+        if (opened.ok) call.index = opened.index;
+        else call.indexUnusable = opened.reason;
+      }
+      const forest = await discoverForest(call, false);
+      call.forest = forest;
+      const register = (continuation: CatchUpContinuation): void => {
+        continuations.add(continuation);
+        const settled = continuation.done.then((outcome) => {
+          continuations.delete(continuation);
+          running.delete(settled);
+          call.index?.close();
+          return outcome;
+        });
+        running.add(settled);
+      };
       if (isAborted(call)) return abortedResult();
       if (action === "sessions") return await sessionsAction(call, checked.settings);
       if (action === "get") return await getAction(call, checked.settings);

@@ -2,31 +2,30 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import {
   appendFileSync,
-  closeSync,
-  ftruncateSync,
   mkdirSync,
-  openSync,
   renameSync,
   rmSync,
   symlinkSync,
   truncateSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import fsPromises, { type FileHandle } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { dirname, join } from "node:path";
+import { after, mock, test } from "node:test";
 import { promisify } from "node:util";
 import { LineScanner, openOutput, outputText } from "../../lib/output/read.ts";
+import type { PatternEvaluator } from "../../lib/search-eval.ts";
 import type { SearchHost } from "../../lib/search-tool.ts";
 import {
-  START,
   assistantLine,
   cleanupRoots,
   fixture,
   harness,
   headerLine,
-  largestHold,
   messageLine,
   ownSessionDir,
+  testClock,
   toolCall,
   userLine,
   writeSession,
@@ -65,7 +64,10 @@ interface Project {
 }
 
 /** A main session whose item `r1` is the result of `TASK`, and its output file unless `null`. */
-function project(output: string | Uint8Array | null, clock?: Harness["clock"]): Project {
+function project(
+  output: string | Uint8Array | null,
+  options: Omit<Parameters<typeof harness>[0], "db"> = {},
+): Project {
   const made = fixture("search-tool-full-output-");
   writeSession(
     made.mainFile,
@@ -78,7 +80,7 @@ function project(output: string | Uint8Array | null, clock?: Harness["clock"]): 
   mkdirSync(outputDir);
   const log = join(outputDir, `${TASK}.log`);
   if (output !== null) writeFileSync(log, output);
-  const h = harness({ db: made.db, ...(clock === undefined ? {} : { clock }) });
+  const h = harness({ db: made.db, ...options });
   const host = { sessionFile: made.mainFile, agentDirectory: made.agentDir, main: true };
   return {
     h,
@@ -91,6 +93,30 @@ function project(output: string | Uint8Array | null, clock?: Harness["clock"]): 
     full: (params = {}, signal) =>
       h.call(host, { action: "get", address: TASK, fullOutput: true, ...params }, signal),
   };
+}
+
+/**
+ * The result of `run`, with `before` run just ahead of each open of an output file and `opened`
+ * just after it; every other file system call is the real one.
+ */
+async function aroundOpen<T>(
+  steps: { before?: () => void; opened?: (handle: FileHandle) => void },
+  run: () => Promise<T>,
+): Promise<T> {
+  const open = fsPromises.open;
+  const replaced = mock.method(fsPromises, "open", async (...args: Parameters<typeof open>) => {
+    steps.before?.();
+    const handle = await open(...args);
+    steps.opened?.(handle);
+    return handle;
+  });
+  syncBuiltinESMExports();
+  try {
+    return await run();
+  } finally {
+    replaced.mock.restore();
+    syncBuiltinESMExports();
+  }
 }
 
 /** The error text of a call that must be refused. */
@@ -269,40 +295,40 @@ test("a symbolic link at the file, output/, or the agent directory is refused", 
   assert.match(await refusal(dangling.full()), /is not a regular file$/);
 });
 
-test("a file swapped for a symbolic link while it is opened is never read through the link", async () => {
-  const made = project("mine\n");
-  const secret = join(made.root, "secret");
-  writeFileSync(secret, "secret\n");
-  const kept = join(made.root, "kept");
-  let linked = false;
-  const swap = (): void => {
-    if (linked) {
-      rmSync(made.log);
-      renameSync(kept, made.log);
-    } else {
-      renameSync(made.log, kept);
-      symlinkSync(secret, made.log);
-    }
-    linked = !linked;
-  };
-  let read = 0;
-  for (let round = 0; round < 300; round += 1) {
-    let going = true;
-    const spin = (): void => {
-      if (!going) return;
-      swap();
-      setImmediate(spin);
-    };
-    setTimeout(spin, round % 3);
-    const outcome = await made.full();
-    going = false;
-    assert.equal(outcome.text.includes("secret\n"), false, outcome.text);
-    if (!outcome.isError) {
-      read += 1;
-      assert.equal(outcome.lines[2], "mine");
+test("a file or directory replaced while the file is opened is never read", async () => {
+  const refused = `the output file of task ${TASK} was refused: `;
+  const failed = `cannot read the output file of task ${TASK}: `;
+  const replacedFile = `${failed}the file was replaced while it was opened`;
+  const notRegular = `${refused}LOG is not a regular file`;
+  const notDirectory = `${refused}DIR is not a directory`;
+  // What takes the place of what, and the error when it does so before and after the open.
+  const cases = [
+    { place: "log", by: "file", before: replacedFile, opened: replacedFile },
+    { place: "log", by: "link", before: `${failed}ELOOP`, opened: notRegular },
+    { place: "log", by: "fifo", before: notRegular, opened: notRegular },
+    { place: "outputDir", by: "directoryLink", before: notDirectory, opened: notDirectory },
+  ] as const;
+  for (const { place, by, ...expected } of cases) {
+    for (const step of ["before", "opened"] as const) {
+      const made = project("mine\n");
+      const other = join(made.root, "other");
+      mkdirSync(other);
+      const secret = join(other, `${TASK}.log`);
+      writeFileSync(secret, "secret\n");
+      const ready = join(made.root, "ready");
+      if (by === "file") writeFileSync(ready, "secret\n");
+      else if (by === "fifo") await promisify(execFile)("mkfifo", [ready]);
+      else symlinkSync(by === "link" ? secret : other, ready);
+      const replace = (): void => {
+        renameSync(made[place], join(made.root, "kept"));
+        renameSync(ready, made[place]);
+      };
+      const text = await refusal(aroundOpen({ [step]: replace }, () => made.full()));
+      const shown = text.replace(made.log, "LOG").replace(made.outputDir, "DIR");
+      assert.equal(shown.startsWith(expected[step]), true, `${by} ${step}: ${text}`);
+      assert.equal(text.includes("secret"), false, text);
     }
   }
-  assert.equal(read > 0, true, "some calls opened the file itself");
 });
 
 test("a FIFO and a directory in the file's place are refused without waiting", async () => {
@@ -316,7 +342,6 @@ test("a FIFO and a directory in the file's place are refused without waiting", a
       outcome.text,
       `the output file of task ${TASK} was refused: ${made.log} is not a regular file`,
     );
-    assert.equal(outcome.elapsed < 1000, true, `took ${outcome.elapsed} ms`);
   }
 });
 
@@ -341,6 +366,39 @@ test("the log of a child session and of a script's nested call is found from its
   for (const address of addresses) {
     const outcome = await made.full({ address });
     const text = address?.endsWith(":k1") === true ? "child" : "nested";
+    assert.equal(outcome.lines[2], text, outcome.text);
+  }
+});
+
+test("only a file below a root is a tool log, whatever a root's file is named", async () => {
+  const made = project(null);
+  const sessions = dirname(made.mainFile);
+  const nested = "eeee0001";
+  /** A session file and the output of `taskId`, named `text`, in the agent directory `agents`. */
+  const write = (file: string, id: string, taskId: string, agents: string, text: string): void => {
+    mkdirSync(join(agents, "output"), { recursive: true });
+    writeSession(file, headerLine(id), resultLine("r1", null, { taskId }));
+    writeFileSync(join(agents, "output", `${taskId}.log`), text);
+  };
+  // A project member with the name of a tool log, and a real tool log below it.
+  const member = join(sessions, "script-abcd1234.agents");
+  write(join(sessions, "script-abcd1234.jsonl"), "abcd1234", TASK, member, "member");
+  write(join(member, "script-dddd0001.jsonl"), "dddd0001", nested, member, "nested");
+  mkdirSync(join(sessions, "output"));
+  writeFileSync(join(sessions, "output", `${TASK}.log`), "not the member's");
+  assert.equal((await made.full({ address: "~abcd1234:r1" })).lines[2], "member");
+  assert.equal((await made.full({ address: "~abcd1234/script-dddd0001:r1" })).lines[2], "nested");
+  // The invoking session is a child itself: its tool logs lie below the root of its own tree.
+  const kidFile = join(made.agentDir, "kid-cccc0001.jsonl");
+  const kid = join(made.agentDir, "kid-cccc0001.agents");
+  write(kidFile, "kid-session-id-0002", TASK, kid, "kid");
+  write(join(kid, "script-ffff0001.jsonl"), "ffff0001", nested, kid, "kid's nested");
+  const host = { sessionFile: kidFile, agentDirectory: kid, main: false };
+  for (const [address, text] of [
+    ["self:r1", "kid"],
+    ["script-ffff0001:r1", "kid's nested"],
+  ]) {
+    const outcome = await made.h.call(host, { action: "get", address, fullOutput: true });
     assert.equal(outcome.lines[2], text, outcome.text);
   }
 });
@@ -496,68 +554,157 @@ test("a read sees the file as long as it was when opened, and a shorter one fail
   );
 });
 
-test("an abort ends a long read at once, and the read holds the event loop only briefly", async () => {
-  const made = project(null);
-  const fd = openSync(made.log, "w");
-  ftruncateSync(fd, 4_000_000_000);
-  closeSync(fd);
+test("an abort while the file is opened or read is the abort error, and the file is closed", async () => {
+  const run = async (
+    steps: (made: Project, abort: () => void) => Parameters<typeof aroundOpen>[0],
+  ): Promise<void> => {
+    const made = project("some output\n");
+    const controller = new AbortController();
+    const { before, opened } = steps(made, () => controller.abort());
+    let held: FileHandle | undefined;
+    const keep = (handle: FileHandle): void => {
+      held = handle;
+      opened?.(handle);
+    };
+    const around = { ...(before === undefined ? {} : { before }), opened: keep };
+    const outcome = await aroundOpen(around, () => made.full({}, controller.signal));
+    assert.equal(controller.signal.aborted, true);
+    assert.deepEqual([outcome.isError, outcome.text], [true, "SessionSearch aborted"]);
+    if (held !== undefined) assert.equal(held.fd, -1, "the file is closed");
+  };
+  // The file is gone, is replaced, is opened as it should be, and cannot be read.
+  await run((made, abort) => ({
+    before: () => {
+      abort();
+      rmSync(made.log);
+    },
+  }));
+  await run((made, abort) => ({
+    opened: () => {
+      abort();
+      renameSync(made.log, join(made.root, "kept"));
+      writeFileSync(made.log, "another\n");
+    },
+  }));
+  await run((_made, abort) => ({ opened: abort }));
+  await run((_made, abort) => ({
+    opened: (handle) => {
+      mock.method(handle, "read", async () => {
+        abort();
+        throw new Error("EIO: i/o error, read");
+      });
+    },
+  }));
+});
+
+test("an abort during a long read ends the call without reading the rest", async () => {
+  const made = project("x\n".repeat(500_000));
   for (const params of [{}, { query: "needle" }]) {
     const controller = new AbortController();
-    let aborted = 0;
-    let outcome: Outcome | undefined;
-    const hold = await largestHold(async () => {
-      setTimeout(() => {
-        aborted = Date.now();
+    let reads = 0;
+    const opened = (handle: FileHandle): void => {
+      const read = handle.read.bind(handle);
+      mock.method(handle, "read", (buffer: Buffer, at: number, length: number, from: number) => {
+        reads += 1;
         controller.abort();
-      }, 100);
-      outcome = await made.full(params, controller.signal);
-    });
-    assert.equal(outcome?.text, "SessionSearch aborted");
-    assert.equal(outcome.isError, true);
-    assert.equal(aborted > 0 && Date.now() - aborted < 1000, true);
-    assert.equal(hold < 250, true, `held the loop ${hold} ms`);
+        return read(buffer, at, length, from);
+      });
+    };
+    const outcome = await aroundOpen({ opened }, () => made.full(params, controller.signal));
+    assert.deepEqual([outcome.isError, outcome.text], [true, "SessionSearch aborted"]);
+    assert.equal(reads, 1, "nothing is read after the abort");
   }
 });
 
-const SLOW = `${"a".repeat(64)}!`;
+/** An evaluator that answers with `evaluate`, and what a call needs to use it. */
+function evaluating(evaluate: PatternEvaluator["evaluate"], close: () => void = () => {}) {
+  return { makeEvaluator: (): PatternEvaluator => ({ evaluate, close }) };
+}
 
-test("a pattern that backtracks without end costs one line, not the event loop", async () => {
-  const made = project(`${SLOW}\naaa\n`);
-  let outcome: Outcome | undefined;
-  const hold = await largestHold(async () => {
-    outcome = await made.full({ query: "^(a+)+$", regex: true });
-  });
-  assert.deepEqual(outcome?.lines.slice(1), [
+test("an abort while a line is evaluated ends the call", async () => {
+  const controller = new AbortController();
+  const made = project(
+    "aaa\n",
+    evaluating(async (texts, stop) => {
+      controller.abort();
+      if (stop()) return { kind: "stopped", positions: [] };
+      return { kind: "done", positions: texts.map(() => 0) };
+    }),
+  );
+  const outcome = await made.full({ query: "a+", regex: true }, controller.signal);
+  assert.deepEqual([outcome.isError, outcome.text], [true, "SessionSearch aborted"]);
+});
+
+test("a line whose evaluation the limit ended is reported, and the lines after it are searched", async () => {
+  const made = project(
+    "slow\naaa\n",
+    evaluating(async (texts) => ({
+      kind: "done",
+      positions: texts.map((text) => (text === "slow" ? undefined : 0)),
+    })),
+  );
+  const outcome = await made.full({ query: "a+", regex: true });
+  assert.deepEqual(outcome.lines.slice(1), [
     "1 matching lines from offset 0",
-    `line 2 · offset ${SLOW.length + 1} · 3 chars @0 · aaa`,
+    "line 2 · offset 5 · 3 chars @0 · aaa",
     "1 lines were not matched: the pattern ran over 1000 ms on each. Simplify the pattern.",
     "--- end of text ---",
   ]);
-  assert.equal(hold < 250, true, `held the loop ${hold} ms`);
-
-  const controller = new AbortController();
-  setTimeout(() => controller.abort(), 200);
-  const aborted = await made.full({ query: "^(a+)+$", regex: true }, controller.signal);
-  assert.equal(aborted.text, "SessionSearch aborted");
-  assert.equal(aborted.elapsed < 1200, true, `took ${aborted.elapsed} ms`);
+  assert.equal(outcome.details.unmatched, 1);
 });
 
 test("the matching budget stops the call at a line it names, the first line always decided", async () => {
-  // Virtual time runs 20 ms per real millisecond, so the budget ends inside the first line.
-  const from = Date.now();
-  const made = project(`${SLOW}\naaa\naaa\n`, {
-    now: () => START + (Date.now() - from) * 20,
-    set: () => {},
-    advance: () => {},
+  // Each line's evaluation takes the time the line names, in milliseconds.
+  const clock = testClock();
+  const options = evaluating(async (texts, stop) => {
+    const positions: number[] = [];
+    for (const text of texts) {
+      clock.advance(Number(text));
+      if (stop()) return { kind: "stopped", positions };
+      positions.push(0);
+    }
+    return { kind: "done", positions };
   });
-  const outcome = await made.full({ query: "^(a+)+$", regex: true });
-  assert.deepEqual(outcome.lines.slice(1), [
-    "(no matching lines from offset 0)",
-    "1 lines were not matched: the pattern ran over 1000 ms on each. Simplify the pattern.",
-    "SessionSearch stopped matching after 5000 ms.",
-    `--- cut: continue with offset ${SLOW.length + 1} ---`,
-  ]);
-  assert.deepEqual([outcome.details.stopped, outcome.details.next], [true, SLOW.length + 1]);
-  const rest = await made.full({ query: "^(a+)+$", regex: true, offset: SLOW.length + 1 });
-  assert.match(rest.text, /^line 2 · /m);
+  const cases = [
+    { output: "6000\n1\n", shown: 1, next: 5 },
+    { output: "10\n4989\n1\n1\n", shown: 2, next: 8 },
+    { output: "10\n4989\n", shown: 2, next: undefined },
+  ];
+  for (const { output, shown, next } of cases) {
+    const outcome = await project(output, { clock, ...options }).full({ query: ".", regex: true });
+    assert.equal(outcome.lines[1], `${shown} matching lines from offset 0`, output);
+    const end =
+      next === undefined
+        ? ["--- end of text ---"]
+        : [
+            "SessionSearch stopped matching after 5000 ms.",
+            `--- cut: continue with offset ${next} ---`,
+          ];
+    assert.deepEqual(outcome.lines.slice(2 + shown), end);
+    assert.deepEqual([outcome.details.stopped, outcome.details.next], [next !== undefined, next]);
+  }
+});
+
+test("a call closes its evaluator once, by either address and when the evaluation fails", async () => {
+  for (const address of [TASK, "self:r1"]) {
+    for (const message of [undefined, "the search worker exited (code 1)"]) {
+      let closed = 0;
+      const made = project(
+        "aaa\n",
+        evaluating(
+          async (texts) =>
+            message === undefined
+              ? { kind: "done", positions: texts.map(() => 0) }
+              : { kind: "failed", message },
+          () => {
+            closed += 1;
+          },
+        ),
+      );
+      const outcome = await made.full({ address, query: "a+", regex: true });
+      assert.equal(outcome.isError, message !== undefined, outcome.text);
+      if (message !== undefined) assert.equal(outcome.text, `SessionSearch failed: ${message}`);
+      assert.equal(closed, 1, address);
+    }
+  }
 });

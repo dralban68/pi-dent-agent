@@ -239,13 +239,17 @@ async function outputResult(
 export async function fullOutput(call: Call, target: OutputTarget): Promise<ToolResult> {
   if (isAborted(call)) return abortedResult();
   const opened = await openOutput(target.agentDirectory, target.taskId);
-  if (opened.kind !== "open") return textError(openingError(target.taskId, opened));
+  if (opened.kind !== "open") {
+    if (isAborted(call)) return abortedResult();
+    return textError(openingError(target.taskId, opened));
+  }
   try {
+    if (isAborted(call)) return abortedResult();
     return await outputResult(call, target, opened.file);
   } catch (error) {
+    if (isAborted(call)) return abortedResult();
     return textError(openingError(target.taskId, { kind: "failed", message: errorMessage(error) }));
   } finally {
-    call.evaluator?.close();
     await opened.file.handle.close();
   }
 }

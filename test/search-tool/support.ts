@@ -8,6 +8,7 @@ import {
   type SearchProgress,
   type SearchRuntime,
 } from "../../lib/search-tool.ts";
+import type { PatternEvaluator } from "../../lib/search-eval.ts";
 import { openSessionIndex } from "../../lib/session-index.ts";
 
 /**
@@ -267,6 +268,7 @@ export function harness(options: {
   bootDeadline?: number;
   busyTimeoutMs?: number;
   onItemRead?: () => void;
+  makeEvaluator?: () => PatternEvaluator;
   limits?: LoweredStepLimits;
 }): Harness {
   const clock = options.clock ?? testClock();
@@ -283,6 +285,7 @@ export function harness(options: {
     ...(options.bootDeadline === undefined ? {} : { bootDeadline: options.bootDeadline }),
     ...(options.busyTimeoutMs === undefined ? {} : { busyTimeoutMs: options.busyTimeoutMs }),
     ...(options.onItemRead === undefined ? {} : { onItemRead: options.onItemRead }),
+    ...(options.makeEvaluator === undefined ? {} : { makeEvaluator: options.makeEvaluator }),
     ...(options.limits === undefined ? {} : { limits: options.limits }),
   });
   return {

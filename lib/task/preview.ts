@@ -13,17 +13,23 @@ const HEADER_FORMS = [
 ];
 
 /**
- * Whether `line` is exactly a header line of a `bash` row for `resultPath`
- * (specs/task-tool.md#read); no other row kind and no other path qualifies.
+ * `line` with `hint` in place of its own, when it is exactly a header line of a `bash` row for
+ * `resultPath` (specs/task-tool.md#read); no other row kind and no other path qualifies.
  */
-function isOwnHeaderLine(line: string, resultPath: string, taskId: string): boolean {
+function ownHeaderLine(
+  line: string,
+  resultPath: string,
+  taskId: string,
+  hint: string | undefined,
+): string | undefined {
   const named = `; full output: ${resultPath}. Search it with rg or read it`;
   const tail = [`${named}.]`, `${named}, or ${fullOutputHint(taskId)}.]`].find((one) =>
     line.endsWith(one),
   );
-  if (tail === undefined) return false;
+  if (tail === undefined) return;
   const head = line.slice(0, line.length - tail.length);
-  return HEADER_FORMS.some((form) => form.test(head));
+  if (!HEADER_FORMS.some((form) => form.test(head))) return;
+  return `${head}${named}${hint === undefined ? "" : `, or ${hint}`}.]`;
 }
 
 /** Whether `line` is exactly a `--- tool calls` line of a `script` row for `taskId` (specs/script-tool.md#result-contract). */
@@ -35,7 +41,8 @@ function isOwnToolCallsLine(line: string, taskId: string): boolean {
 /**
  * The preview of a settled result that spilled (specs/task-tool.md#read): each line cut
  * to 120 characters, but a `bash` row's own header line and a `script` row's own tool-calls
- * line kept whole, and no `Full output:` line when the preview already carries that header line.
+ * line uncut, and no `Full output:` line when the preview already carries that header line. Both
+ * lines that name the file carry the hint by one rule.
  */
 export function previewSpill(
   text: string,
@@ -44,22 +51,26 @@ export function previewSpill(
   session: Parameters<typeof offeredHint>[0],
 ): string {
   const { kind, taskId } = row;
-  const header = (line: string) => kind === "bash" && isOwnHeaderLine(line, resultPath, taskId);
-  const whole = (line: string) =>
-    header(line) || (kind === "script" && isOwnToolCallsLine(line, taskId));
-  const truncate = (line: string) =>
-    line.length > 120 && !whole(line) ? line.slice(0, 120) : line;
+  const hinted = (kind === "bash" || kind === "script") && !row.orphan;
+  const hint = hinted ? offeredHint(session, taskId) : undefined;
+  let named = false;
+  const show = (line: string): string => {
+    const header = kind === "bash" ? ownHeaderLine(line, resultPath, taskId, hint) : undefined;
+    if (header !== undefined) {
+      named = true;
+      return header;
+    }
+    return kind === "script" && isOwnToolCallsLine(line, taskId) ? line : line.slice(0, 120);
+  };
   const lines = text.split("\n");
   const shown =
     lines.length <= 20
-      ? lines.map(truncate)
+      ? lines.map(show)
       : [
-          ...lines.slice(0, 10).map(truncate),
+          ...lines.slice(0, 10).map(show),
           `[... ${lines.length - 20} lines omitted ...]`,
-          ...lines.slice(-10).map(truncate),
+          ...lines.slice(-10).map(show),
         ];
-  if (shown.some(header)) return shown.join("\n");
-  const hinted = (kind === "bash" || kind === "script") && !row.orphan;
-  const hint = hinted ? offeredHint(session, taskId) : undefined;
+  if (named) return shown.join("\n");
   return [...shown, `Full output: ${withHint(resultPath, hint)}`].join("\n");
 }

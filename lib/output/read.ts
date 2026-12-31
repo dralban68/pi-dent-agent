@@ -48,9 +48,10 @@ async function checkPath(
   }
 }
 
-/** The open file, when it is the regular file the path still names (specs/search-tool.md#full-output). */
+/** The open file, when it is the regular file the path named before the open and still names (specs/search-tool.md#full-output). */
 async function checkHandle(
   handle: FileHandle,
+  before: BigIntStats,
   agentDir: string,
   outputPath: string,
 ): Promise<{ kind: "open"; file: OutputFile } | NotOpened> {
@@ -58,8 +59,10 @@ async function checkHandle(
   if (!held.isFile()) return { kind: "refused", path: outputPath, expected: "regular file" };
   const named = await checkPath(agentDir, outputPath);
   if (named.kind !== "checked") return named;
-  if (named.stat.dev !== held.dev || named.stat.ino !== held.ino) {
-    return { kind: "failed", message: "the file was replaced while it was opened" };
+  for (const stat of [before, named.stat]) {
+    if (stat.dev !== held.dev || stat.ino !== held.ino) {
+      return { kind: "failed", message: "the file was replaced while it was opened" };
+    }
   }
   return { kind: "open", file: { handle, size: Number(held.size) } };
 }
@@ -80,7 +83,7 @@ export async function openOutput(
   }
   let opened: { kind: "open"; file: OutputFile } | NotOpened;
   try {
-    opened = await checkHandle(handle, agentDir, outputPath);
+    opened = await checkHandle(handle, checked.stat, agentDir, outputPath);
   } catch (error) {
     opened = notOpened(error);
   }
