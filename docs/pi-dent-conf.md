@@ -87,8 +87,10 @@ substitution in [specs/config-file.md, diagnostics](../specs/config-file.md#diag
   "web": { "reformatModel": "fast", "cache": ".cache" },
 
   // The search extension's settings (pi-dent-web-search, specs/web-search.md, Section 7). `exa`,
-  // `perplexity`, `brave` and `google` each take `apiKey` or `apiKeyFile`, never both in one file:
-  // `apiKeyFile` is the absolute path of a file that holds only the key, read on every call. Keys
+  // `perplexity`, `brave` and `google` each take one of `apiKey`, `apiKeyFile` and `apiKeyCommand`,
+  // never two in one file. `apiKeyFile` is the absolute path of a file that holds only the key, read
+  // on every call. `apiKeyCommand`, accepted only in this global layer, is the absolute path of a
+  // program, then its arguments, run without a shell on every call; it prints only the key. Keys
   // fall back to EXA_API_KEY, PERPLEXITY_API_KEY, BRAVE_API_KEY and GEMINI_API_KEY. `custom` is an
   // Exa-compatible endpoint: an https `baseUrl` plus `bearerToken` or `bearerTokenFile` (read on every
   // call), set in the same file as `baseUrl`; `auto` skips it until it is configured.
@@ -96,6 +98,9 @@ substitution in [specs/config-file.md, diagnostics](../specs/config-file.md#diag
     "backend": "auto",
     "order": ["custom", "exa", "perplexity", "brave", "google", "duckduckgo"],
     "exa": { "apiKeyFile": "/etc/pi-dent/exa.key" },
+    "brave": {
+      "apiKeyCommand": ["/usr/bin/security", "find-generic-password", "-s", "brave", "-w"],
+    },
     "custom": { "baseUrl": "https://search.example.com", "bearerToken": "${env.SEARCH_TOKEN}" },
   },
 
