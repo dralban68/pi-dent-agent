@@ -83,8 +83,14 @@ substitution in [specs/config-file.md, diagnostics](../specs/config-file.md#diag
   // The web extension's settings (pi-dent-web-fetch, specs/web-fetch.md, Section 8).
   // `reformatModel` is the model a WebFetch `action: "reformat"` call uses; reformat runs only on
   // that explicit call, as an extension task. `cache` is "project" (default, <cwd>/.pi/web-cache),
-  // "session" or a folder; PI_DENT_WEB_CACHE_DIR overrides it.
-  "web": { "reformatModel": "fast", "cache": ".cache" },
+  // "session" or a folder; PI_DENT_WEB_CACHE_DIR overrides it. `userAgents`, read only from this
+  // global layer, replaces the whole User-Agent for a host and its subdomains, to declare a contact
+  // to a site that asks for one.
+  "web": {
+    "reformatModel": "fast",
+    "cache": ".cache",
+    "userAgents": { "sec.gov": "example-research jane@example.com" },
+  },
 
   // The search extension's settings (pi-dent-web-search, specs/web-search.md, Section 7). `exa`,
   // `perplexity`, `brave` and `google` each take one of `apiKey`, `apiKeyFile` and `apiKeyCommand`,
